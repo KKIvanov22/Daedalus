@@ -1,7 +1,11 @@
 from fastapi import FastAPI
+from sqladmin import Admin
 import uvicorn
 
+from server.database import engine
+
 app = FastAPI()
+admin = Admin(app=app, engine=engine)
 
 @app.get("/")
 def root():
