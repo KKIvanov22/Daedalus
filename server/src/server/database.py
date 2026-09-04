@@ -9,7 +9,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from sqlalchemy import MetaData, create_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
@@ -21,5 +21,9 @@ if not DATABASE_URL:
     )
 
 metadata = MetaData()
+
+
+class Base(DeclarativeBase):
+    metadata = metadata
 engine = create_engine(DATABASE_URL, pool_pre_ping=True)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)

@@ -4,6 +4,8 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 
 from server.database import DATABASE_URL, metadata
+# Import model definitions so Alembic's metadata includes every table.
+import server.models  # noqa: F401
 
 config = context.config
 config.set_main_option("sqlalchemy.url", DATABASE_URL)
