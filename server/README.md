@@ -21,8 +21,21 @@ Use `POST /auth/refresh` with `{ "refresh_token": "..." }` to rotate a
 refresh token, and `POST /auth/logout` with the same body to revoke it.
 `GET /auth/me` requires `Authorization: Bearer <access_token>`.
 
-For protected routes, import `CurrentUser` from `server.auth` and declare it
+For protected routes, import `CurrentUser` from `server.api.dependencies` and declare it
 as an endpoint parameter, e.g. `def endpoint(current_user: CurrentUser): ...`.
+
+## Server layout
+
+```
+src/server/
+  api/          # registered routers and FastAPI dependencies
+  core/         # configuration
+  schemas/      # request/response contracts
+  services/     # registered request-scoped business services
+  models.py     # SQLAlchemy persistence models
+  admin.py      # SQLAdmin registrations
+  main.py       # application composition
+```
 
 When schema models exist, create migrations with:
 
