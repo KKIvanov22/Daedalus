@@ -12,6 +12,7 @@ from server.database import SessionLocal
 from server.models import User
 from server.services.auth_service import AuthService
 from server.services.token_service import TokenService
+from server.services.rate_limit_service import RateLimiter
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -33,6 +34,13 @@ def get_auth_service(db: DbSession) -> AuthService:
 
 
 AuthServiceDependency = Annotated[AuthService, Depends(get_auth_service)]
+
+
+def get_rate_limiter(db: DbSession) -> RateLimiter:
+    return RateLimiter(db)
+
+
+RateLimiterDependency = Annotated[RateLimiter, Depends(get_rate_limiter)]
 
 
 def unauthorized(detail: str = "Invalid or expired credentials") -> HTTPException:

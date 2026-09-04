@@ -24,6 +24,18 @@ refresh token, and `POST /auth/logout` with the same body to revoke it.
 For protected routes, import `CurrentUser` from `server.api.dependencies` and declare it
 as an endpoint parameter, e.g. `def endpoint(current_user: CurrentUser): ...`.
 
+## Projects API
+
+All project endpoints require a valid bearer access token. A project is always bound to
+the authenticated user; client input can never select `owner_user_id`. The API exposes
+`POST /projects`, `GET /projects`, `GET /projects/{project_id}`, `PATCH /projects/{project_id}`
+and `DELETE /projects/{project_id}`. `POST /projects` is limited to 30 creations per
+user per hour by default (`PROJECT_CREATE_RATE_LIMIT` and
+`PROJECT_CREATE_RATE_WINDOW_SECONDS` are configurable). The limiter is PostgreSQL-backed and safe across multiple application workers;
+its generic `RateLimiter.check()` can be reused for future protected actions.
+Schedule `RateLimiter.purge_before()` (with a retention cutoff appropriate for the
+longest configured window) from your worker/cron infrastructure to prune expired buckets.
+
 ## Server layout
 
 ```
