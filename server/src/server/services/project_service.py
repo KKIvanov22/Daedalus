@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from server.models import Project
 from server.schemas.project import ProjectCreateRequest, ProjectUpdateRequest
+from server.services.storage_cleanup_service import StorageCleanupService
 
 
 class ProjectService:
@@ -36,5 +37,7 @@ class ProjectService:
         return project
 
     def delete(self, project: Project) -> None:
+        # Persist cleanup before the FK cascade removes the project's file metadata.
+        StorageCleanupService(self.db).enqueue_prefix(prefix=f"projects/{project.project_id}/")
         self.db.delete(project)
         self.db.commit()

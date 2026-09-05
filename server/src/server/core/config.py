@@ -1,6 +1,12 @@
 """Typed environment configuration."""
 
 import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+
+load_dotenv(Path(__file__).resolve().parents[3] / ".env")
 
 
 class Settings:
@@ -11,6 +17,23 @@ class Settings:
     rate_limit_key_secret: str
     project_create_rate_limit: int
     project_create_rate_window_seconds: int
+    s3_bucket: str | None
+    s3_region: str
+    s3_endpoint_url: str | None
+    s3_access_key_id: str | None
+    s3_secret_access_key: str | None
+    s3_addressing_style: str
+    s3_presigned_url_seconds: int
+    project_file_max_bytes: int
+    project_file_allowed_content_types: frozenset[str]
+    project_file_upload_rate_limit: int
+    project_file_complete_rate_limit: int
+    project_file_download_rate_limit: int
+    project_file_delete_rate_limit: int
+    admin_enabled: bool
+    admin_username: str | None
+    admin_password_hash: str | None
+    admin_session_secret: str | None
 
     def __init__(self) -> None:
         secret = os.environ.get("JWT_SECRET_KEY")
@@ -25,6 +48,46 @@ class Settings:
         self.project_create_rate_window_seconds = int(os.environ.get("PROJECT_CREATE_RATE_WINDOW_SECONDS", "3600"))
         if self.project_create_rate_limit < 1 or self.project_create_rate_window_seconds < 1:
             raise RuntimeError("Project creation rate-limit settings must be positive integers.")
+        self.s3_bucket = os.environ.get("S3_BUCKET") or None
+        self.s3_region = os.environ.get("S3_REGION", "auto")
+        self.s3_endpoint_url = os.environ.get("S3_ENDPOINT_URL") or None
+        self.s3_access_key_id = os.environ.get("S3_ACCESS_KEY_ID") or None
+        self.s3_secret_access_key = os.environ.get("S3_SECRET_ACCESS_KEY") or None
+        self.s3_addressing_style = os.environ.get("S3_ADDRESSING_STYLE", "virtual")
+        self.s3_presigned_url_seconds = int(os.environ.get("S3_PRESIGNED_URL_SECONDS", "300"))
+        self.project_file_max_bytes = int(os.environ.get("PROJECT_FILE_MAX_BYTES", str(100 * 1024 * 1024)))
+        allowed = os.environ.get(
+            "PROJECT_FILE_ALLOWED_CONTENT_TYPES",
+            "application/pdf,application/json,text/plain,text/csv,image/jpeg,image/png,image/webp,"
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document,"
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,"
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        )
+        self.project_file_allowed_content_types = frozenset(item.strip().lower() for item in allowed.split(",") if item.strip())
+        self.project_file_upload_rate_limit = int(os.environ.get("PROJECT_FILE_UPLOAD_RATE_LIMIT", "60"))
+        self.project_file_complete_rate_limit = int(os.environ.get("PROJECT_FILE_COMPLETE_RATE_LIMIT", "120"))
+        self.project_file_download_rate_limit = int(os.environ.get("PROJECT_FILE_DOWNLOAD_RATE_LIMIT", "300"))
+        self.project_file_delete_rate_limit = int(os.environ.get("PROJECT_FILE_DELETE_RATE_LIMIT", "60"))
+        rate_limits = (
+            self.project_file_upload_rate_limit, self.project_file_complete_rate_limit,
+            self.project_file_download_rate_limit, self.project_file_delete_rate_limit,
+        )
+        if self.s3_addressing_style not in {"virtual", "path"}:
+            raise RuntimeError("S3_ADDRESSING_STYLE must be either 'virtual' or 'path'.")
+        if not 60 <= self.s3_presigned_url_seconds <= 900:
+            raise RuntimeError("S3_PRESIGNED_URL_SECONDS must be between 60 and 900.")
+        if self.project_file_max_bytes < 1 or not self.project_file_allowed_content_types or any(limit < 1 for limit in rate_limits):
+            raise RuntimeError("Project file settings must contain positive limits and at least one allowed content type.")
+        self.admin_enabled = os.environ.get("ADMIN_ENABLED", "false").lower() == "true"
+        self.admin_username = os.environ.get("ADMIN_USERNAME") or None
+        self.admin_password_hash = os.environ.get("ADMIN_PASSWORD_HASH") or None
+        self.admin_session_secret = os.environ.get("ADMIN_SESSION_SECRET") or None
+        if self.admin_enabled and not all((self.admin_username, self.admin_password_hash, self.admin_session_secret)):
+            raise RuntimeError("ADMIN_USERNAME, ADMIN_PASSWORD_HASH, and ADMIN_SESSION_SECRET are required when ADMIN_ENABLED=true.")
+
+    def require_s3(self) -> None:
+        if not all((self.s3_bucket, self.s3_access_key_id, self.s3_secret_access_key)):
+            raise RuntimeError("S3_BUCKET, S3_ACCESS_KEY_ID, and S3_SECRET_ACCESS_KEY must be set for storage operations.")
 
 
 settings = Settings()

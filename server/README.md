@@ -36,6 +36,29 @@ its generic `RateLimiter.check()` can be reused for future protected actions.
 Schedule `RateLimiter.purge_before()` (with a retention cutoff appropriate for the
 longest configured window) from your worker/cron infrastructure to prune expired buckets.
 
+## Project file storage
+
+Project files use a standard S3-compatible API. Set `S3_BUCKET`, `S3_REGION`,
+`S3_ACCESS_KEY_ID`, and `S3_SECRET_ACCESS_KEY`; set `S3_ENDPOINT_URL` for Cloudflare R2
+(and `S3_ADDRESSING_STYLE=path` only when your provider requires it). The bucket must stay
+private, use provider-default encryption at rest, and grant credentials only the required
+bucket/prefix actions. Browser clients must be allowed by a deliberately restricted bucket
+CORS policy for signed PUT requests.
+
+Files are uploaded directly using `POST /projects/{project_id}/files/upload-url`, then
+verified with `POST /projects/{project_id}/files/{file_id}/complete`. List files with
+`GET /projects/{project_id}/files`, issue owner-only download URLs with
+`POST /projects/{project_id}/files/{file_id}/download-url`, and schedule removal with
+`DELETE /projects/{project_id}/files/{file_id}`. Run `uv run storage-cleanup` from a worker
+or cron schedule to process durable S3 deletion jobs.
+
+## Admin security
+
+SQLAdmin is disabled by default. To expose `/admin`, set `ADMIN_ENABLED=true` plus
+`ADMIN_USERNAME`, an Argon2 `ADMIN_PASSWORD_HASH`, and a distinct random
+`ADMIN_SESSION_SECRET`. The admin includes project files and storage cleanup jobs; do not
+enable it without HTTPS and your normal network controls.
+
 ## Server layout
 
 ```
