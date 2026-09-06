@@ -1,0 +1,48 @@
+import { NextRequest, NextResponse } from "next/server";
+
+import { BackendError } from "@/lib/backend";
+
+export function apiError(error: unknown) {
+  if (error instanceof BackendError) {
+    const headers = new Headers();
+    if (error.retryAfter) headers.set("Retry-After", error.retryAfter);
+    return NextResponse.json({ error: error.message }, { status: error.status, headers });
+  }
+
+  console.error("Unhandled API route error", error);
+  return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 });
+}
+
+export function assertSameOrigin(request: NextRequest) {
+  const fetchSite = request.headers.get("sec-fetch-site");
+  if (fetchSite === "cross-site") return false;
+
+  const origin = request.headers.get("origin");
+  return !origin || origin === request.nextUrl.origin;
+}
+
+export async function readJsonObject(request: NextRequest) {
+  if (!request.headers.get("content-type")?.includes("application/json")) {
+    throw new BackendError("Expected a JSON request.", 415);
+  }
+
+  try {
+    const value: unknown = await request.json();
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      throw new BackendError("Expected a JSON object.", 400);
+    }
+    return value as Record<string, unknown>;
+  } catch (error) {
+    if (error instanceof BackendError) throw error;
+    throw new BackendError("Request body must be valid JSON.", 400);
+  }
+}
+
+export function stringField(value: unknown, field: string, minimum: number, maximum: number) {
+  if (typeof value !== "string") throw new BackendError(`${field} is required.`, 400);
+  const normalized = value.trim();
+  if (normalized.length < minimum || normalized.length > maximum) {
+    throw new BackendError(`${field} must be between ${minimum} and ${maximum} characters.`, 400);
+  }
+  return normalized;
+}
