@@ -31,9 +31,10 @@ function errorMessage(value: unknown) {
 
 export async function backendFetch(path: string, init: RequestInit = {}) {
   let response: Response;
+  const baseUrl = backendUrl();
 
   try {
-    response = await fetch(`${backendUrl()}${path}`, {
+    response = await fetch(`${baseUrl}${path}`, {
       ...init,
       cache: "no-store",
       headers: {
