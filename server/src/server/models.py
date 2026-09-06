@@ -22,30 +22,10 @@ class User(Base):
     )
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
 
-    refresh_tokens: Mapped[list["RefreshToken"]] = relationship(
-        back_populates="user", cascade="all, delete-orphan"
-    )
     projects: Mapped[list["Project"]] = relationship(
         back_populates="owner", cascade="all, delete-orphan"
     )
 
-
-class RefreshToken(Base):
-    """Persisted refresh-token IDs enable rotation and server-side logout."""
-
-    __tablename__ = "refresh_tokens"
-
-    token_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False, index=True
-    )
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
-    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=func.now()
-    )
-
-    user: Mapped[User] = relationship(back_populates="refresh_tokens")
 
 
 class Project(Base):
@@ -111,13 +91,3 @@ class StorageCleanupJob(Base):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
-
-
-class RateLimitBucket(Base):
-    """Shared rate-limit state; keys are one-way digests, never raw identifiers."""
-
-    __tablename__ = "rate_limit_buckets"
-
-    bucket_key: Mapped[str] = mapped_column(String(64), primary_key=True)
-    window_started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
-    request_count: Mapped[int] = mapped_column(Integer, nullable=False)

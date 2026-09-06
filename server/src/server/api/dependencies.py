@@ -13,6 +13,8 @@ from server.models import User
 from server.services.auth_service import AuthService
 from server.services.token_service import TokenService
 from server.services.rate_limit_service import RateLimiter
+from server.services.redis_client import get_redis_client
+from server.services.session_service import RefreshSessionStore
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -30,14 +32,14 @@ DbSession = Annotated[Session, Depends(get_db)]
 
 def get_auth_service(db: DbSession) -> AuthService:
     """Register the request-scoped authentication service."""
-    return AuthService(db, TokenService())
+    return AuthService(db, TokenService(), RefreshSessionStore(get_redis_client()))
 
 
 AuthServiceDependency = Annotated[AuthService, Depends(get_auth_service)]
 
 
-def get_rate_limiter(db: DbSession) -> RateLimiter:
-    return RateLimiter(db)
+def get_rate_limiter() -> RateLimiter:
+    return RateLimiter(get_redis_client())
 
 
 RateLimiterDependency = Annotated[RateLimiter, Depends(get_rate_limiter)]

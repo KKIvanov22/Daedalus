@@ -22,12 +22,6 @@ class TokenService:
     def create_access_token(self, user_id: uuid.UUID) -> str:
         return self._encode(user_id, "access", datetime.now(timezone.utc) + timedelta(minutes=settings.access_token_minutes))
 
-    def create_refresh_token(self, user_id: uuid.UUID, token_id: uuid.UUID, expires_at: datetime) -> str:
-        return self._encode(user_id, "refresh", expires_at, token_id)
-
-    def refresh_expiry(self) -> datetime:
-        return datetime.now(timezone.utc) + timedelta(days=settings.refresh_token_days)
-
     def decode(self, token: str, expected_type: str) -> dict:
         claims = jwt.decode(token, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm])
         if claims.get("type") != expected_type:

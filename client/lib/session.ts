@@ -11,7 +11,9 @@ const DEFAULT_REFRESH_MAX_AGE = 60 * 60 * 24 * 30;
 const commonCookieOptions = {
   httpOnly: true,
   sameSite: "lax" as const,
-  secure: process.env.NODE_ENV === "production",
+  secure: process.env.SESSION_COOKIE_SECURE
+    ? process.env.SESSION_COOKIE_SECURE === "true"
+    : process.env.NODE_ENV === "production",
   path: "/",
   priority: "high" as const,
 };

@@ -1,0 +1,52 @@
+name: pcb
+
+services:
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes", "--save", "60", "1", "--loglevel", "warning"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  api:
+    build:
+      context: ./server
+    env_file:
+      - path: ./server/.env
+        format: raw
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      ADMIN_ENABLED: "false"
+    depends_on:
+      redis:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", ".venv/bin/python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/healthz').read()"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  client:
+    build:
+      context: ./client
+    environment:
+      BACKEND_API_URL: http://api:8000
+      SESSION_REFRESH_MAX_AGE_SECONDS: "2592000"
+      SESSION_COOKIE_SECURE: "false"
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3000:3000"
+    restart: unless-stopped
+
+volumes:
+  redis_data:

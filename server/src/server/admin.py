@@ -43,7 +43,7 @@ class UserAdmin(ModelView, model=User):
     column_list = [User.user_id, User.email, User.username, User.display_name, User.created_at]
     column_searchable_list = [User.email, User.username, User.display_name]
     column_sortable_list = [User.created_at]
-    form_excluded_columns = [User.password_hash, User.refresh_tokens]
+    form_excluded_columns = [User.password_hash]
 
 
 class ProjectAdmin(ModelView, model=Project):
