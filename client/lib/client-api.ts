@@ -21,8 +21,8 @@ async function request<T>(path: string, init?: RequestInit) {
 
 export const clientApi = {
   session: async () => (await request<{ user: User }>("/api/auth/session")).user,
-  login: (payload: { email: string; password: string }) => request<{ user: User }>("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }),
-  register: (payload: { email: string; username: string; display_name: string; password: string }) => request<{ user: User }>("/api/auth/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }),
+  login: (payload: { email: string; password: string; cookie_consent: boolean }) => request<{ user: User }>("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }),
+  register: (payload: { email: string; username: string; display_name: string; password: string; cookie_consent: boolean }) => request<{ user: User }>("/api/auth/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }),
   logout: () => request<Record<string, never>>("/api/auth/logout", { method: "POST" }),
   projects: async () => (await request<{ projects: Project[] }>("/api/projects")).projects,
   createProject: async (payload: { name: string; description: string }) => (await request<{ project: Project }>("/api/projects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })).project,

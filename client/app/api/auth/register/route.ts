@@ -15,6 +15,7 @@ export async function POST(request: NextRequest) {
     const username = stringField(payload.username, "Username", 3, 50);
     const displayName = stringField(payload.display_name, "Display name", 1, 100);
     const password = typeof payload.password === "string" ? payload.password : "";
+    if (payload.cookie_consent !== true) return NextResponse.json({ error: "Please approve the essential session cookies to create an account." }, { status: 400 });
 
     if (!usernamePattern.test(username)) {
       return NextResponse.json({ error: "Username may use letters, numbers, dots, underscores, and hyphens only." }, { status: 400 });

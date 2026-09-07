@@ -18,7 +18,20 @@ export function assertSameOrigin(request: NextRequest) {
   if (fetchSite === "cross-site") return false;
 
   const origin = request.headers.get("origin");
-  return !origin || origin === request.nextUrl.origin;
+  if (!origin) return true;
+
+  const allowedOrigins = new Set([request.nextUrl.origin]);
+  for (const value of (process.env.APP_ORIGIN ?? "").split(",")) {
+    const candidate = value.trim();
+    if (!candidate) continue;
+    try {
+      allowedOrigins.add(new URL(candidate).origin);
+    } catch {
+      console.warn("Ignoring invalid APP_ORIGIN value.");
+    }
+  }
+
+  return allowedOrigins.has(origin);
 }
 
 export async function readJsonObject(request: NextRequest) {

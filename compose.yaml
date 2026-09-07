@@ -39,6 +39,7 @@ services:
       context: ./client
     environment:
       BACKEND_API_URL: http://api:8000
+      APP_ORIGIN: ${APP_ORIGIN:-http://127.0.0.1:3000,http://localhost:3000}
       SESSION_REFRESH_MAX_AGE_SECONDS: "2592000"
       SESSION_COOKIE_SECURE: "false"
     depends_on:
