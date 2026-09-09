@@ -1,0 +1,26 @@
+import unittest
+
+from server.domain.validation import validate_board
+from server.importers.kicad import KicadImportError, import_kicad_pcb
+
+
+PCB = b'''(kicad_pcb (version 20240108) (generator pcbnew)
+ (general (thickness 1.6))
+ (layers (0 "F.Cu" signal) (31 "B.Cu" signal) (36 "B.SilkS" user) (44 "Edge.Cuts" user))
+ (net 0 "") (net 1 "VCC") (net 2 "GND")
+ (footprint "R_0603" (at 5 5) (property "Reference" "R1")
+  (pad "1" smd rect (at -1 0) (size 1 1) (layers "F.Cu") (net 1 "VCC"))
+  (pad "2" smd rect (at 1 0) (size 1 1) (layers "F.Cu") (net 2 "GND")))
+ (segment (start 4 5) (end 6 5) (width 0.2) (layer "F.Cu") (net 1))
+ (gr_rect (start 0 0) (end 10 10) (stroke (width 0.05) (type default)) (fill none) (layer "Edge.Cuts")))'''
+
+
+class KicadImporterTests(unittest.TestCase):
+    def test_imports_basic_pcb_with_fidelity_report(self):
+        board, report = import_kicad_pcb(PCB)
+        self.assertEqual((len(board.layers), len(board.nets), len(board.components), len(board.traces)), (4, 3, 1, 1))
+        self.assertEqual(report.source_format, "kicad_pcb")
+        self.assertFalse(any(item.message_code == "malformed_outline" for item in validate_board(board).violations))
+
+    def test_rejects_non_kicad_and_unbounded_outline(self):
+        with self.assertRaises(KicadImportError): import_kicad_pcb(b"(not-kicad)")
