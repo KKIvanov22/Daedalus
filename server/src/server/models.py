@@ -3,8 +3,8 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Integer, String, Text, func
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from server.database import Base
@@ -45,6 +45,55 @@ class Project(Base):
 
     owner: Mapped[User] = relationship(back_populates="projects")
     files: Mapped[list["ProjectFile"]] = relationship(back_populates="project", cascade="all, delete-orphan")
+    boards: Mapped[list["PcbBoard"]] = relationship(back_populates="project", cascade="all, delete-orphan")
+
+
+class PcbBoard(Base):
+    """Board metadata; immutable canonical state belongs to a revision."""
+    __tablename__ = "pcb_boards"
+    board_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("projects.project_id", ondelete="CASCADE"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    current_revision: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+    project: Mapped[Project] = relationship(back_populates="boards")
+    revisions: Mapped[list["PcbBoardRevision"]] = relationship(back_populates="board", cascade="all, delete-orphan")
+
+
+class PcbBoardRevision(Base):
+    """Immutable revision envelope; canonical payload is deliberately not ORM-shaped."""
+    __tablename__ = "pcb_board_revisions"
+    __table_args__ = (UniqueConstraint("board_id", "revision", name="uq_pcb_board_revisions_board_revision"),)
+    revision_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    board_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("pcb_boards.board_id", ondelete="CASCADE"), nullable=False, index=True)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    source_format: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_filename: Mapped[str] = mapped_column(Text, nullable=False)
+    canonical_payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    import_report: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    board: Mapped[PcbBoard] = relationship(back_populates="revisions")
+    validation_runs: Mapped[list["ValidationRun"]] = relationship(back_populates="board_revision", cascade="all, delete-orphan")
+
+
+class ValidationRun(Base):
+    __tablename__ = "validation_runs"
+    validation_run_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    board_revision_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("pcb_board_revisions.revision_id", ondelete="CASCADE"), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="completed")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    board_revision: Mapped[PcbBoardRevision] = relationship(back_populates="validation_runs")
+    violations: Mapped[list["ValidationViolation"]] = relationship(back_populates="validation_run", cascade="all, delete-orphan")
+
+
+class ValidationViolation(Base):
+    __tablename__ = "validation_violations"
+    violation_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    validation_run_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("validation_runs.validation_run_id", ondelete="CASCADE"), nullable=False, index=True)
+    ordinal: Mapped[int] = mapped_column(Integer, nullable=False)
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    validation_run: Mapped[ValidationRun] = relationship(back_populates="violations")
 
 
 class ProjectFile(Base):

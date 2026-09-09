@@ -1,0 +1,59 @@
+"""Authenticated PCB import, board, and deterministic validation read APIs."""
+from __future__ import annotations
+import re
+import uuid
+from fastapi import APIRouter, HTTPException, Request, status
+from sqlalchemy import select
+from server.api.dependencies import CurrentUser, DbSession
+from server.api.routers.projects import owned_project_or_404
+from server.importers.kicad import KicadImportError, MAX_INPUT_BYTES
+from server.services.pcb_service import PcbService
+from server.models import ValidationRun
+
+router = APIRouter(tags=["pcb"])
+_NAME = re.compile(r"^[^/\\\x00]{1,255}$")
+
+async def _bounded_body(request: Request) -> bytes:
+    chunks: list[bytes] = []; size = 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > MAX_INPUT_BYTES: raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "Import exceeds 25 MiB limit")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+@router.post("/projects/{project_id}/imports", status_code=status.HTTP_201_CREATED)
+async def import_kicad(project_id: uuid.UUID, request: Request, current_user: CurrentUser, db: DbSession):
+    owned_project_or_404(project_id, current_user, db)
+    filename = request.headers.get("X-Source-Filename", "board.kicad_pcb").strip()
+    if not _NAME.fullmatch(filename) or not filename.lower().endswith(".kicad_pcb"):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "X-Source-Filename must be a safe .kicad_pcb filename")
+    try: board, revision, run = PcbService(db).import_kicad(project_id, filename, await _bounded_body(request))
+    except KicadImportError as error: raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(error)) from error
+    return {"import_id": str(revision.revision_id), "board_id": str(board.board_id), "revision": revision.revision, "validation_run_id": str(run.validation_run_id), "import_report": revision.import_report}
+
+@router.get("/boards/{board_id}")
+def get_board(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
+    service = PcbService(db); board = service.board_for_owner(board_id, current_user.user_id)
+    revision = service.revision_for_board(board) if board else None
+    if revision is None: raise HTTPException(status.HTTP_404_NOT_FOUND, "Board not found")
+    return {"board_id": str(board.board_id), "project_id": str(board.project_id), "revision": revision.revision, "board": revision.canonical_payload}
+
+@router.post("/boards/{board_id}/validate", status_code=status.HTTP_202_ACCEPTED)
+def validate(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
+    board = PcbService(db).board_for_owner(board_id, current_user.user_id)
+    revision = PcbService(db).revision_for_board(board) if board else None
+    if revision is None: raise HTTPException(status.HTTP_404_NOT_FOUND, "Board not found")
+    run = db.scalar(select(ValidationRun).where(ValidationRun.board_revision_id == revision.revision_id).order_by(ValidationRun.created_at.desc()))
+    return {"validation_run_id": str(run.validation_run_id), "status": run.status, "revision": revision.revision}
+
+@router.get("/validation-runs/{run_id}")
+def get_run(run_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
+    run = PcbService(db).run_for_owner(run_id, current_user.user_id)
+    if run is None: raise HTTPException(status.HTTP_404_NOT_FOUND, "Validation run not found")
+    return {"validation_run_id": str(run.validation_run_id), "status": run.status, "violations": [item.payload for item in run.violations]}
+
+@router.get("/validation-runs/{run_id}/violations")
+def violations(run_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
+    run = PcbService(db).run_for_owner(run_id, current_user.user_id)
+    if run is None: raise HTTPException(status.HTTP_404_NOT_FOUND, "Validation run not found")
+    return [item.payload for item in run.violations]
