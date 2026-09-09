@@ -134,7 +134,10 @@ def import_kicad_pcb(payload: bytes, *, source_name: str = "board.kicad_pcb") ->
         if terminal.net_id: membership[terminal.net_id].append(terminal.id)
     nets = [Net(net.id, net.name, tuple(membership[net.id])) for net in nets]
     board = Board(_id(namespace, "board"), source_name, outline, layers, nets, terminals, traces, vias, components=components, component_definitions=definitions)
-    report = ImportReport("kicad_pcb", ("Zones, arcs, cutouts, and non-copper fabrication data are retained only in the source package in MVP.",), len(components), len(nets), len(traces), len(vias))
+    warnings = ["Zones, arcs, cutouts, and non-copper fabrication data are retained only in the source package in MVP."]
+    if _entries(tree, "module"):
+        warnings.append("Legacy KiCad 'module' footprints are not yet normalized; upgrade the source with KiCad or use modern 'footprint' syntax.")
+    report = ImportReport("kicad_pcb", tuple(warnings), len(components), len(nets), len(traces), len(vias))
     return board, report
 
 
