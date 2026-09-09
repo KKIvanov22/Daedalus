@@ -37,6 +37,8 @@ def _tokens(text: str) -> Iterator[str]:
     while position < len(text):
         match = _TOKEN.match(text, position)
         if not match:
+            if text[position:].isspace():
+                return
             raise KicadImportError("Unexpected token in KiCad board file")
         position = match.end()
         quoted, atom, open_paren, close_paren = match.groups()
