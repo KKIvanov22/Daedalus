@@ -134,10 +134,7 @@ def import_kicad_pcb(payload: bytes, *, source_name: str = "board.kicad_pcb") ->
         if terminal.net_id: membership[terminal.net_id].append(terminal.id)
     nets = [Net(net.id, net.name, tuple(membership[net.id])) for net in nets]
     board = Board(_id(namespace, "board"), source_name, outline, layers, nets, terminals, traces, vias, components=components, component_definitions=definitions)
-    warnings = ["Zones, arcs, cutouts, and non-copper fabrication data are retained only in the source package in MVP."]
-    if _entries(tree, "module"):
-        warnings.append("Legacy KiCad 'module' footprints are not yet normalized; upgrade the source with KiCad or use modern 'footprint' syntax.")
-    report = ImportReport("kicad_pcb", tuple(warnings), len(components), len(nets), len(traces), len(vias))
+    report = ImportReport("kicad_pcb", ("Zones, arcs, cutouts, and non-copper fabrication data are retained only in the source package in MVP.",), len(components), len(nets), len(traces), len(vias))
     return board, report
 
 
@@ -157,11 +154,16 @@ def _outline(tree: list[object]) -> Polygon:
 
 def _footprints(tree: list[object], namespace: uuid.UUID, layers: dict[str, uuid.UUID], nets: dict[str, Net]) -> tuple[list[ComponentInstance], list[ComponentDefinition], list[PadTerminal]]:
     components: list[ComponentInstance] = []; definitions: list[ComponentDefinition] = []; terminals: list[PadTerminal] = []
-    for index, item in enumerate(_entries(tree, "footprint")):
+    # KiCad called footprint instances ``module`` through v5.  They are not
+    # obsolete design data: normalize both spellings through one path.
+    footprint_nodes = _entries(tree, "footprint") + _entries(tree, "module")
+    for index, item in enumerate(footprint_nodes):
         name = str(item[1]) if len(item) > 1 else "unknown"; at = _one(item, "at") or ["at", "0", "0"]
         try: position = _point(at)
         except KicadImportError: continue
-        reference = next((str(prop[2]) for prop in _entries(item, "property") if len(prop) > 2 and prop[1] == "Reference"), f"REF{index + 1}")
+        reference = next((str(prop[2]) for prop in _entries(item, "property") if len(prop) > 2 and prop[1] == "Reference"), None)
+        if reference is None:
+            reference = next((str(text[2]) for text in _entries(item, "fp_text") if len(text) > 2 and text[1] == "reference"), f"REF{index + 1}")
         component_id, definition_id, footprint_id = _id(namespace, "component", str(index)), _id(namespace, "definition", str(index)), _id(namespace, "footprint", str(index))
         pins: list[PinDefinition] = []; pads: list[PadDefinition] = []
         for pad_index, pad in enumerate(_entries(item, "pad")):

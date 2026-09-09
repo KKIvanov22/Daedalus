@@ -24,3 +24,11 @@ class KicadImporterTests(unittest.TestCase):
 
     def test_rejects_non_kicad_and_unbounded_outline(self):
         with self.assertRaises(KicadImportError): import_kicad_pcb(b"(not-kicad)")
+
+    def test_imports_established_legacy_module_footprints(self):
+        legacy = PCB.replace(b"(footprint", b"(module").replace(b'(property "Reference" "R1")', b"(fp_text reference R1)")
+        board, report = import_kicad_pcb(legacy)
+        self.assertEqual(len(board.components), 1)
+        self.assertEqual(board.components[0].reference, "R1")
+        self.assertEqual(len(board.terminals), 2)
+        self.assertFalse(any("Legacy KiCad" in warning for warning in report.fidelity_warnings))
