@@ -30,6 +30,9 @@ class PcbService:
 
     def import_kicad(self, project_id: uuid.UUID, source_name: str, payload: bytes) -> tuple[PcbBoard, PcbBoardRevision, ValidationRun]:
         board, report = import_kicad_pcb(payload, source_name=source_name)
+        # Source-derived IDs preserve importer determinism for nested entities,
+        # while each project import remains a distinct persisted aggregate.
+        board.id = uuid.uuid4()
         persisted = PcbBoard(board_id=board.id, project_id=project_id, name=board.name, current_revision=board.revision)
         revision = PcbBoardRevision(board_id=board.id, revision=board.revision, source_format="kicad_pcb", source_filename=source_name, canonical_payload=_json(board), import_report=_json(report))
         run = self._run(revision, validate_board(board))
