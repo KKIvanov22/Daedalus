@@ -1,0 +1,101 @@
+"""Canonical PCB aggregate.  This module intentionally has no ORM/API imports."""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass, field
+from enum import StrEnum
+
+from .geometry import LineSegment, Point2D, Polygon
+
+
+def entity_id() -> uuid.UUID:
+    return uuid.uuid4()
+
+
+class LayerKind(StrEnum):
+    COPPER_SIGNAL = "copper_signal"; COPPER_PLANE = "copper_plane"; DIELECTRIC = "dielectric"; SOLDER_MASK = "solder_mask"; SILKSCREEN = "silkscreen"; EDGE = "edge"; MECHANICAL = "mechanical"
+
+
+class PinElectricalType(StrEnum):
+    INPUT = "input"; OUTPUT = "output"; BIDIRECTIONAL = "bidirectional"; TRI_STATE = "tri_state"; PASSIVE = "passive"; POWER_IN = "power_in"; POWER_OUT = "power_out"; NO_CONNECT = "no_connect"; UNSPECIFIED = "unspecified"
+
+
+class ViaType(StrEnum):
+    THROUGH = "through"; BLIND = "blind"; BURIED = "buried"; MICROVIA = "microvia"
+
+
+@dataclass(frozen=True, slots=True)
+class Layer:
+    id: uuid.UUID; order: int; name: str; kind: LayerKind; thickness_nm: int | None = None; enabled: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class PinDefinition:
+    id: uuid.UUID; number: str; name: str = ""; electrical_type: PinElectricalType = PinElectricalType.UNSPECIFIED; required: bool = False; voltage_min_mv: int | None = None; voltage_max_mv: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PadDefinition:
+    id: uuid.UUID; number: str; local_position: Point2D; size_x_nm: int; size_y_nm: int; copper_layer_ids: tuple[uuid.UUID, ...]; drill_nm: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class FootprintDefinition:
+    id: uuid.UUID; name: str; pads: tuple[PadDefinition, ...]; courtyard: Polygon | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ComponentDefinition:
+    id: uuid.UUID; generic_type: str; pins: tuple[PinDefinition, ...]; manufacturer: str | None = None; mpn: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ComponentInstance:
+    id: uuid.UUID; definition_id: uuid.UUID; footprint_id: uuid.UUID; reference: str; position: Point2D; rotation_degrees: int = 0; fitted: bool = True; value: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class PadTerminal:
+    id: uuid.UUID; component_id: uuid.UUID; pin_id: uuid.UUID; pad_id: uuid.UUID; net_id: uuid.UUID | None; position: Point2D; layer_ids: tuple[uuid.UUID, ...]; radius_nm: int
+
+
+@dataclass(frozen=True, slots=True)
+class Net:
+    id: uuid.UUID; name: str; terminal_ids: tuple[uuid.UUID, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Trace:
+    id: uuid.UUID; net_id: uuid.UUID; layer_id: uuid.UUID; width_nm: int; segments: tuple[LineSegment, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Via:
+    id: uuid.UUID; net_id: uuid.UUID; position: Point2D; via_type: ViaType; diameter_nm: int; drill_nm: int; start_layer_id: uuid.UUID; end_layer_id: uuid.UUID; plated: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class Keepout:
+    id: uuid.UUID; layer_ids: tuple[uuid.UUID, ...]; geometry: Polygon
+
+
+@dataclass(frozen=True, slots=True)
+class DesignConstraints:
+    min_trace_width_nm: int = 150_000; min_clearance_nm: int = 150_000; min_via_diameter_nm: int = 450_000; min_drill_nm: int = 250_000; copper_to_edge_nm: int = 250_000
+
+
+@dataclass(slots=True)
+class Board:
+    id: uuid.UUID; name: str; outline: Polygon; layers: list[Layer]; nets: list[Net] = field(default_factory=list); terminals: list[PadTerminal] = field(default_factory=list); traces: list[Trace] = field(default_factory=list); vias: list[Via] = field(default_factory=list); keepouts: list[Keepout] = field(default_factory=list); components: list[ComponentInstance] = field(default_factory=list); constraints: DesignConstraints = field(default_factory=DesignConstraints); revision: int = 1
+
+    def layer(self, layer_id: uuid.UUID) -> Layer | None:
+        return next((layer for layer in self.layers if layer.id == layer_id), None)
+
+    def net(self, net_id: uuid.UUID) -> Net | None:
+        return next((net for net in self.nets if net.id == net_id), None)
+
+
+@dataclass(slots=True)
+class PcbProject:
+    id: uuid.UUID; name: str; board: Board; revision: int = 1; source_format: str = "daedalus"
