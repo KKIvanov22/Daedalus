@@ -87,13 +87,20 @@ class DesignConstraints:
 
 @dataclass(slots=True)
 class Board:
-    id: uuid.UUID; name: str; outline: Polygon; layers: list[Layer]; nets: list[Net] = field(default_factory=list); terminals: list[PadTerminal] = field(default_factory=list); traces: list[Trace] = field(default_factory=list); vias: list[Via] = field(default_factory=list); keepouts: list[Keepout] = field(default_factory=list); components: list[ComponentInstance] = field(default_factory=list); constraints: DesignConstraints = field(default_factory=DesignConstraints); revision: int = 1
+    id: uuid.UUID; name: str; outline: Polygon; layers: list[Layer]; nets: list[Net] = field(default_factory=list); terminals: list[PadTerminal] = field(default_factory=list); traces: list[Trace] = field(default_factory=list); vias: list[Via] = field(default_factory=list); keepouts: list[Keepout] = field(default_factory=list); components: list[ComponentInstance] = field(default_factory=list); component_definitions: list[ComponentDefinition] = field(default_factory=list); constraints: DesignConstraints = field(default_factory=DesignConstraints); revision: int = 1
 
     def layer(self, layer_id: uuid.UUID) -> Layer | None:
         return next((layer for layer in self.layers if layer.id == layer_id), None)
 
     def net(self, net_id: uuid.UUID) -> Net | None:
         return next((net for net in self.nets if net.id == net_id), None)
+
+    def pin_for_terminal(self, terminal: PadTerminal) -> PinDefinition | None:
+        instance = next((item for item in self.components if item.id == terminal.component_id), None)
+        if instance is None:
+            return None
+        definition = next((item for item in self.component_definitions if item.id == instance.definition_id), None)
+        return next((pin for pin in definition.pins if pin.id == terminal.pin_id), None) if definition else None
 
 
 @dataclass(slots=True)

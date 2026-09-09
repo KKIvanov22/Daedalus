@@ -1,0 +1,132 @@
+"""Rule-driven structural, connectivity, DRC and ERC validation."""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import Protocol
+
+from .board import Board, PadTerminal, PinElectricalType, Trace
+from .connectivity import analyze_connectivity
+from .geometry import BoundingBox
+
+
+class ValidationCategory(StrEnum):
+    PARSE = "parse"; STRUCTURAL = "structural"; CONNECTIVITY = "connectivity"; ERC = "erc"; DRC = "drc"; RATINGS = "ratings"; SIMULATION = "simulation"
+
+
+class Severity(StrEnum):
+    INFO = "info"; WARNING = "warning"; ERROR = "error"; FATAL = "fatal"
+
+
+@dataclass(frozen=True, slots=True)
+class Violation:
+    rule_id: str; category: ValidationCategory; severity: Severity; message_code: str; human_message: str; entity_ids: tuple[uuid.UUID, ...] = (); measured_value_nm: int | None = None; required_value_nm: int | None = None; location: tuple[int, int] | None = None; evidence: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class ValidationReport:
+    board_id: uuid.UUID; revision: int; violations: tuple[Violation, ...]
+
+    @property
+    def is_valid(self) -> bool:
+        return not any(item.severity in {Severity.ERROR, Severity.FATAL} for item in self.violations)
+
+
+class ValidationRule(Protocol):
+    rule_id: str
+    category: ValidationCategory
+    def evaluate(self, board: Board) -> list[Violation]: ...
+
+
+class StructuralRule:
+    rule_id = "STRUCTURAL.CONSISTENCY"; category = ValidationCategory.STRUCTURAL
+    def evaluate(self, board: Board) -> list[Violation]:
+        violations: list[Violation] = []
+        if not board.outline.is_simple():
+            violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "malformed_outline", "Board outline is self-intersecting", (board.id,)))
+        entity_lists = (board.layers, board.nets, board.terminals, board.traces, board.vias, board.components)
+        ids = [item.id for items in entity_lists for item in items]
+        if len(ids) != len(set(ids)):
+            violations.append(Violation(self.rule_id, self.category, Severity.FATAL, "duplicate_entity_id", "Board contains duplicate persistent entity IDs", (board.id,)))
+        layers = {layer.id for layer in board.layers}
+        nets = {net.id for net in board.nets}
+        for trace in board.traces:
+            if trace.layer_id not in layers or trace.net_id not in nets or not trace.segments:
+                violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_trace_reference", "Trace references a missing layer/net or has no geometry", (trace.id,)))
+        for via in board.vias:
+            if via.net_id not in nets or via.start_layer_id not in layers or via.end_layer_id not in layers:
+                violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_via_reference", "Via references a missing layer or net", (via.id,)))
+        for terminal in board.terminals:
+            if terminal.net_id is not None and terminal.net_id not in nets:
+                violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "unresolved_net_reference", "Pad terminal references a missing net", (terminal.id,)))
+        return violations
+
+
+class ConnectivityRule:
+    rule_id = "CONNECTIVITY.PHYSICAL_LOGICAL"; category = ValidationCategory.CONNECTIVITY
+    def evaluate(self, board: Board) -> list[Violation]:
+        result: list[Violation] = []
+        for issue in analyze_connectivity(board).issues:
+            code = issue.code
+            result.append(Violation(self.rule_id, self.category, Severity.ERROR, code, "Expected net is physically open" if code == "open_net" else "Copper electrically connects multiple nets", issue.entity_ids, evidence={"net_ids": ",".join(map(str, issue.net_ids))}))
+        return result
+
+
+class DrcRule:
+    rule_id = "DRC.BASIC"; category = ValidationCategory.DRC
+    def evaluate(self, board: Board) -> list[Violation]:
+        items: list[Violation] = []
+        for trace in board.traces:
+            if trace.width_nm < board.constraints.min_trace_width_nm:
+                items.append(Violation(self.rule_id, self.category, Severity.ERROR, "trace_too_thin", "Trace width is below the configured minimum", (trace.id,), trace.width_nm, board.constraints.min_trace_width_nm))
+            for segment in trace.segments:
+                if not board.outline.contains(segment.start) or not board.outline.contains(segment.end):
+                    items.append(Violation(self.rule_id, self.category, Severity.ERROR, "copper_outside_board", "Trace extends outside the board outline", (trace.id,)))
+                    break
+        for index, first in enumerate(board.traces):
+            for second in board.traces[index + 1:]:
+                if first.layer_id != second.layer_id or first.net_id == second.net_id: continue
+                distance = min(a.distance_to_segment(b) - (first.width_nm + second.width_nm) / 2 for a in first.segments for b in second.segments)
+                if distance < board.constraints.min_clearance_nm:
+                    items.append(Violation(self.rule_id, self.category, Severity.ERROR, "copper_clearance_too_small", "Copper clearance is below the configured minimum", (first.id, second.id), max(0, int(distance)), board.constraints.min_clearance_nm))
+        for via in board.vias:
+            if via.diameter_nm < board.constraints.min_via_diameter_nm or via.drill_nm < board.constraints.min_drill_nm or via.drill_nm >= via.diameter_nm:
+                items.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_via_size", "Via diameter/drill violates board constraints", (via.id,)))
+            if not board.outline.contains(via.position): items.append(Violation(self.rule_id, self.category, Severity.ERROR, "via_outside_board", "Via lies outside board outline", (via.id,)))
+        for keepout in board.keepouts:
+            for trace in board.traces:
+                if trace.layer_id in keepout.layer_ids and any(keepout.geometry.contains(point) for segment in trace.segments for point in (segment.start, segment.end)):
+                    items.append(Violation(self.rule_id, self.category, Severity.ERROR, "keepout_violation", "Trace intersects a copper keepout", (trace.id, keepout.id)))
+        return items
+
+
+class ErcRule:
+    rule_id = "ERC.PIN_SEMANTICS"; category = ValidationCategory.ERC
+    def evaluate(self, board: Board) -> list[Violation]:
+        result: list[Violation] = []
+        terminals_by_net: dict[uuid.UUID, list[PadTerminal]] = {}
+        for terminal in board.terminals:
+            if terminal.net_id: terminals_by_net.setdefault(terminal.net_id, []).append(terminal)
+            pin = board.pin_for_terminal(terminal)
+            if pin and pin.required and terminal.net_id is None:
+                result.append(Violation(self.rule_id, self.category, Severity.ERROR, "mandatory_pin_unconnected", "Required component pin has no assigned net", (terminal.id,)))
+            if pin and pin.electrical_type == PinElectricalType.NO_CONNECT and terminal.net_id is not None:
+                result.append(Violation(self.rule_id, self.category, Severity.ERROR, "no_connect_contradicted", "No-connect pin is assigned to a net", (terminal.id,)))
+        for net_id, terminals in terminals_by_net.items():
+            pin_types = [board.pin_for_terminal(item).electrical_type for item in terminals if board.pin_for_terminal(item)]
+            if PinElectricalType.POWER_IN in pin_types and PinElectricalType.POWER_OUT not in pin_types:
+                result.append(Violation(self.rule_id, self.category, Severity.ERROR, "power_input_without_source", "Power input has no power-output source on its net", tuple(item.id for item in terminals)))
+            if pin_types.count(PinElectricalType.POWER_OUT) > 1:
+                result.append(Violation(self.rule_id, self.category, Severity.ERROR, "conflicting_power_outputs", "Multiple power outputs share a net", tuple(item.id for item in terminals)))
+            if pin_types.count(PinElectricalType.OUTPUT) > 1:
+                result.append(Violation(self.rule_id, self.category, Severity.ERROR, "output_conflict", "Multiple outputs share a net", tuple(item.id for item in terminals)))
+        return result
+
+
+DEFAULT_RULES: tuple[ValidationRule, ...] = (StructuralRule(), ConnectivityRule(), DrcRule(), ErcRule())
+
+
+def validate_board(board: Board, rules: tuple[ValidationRule, ...] = DEFAULT_RULES) -> ValidationReport:
+    return ValidationReport(board.id, board.revision, tuple(violation for rule in rules for violation in rule.evaluate(board)))

@@ -1,0 +1,30 @@
+import unittest
+import uuid
+
+from server.domain.board import Board, Layer, LayerKind, Net, PadTerminal, Trace
+from server.domain.connectivity import analyze_connectivity
+from server.domain.geometry import LineSegment, Point2D, Polygon
+from server.domain.validation import validate_board
+
+
+class ConnectivityValidationTests(unittest.TestCase):
+    def board(self):
+        self.layer = Layer(uuid.uuid4(), 0, "F.Cu", LayerKind.COPPER_SIGNAL)
+        return Board(uuid.uuid4(), "test", Polygon((Point2D(0, 0), Point2D(10_000_000, 0), Point2D(10_000_000, 10_000_000), Point2D(0, 10_000_000))), [self.layer])
+
+    def terminal(self, net_id, x):
+        return PadTerminal(uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), net_id, Point2D(x, 1_000_000), (self.layer.id,), 150_000)
+
+    def test_detects_open_logical_net(self):
+        board = self.board(); net = Net(uuid.uuid4(), "LED")
+        left, right = self.terminal(net.id, 1_000_000), self.terminal(net.id, 5_000_000)
+        board.nets = [Net(net.id, net.name, (left.id, right.id))]; board.terminals = [left, right]
+        self.assertIn("open_net", [issue.code for issue in analyze_connectivity(board).issues])
+
+    def test_detects_short_and_clearance(self):
+        board = self.board(); left, right = Net(uuid.uuid4(), "VCC"), Net(uuid.uuid4(), "GND")
+        board.nets = [left, right]
+        board.traces = [Trace(uuid.uuid4(), left.id, self.layer.id, 200_000, (LineSegment(Point2D(1_000_000, 1_000_000), Point2D(5_000_000, 1_000_000)),)), Trace(uuid.uuid4(), right.id, self.layer.id, 200_000, (LineSegment(Point2D(3_000_000, 0), Point2D(3_000_000, 2_000_000)),))]
+        report = validate_board(board)
+        self.assertIn("short_nets", [item.message_code for item in report.violations])
+        self.assertIn("copper_clearance_too_small", [item.message_code for item in report.violations])
