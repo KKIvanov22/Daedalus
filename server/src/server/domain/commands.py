@@ -237,6 +237,8 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
         if start_layer_model is None or end_layer_model is None or start_layer == end_layer or start_layer_model.kind not in {LayerKind.COPPER_SIGNAL, LayerKind.COPPER_PLANE} or end_layer_model.kind not in {LayerKind.COPPER_SIGNAL, LayerKind.COPPER_PLANE} or not start_layer_model.enabled or not end_layer_model.enabled: raise CommandError("Via must span two distinct enabled copper layers")
         via_type = ViaType(payload.get("via_type", "through"))
         if via_type != ViaType.THROUGH: raise CommandError("Only through vias are supported by this editor")
+        copper_layers = sorted((layer for layer in result.layers if layer.enabled and layer.kind in {LayerKind.COPPER_SIGNAL, LayerKind.COPPER_PLANE}), key=lambda layer: layer.order)
+        if {start_layer, end_layer} != {copper_layers[0].id, copper_layers[-1].id}: raise CommandError("Through vias must span the outermost enabled copper layers")
         result.vias = [*result.vias, Via(via_id, net_id, Point2D(_integer(position.get("x"), "position.x"), _integer(position.get("y"), "position.y")), via_type, _integer(payload.get("diameter_nm"), "diameter_nm", minimum=1), _integer(payload.get("drill_nm"), "drill_nm", minimum=1), start_layer, end_layer)]
     else: raise CommandError("Unsupported operation type")
     result.revision = board.revision

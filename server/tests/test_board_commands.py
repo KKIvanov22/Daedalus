@@ -2,6 +2,7 @@ import unittest
 import uuid
 
 from server.domain.commands import CommandError, apply_operations
+from server.domain.board import Layer, LayerKind
 from server.domain.geometry import Point2D, Polygon
 from server.domain.serialization import CanonicalPayloadError, from_payload, to_payload
 from server.domain.templates import rectangular_two_layer_board
@@ -71,6 +72,14 @@ class BoardCommandTests(unittest.TestCase):
         edge_layer = next(layer for layer in self.board.layers if layer.kind == "edge")
         operation = self.operation("add_via", {"via_id": str(uuid.uuid4()), "net_id": str(self.net_id), "position": {"x": 1_000_000, "y": 1_000_000}, "via_type": "through", "diameter_nm": 600_000, "drill_nm": 300_000, "start_layer_id": str(self.layer_id), "end_layer_id": str(edge_layer.id)})
         with self.assertRaisesRegex(CommandError, "enabled copper"):
+            apply_operations(board, [operation])
+
+    def test_rejects_through_via_that_stops_on_an_inner_layer(self) -> None:
+        board = apply_operations(self.board, [self.operation("create_net", {"net_id": str(self.net_id), "name": "VCC"})])
+        inner = Layer(uuid.uuid4(), 1, "In1.Cu", LayerKind.COPPER_SIGNAL)
+        board.layers.append(inner)
+        operation = self.operation("add_via", {"via_id": str(uuid.uuid4()), "net_id": str(self.net_id), "position": {"x": 1_000_000, "y": 1_000_000}, "via_type": "through", "diameter_nm": 600_000, "drill_nm": 300_000, "start_layer_id": str(self.layer_id), "end_layer_id": str(inner.id)})
+        with self.assertRaisesRegex(CommandError, "outermost"):
             apply_operations(board, [operation])
 
     def test_places_and_transforms_trusted_library_component(self) -> None:

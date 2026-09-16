@@ -99,6 +99,10 @@ class StructuralRule:
                 violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_via_layer", "Via must span enabled copper layers", (via.id,)))
             if via.start_layer_id == via.end_layer_id or via.via_type != ViaType.THROUGH:
                 violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_via_span", "This editor supports through vias spanning distinct layers only", (via.id,)))
+            else:
+                copper_layers = sorted((layer for layer in board.layers if layer.enabled and layer.kind in {LayerKind.COPPER_SIGNAL, LayerKind.COPPER_PLANE}), key=lambda layer: layer.order)
+                if len(copper_layers) >= 2 and {via.start_layer_id, via.end_layer_id} != {copper_layers[0].id, copper_layers[-1].id}:
+                    violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_via_span", "Through vias must span the outermost enabled copper layers", (via.id,)))
         for zone in board.zones:
             if zone.net_id is None and not zone.keepout:
                 violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "zone_missing_net", "Copper zone requires a net", (zone.id,)))
