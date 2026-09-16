@@ -53,6 +53,11 @@ class ConnectivityValidationTests(unittest.TestCase):
         board.vias = [Via(uuid.uuid4(), net.id, Point2D(5_000_000, 5_000_000), ViaType.THROUGH, 700_000, 300_000, self.layer.id, edge.id)]
         self.assertIn("invalid_via_layer", [item.message_code for item in validate_board(board).violations])
 
+    def test_detects_same_layer_or_unsupported_via_span(self):
+        board = self.board(); net = Net(uuid.uuid4(), "VCC"); board.nets = [net]
+        board.vias = [Via(uuid.uuid4(), net.id, Point2D(5_000_000, 5_000_000), ViaType.BLIND, 700_000, 300_000, self.layer.id, self.layer.id)]
+        self.assertIn("invalid_via_span", [item.message_code for item in validate_board(board).violations])
+
     def test_uses_net_class_width_for_trace_drc(self):
         board = self.board(); net = Net(uuid.uuid4(), "VCC"); net_class = NetClass(uuid.uuid4(), "Power", 500_000, 250_000, 700_000, 300_000)
         board.nets = [replace(net, class_id=net_class.id)]; board.net_classes = [net_class]

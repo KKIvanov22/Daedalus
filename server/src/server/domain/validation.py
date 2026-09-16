@@ -8,7 +8,7 @@ from enum import StrEnum
 from math import cos, radians, sin
 from typing import Protocol
 
-from .board import Board, GraphicKind, LayerKind, PadTerminal, PinElectricalType, Trace
+from .board import Board, GraphicKind, LayerKind, PadTerminal, PinElectricalType, Trace, ViaType
 from .connectivity import analyze_connectivity
 from .geometry import BoundingBox, LineSegment, Polygon, segments_intersect
 
@@ -97,6 +97,8 @@ class StructuralRule:
                 violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_via_reference", "Via references a missing layer or net", (via.id,)))
             elif (start_layer := board.layer(via.start_layer_id)) is None or (end_layer := board.layer(via.end_layer_id)) is None or start_layer.kind not in {LayerKind.COPPER_SIGNAL, LayerKind.COPPER_PLANE} or end_layer.kind not in {LayerKind.COPPER_SIGNAL, LayerKind.COPPER_PLANE} or not start_layer.enabled or not end_layer.enabled:
                 violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_via_layer", "Via must span enabled copper layers", (via.id,)))
+            if via.start_layer_id == via.end_layer_id or via.via_type != ViaType.THROUGH:
+                violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_via_span", "This editor supports through vias spanning distinct layers only", (via.id,)))
         for zone in board.zones:
             if zone.net_id is None and not zone.keepout:
                 violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "zone_missing_net", "Copper zone requires a net", (zone.id,)))
