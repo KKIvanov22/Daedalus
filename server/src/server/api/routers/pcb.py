@@ -2,7 +2,7 @@
 from __future__ import annotations
 import re
 import uuid
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
 from sqlalchemy import select
 from server.api.dependencies import CurrentUser, DbSession
 from server.api.routers.projects import owned_project_or_404
@@ -48,11 +48,17 @@ def list_boards(project_id: uuid.UUID, current_user: CurrentUser, db: DbSession)
     return [{"board_id": str(board.board_id), "name": board.name, "current_revision": board.current_revision, "created_at": board.created_at.isoformat(), "updated_at": board.updated_at.isoformat()} for board in PcbService(db).boards_for_project(project_id)]
 
 @router.get("/boards/{board_id}")
-def get_board(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
+def get_board(board_id: uuid.UUID, request: Request, current_user: CurrentUser, db: DbSession):
     service = PcbService(db); board = service.board_for_owner(board_id, current_user.user_id)
     revision = service.revision_for_board(board) if board else None
     if revision is None: raise HTTPException(status.HTTP_404_NOT_FOUND, "Board not found")
-    return {"board_id": str(board.board_id), "project_id": str(board.project_id), "revision_id": str(revision.revision_id), "revision": revision.revision, "board": revision.canonical_payload}
+    etag = f'"{revision.revision_id}"'
+    if request.headers.get("if-none-match") == etag: return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers={"ETag": etag, "Cache-Control": "private, max-age=0, must-revalidate"})
+    response = Response()
+    response.headers["ETag"] = etag; response.headers["Cache-Control"] = "private, max-age=0, must-revalidate"
+    # Returning a dict loses the header-bearing response, so FastAPI accepts headers directly.
+    from fastapi.responses import JSONResponse
+    return JSONResponse({"board_id": str(board.board_id), "project_id": str(board.project_id), "revision_id": str(revision.revision_id), "revision": revision.revision, "board": revision.canonical_payload}, headers=dict(response.headers))
 
 @router.get("/boards/{board_id}/revisions")
 def get_revisions(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
