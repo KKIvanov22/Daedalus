@@ -66,6 +66,14 @@ def get_revisions(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession)
     if board is None: raise HTTPException(status.HTTP_404_NOT_FOUND, "Board not found")
     return {"board_id": str(board.board_id), "current_revision": board.current_revision, "revisions": [{"revision_id": str(item.revision_id), "revision": item.revision, "parent_revision_id": str(item.parent_revision_id) if item.parent_revision_id else None, "source_format": item.source_format, "created_at": item.created_at.isoformat()} for item in service.revisions_for_board(board)]}
 
+@router.get("/boards/{board_id}/editor")
+def load_editor(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
+    service = PcbService(db); board = service.board_for_owner(board_id, current_user.user_id)
+    revision = service.revision_for_board(board) if board else None
+    if revision is None: raise HTTPException(status.HTTP_404_NOT_FOUND, "Board not found")
+    run = db.scalar(select(ValidationRun).where(ValidationRun.board_revision_id == revision.revision_id).order_by(ValidationRun.created_at.desc()))
+    return {"board": {"board_id": str(board.board_id), "project_id": str(board.project_id), "name": board.name, "revision_id": str(revision.revision_id), "revision": revision.revision}, "canonical_document": revision.canonical_payload, "validation_summary": {"validation_run_id": str(run.validation_run_id) if run else None, "status": run.status if run else "unavailable", "issue_count": len(run.violations) if run else 0}, "capabilities": {"through_vias": True, "blind_vias": False, "kicad_import": True, "three_d_view": False}}
+
 @router.get("/boards/{board_id}/bom")
 def get_bom(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
     board = PcbService(db).board_for_owner(board_id, current_user.user_id)
