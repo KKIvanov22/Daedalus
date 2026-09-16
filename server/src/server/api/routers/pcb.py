@@ -72,7 +72,7 @@ def load_editor(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
     revision = service.revision_for_board(board) if board else None
     if revision is None: raise HTTPException(status.HTTP_404_NOT_FOUND, "Board not found")
     run = db.scalar(select(ValidationRun).where(ValidationRun.board_revision_id == revision.revision_id).order_by(ValidationRun.created_at.desc()))
-    return {"board": {"board_id": str(board.board_id), "project_id": str(board.project_id), "name": board.name, "revision_id": str(revision.revision_id), "revision": revision.revision}, "canonical_document": revision.canonical_payload, "validation_summary": {"validation_run_id": str(run.validation_run_id) if run else None, "status": run.status if run else "unavailable", "issue_count": len(run.violations) if run else 0}, "capabilities": {"through_vias": True, "blind_vias": False, "kicad_import": True, "three_d_view": False}}
+    return {"board": {"board_id": str(board.board_id), "project_id": str(board.project_id), "name": board.name, "revision_id": str(revision.revision_id), "revision": revision.revision}, "canonical_document": revision.canonical_payload, "validation_summary": {"validation_run_id": str(run.validation_run_id) if run else None, "status": run.status if run else "unavailable", "issue_count": len(run.violations) if run else 0}, "capabilities": {"through_vias": True, "blind_vias": False, "kicad_import": True, "three_d_view": True}}
 
 @router.get("/boards/{board_id}/bom")
 def get_bom(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
