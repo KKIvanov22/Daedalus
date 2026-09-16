@@ -8,7 +8,7 @@ from math import cos, radians, sin
 from typing import Any
 
 from .board import Board, ComponentInstance, Net, PadTerminal, Trace, Via, ViaType
-from .geometry import LineSegment, Point2D
+from .geometry import LineSegment, Point2D, Polygon, segments_intersect
 
 
 class CommandError(ValueError): pass
@@ -30,6 +30,19 @@ def _name(value: Any, field: str) -> str:
 def _point(value: Any, field: str) -> Point2D:
     if not isinstance(value, dict): raise CommandError(f"{field} is required")
     return Point2D(_integer(value.get("x"), f"{field}.x"), _integer(value.get("y"), f"{field}.y"))
+
+def _polygon(value: Any, field: str) -> Polygon:
+    if not isinstance(value, list): raise CommandError(f"{field} must be an array")
+    try: return Polygon(tuple(_point(point, f"{field}[{index}]") for index, point in enumerate(value)))
+    except ValueError as error: raise CommandError(f"{field} needs at least three vertices") from error
+
+def _validate_cutouts(outline: Polygon, cutouts: list[Polygon]) -> None:
+    if not outline.is_simple(): raise CommandError("Board outline is self-intersecting")
+    for cutout in cutouts:
+        if not cutout.is_simple() or not all(outline.contains(vertex) for vertex in cutout.vertices) or any(segments_intersect(cutout_edge, outline_edge) for cutout_edge in cutout.edges() for outline_edge in outline.edges()): raise CommandError("Cutout must be simple and strictly inside the board outline")
+    for index, first in enumerate(cutouts):
+        for second in cutouts[index + 1:]:
+            if any(segments_intersect(first_edge, second_edge) for first_edge in first.edges() for second_edge in second.edges()) or first.contains(second.vertices[0]) or second.contains(first.vertices[0]): raise CommandError("Board cutouts must not overlap")
 
 def _position(local: Point2D, origin: Point2D, rotation: int, side: str) -> Point2D:
     if rotation not in {0, 90, 180, 270} or side not in {"top", "bottom"}: raise CommandError("Component transform is invalid")
@@ -53,7 +66,16 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
     kind, payload = operation.get("type"), operation.get("payload")
     if not isinstance(payload, dict): raise CommandError("Operation payload must be an object")
     result = replace(board, revision=board.revision + 1)
-    if kind == "create_net":
+    if kind == "edit_board_outline":
+        outline = _polygon(payload.get("vertices"), "vertices")
+        if "cutouts" not in payload: cutouts = result.cutouts
+        else:
+            raw_cutouts = payload["cutouts"]
+            if not isinstance(raw_cutouts, list): raise CommandError("cutouts must be an array")
+            cutouts = [_polygon(item, f"cutouts[{index}]") for index, item in enumerate(raw_cutouts)]
+        _validate_cutouts(outline, cutouts)
+        result.outline = outline; result.cutouts = cutouts
+    elif kind == "create_net":
         net = Net(_id(payload.get("net_id"), "net_id"), _name(payload.get("name"), "name"))
         if any(item.id == net.id or item.name.casefold() == net.name.casefold() for item in result.nets): raise CommandError("Net ID or name already exists")
         result.nets = [*result.nets, net]

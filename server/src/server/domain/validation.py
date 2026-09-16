@@ -9,7 +9,7 @@ from typing import Protocol
 
 from .board import Board, PadTerminal, PinElectricalType, Trace
 from .connectivity import analyze_connectivity
-from .geometry import BoundingBox
+from .geometry import BoundingBox, segments_intersect
 
 
 class ValidationCategory(StrEnum):
@@ -46,6 +46,15 @@ class StructuralRule:
         violations: list[Violation] = []
         if not board.outline.is_simple():
             violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "malformed_outline", "Board outline is self-intersecting", (board.id,)))
+        for index, cutout in enumerate(board.cutouts):
+            if not cutout.is_simple():
+                violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "malformed_cutout", "Board cutout is self-intersecting", (board.id,), evidence={"cutout_index": str(index)}))
+            elif (not all(board.outline.contains(vertex) for vertex in cutout.vertices) or any(segments_intersect(cutout_edge, outline_edge) for cutout_edge in cutout.edges() for outline_edge in board.outline.edges())):
+                violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "cutout_outside_outline", "Board cutout must lie strictly inside the board outline", (board.id,), evidence={"cutout_index": str(index)}))
+        for index, first in enumerate(board.cutouts):
+            for second in board.cutouts[index + 1:]:
+                if any(segments_intersect(first_edge, second_edge) for first_edge in first.edges() for second_edge in second.edges()) or first.contains(second.vertices[0]) or second.contains(first.vertices[0]):
+                    violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "overlapping_cutouts", "Board cutouts must not overlap", (board.id,), evidence={"cutout_index": str(index)}))
         entity_lists = (board.layers, board.nets, board.terminals, board.traces, board.vias, board.components)
         ids = [item.id for items in entity_lists for item in items]
         if len(ids) != len(set(ids)):
@@ -92,6 +101,7 @@ class DrcRule:
     rule_id = "DRC.BASIC"; category = ValidationCategory.DRC
     def evaluate(self, board: Board) -> list[Violation]:
         items: list[Violation] = []
+        copper_edges = tuple(edge for polygon in (board.outline, *board.cutouts) for edge in polygon.edges())
         for trace in board.traces:
             if trace.width_nm < board.constraints.min_trace_width_nm:
                 items.append(Violation(self.rule_id, self.category, Severity.ERROR, "trace_too_thin", "Trace width is below the configured minimum", (trace.id,), trace.width_nm, board.constraints.min_trace_width_nm))
@@ -99,7 +109,10 @@ class DrcRule:
                 if not board.outline.contains(segment.start) or not board.outline.contains(segment.end):
                     items.append(Violation(self.rule_id, self.category, Severity.ERROR, "copper_outside_board", "Trace extends outside the board outline", (trace.id,)))
                     break
-                edge_distance = min(segment.distance_to_segment(edge) for edge in board.outline.edges()) - trace.width_nm / 2
+                if any(cutout.contains(segment.start) or cutout.contains(segment.end) or any(segments_intersect(segment, edge) for edge in cutout.edges()) for cutout in board.cutouts):
+                    items.append(Violation(self.rule_id, self.category, Severity.ERROR, "copper_in_cutout", "Trace intersects a board cutout", (trace.id,)))
+                    break
+                edge_distance = min(segment.distance_to_segment(edge) for edge in copper_edges) - trace.width_nm / 2
                 if edge_distance < board.constraints.copper_to_edge_nm:
                     items.append(Violation(self.rule_id, self.category, Severity.ERROR, "copper_to_edge_clearance_too_small", "Trace is too close to the board edge", (trace.id,), max(0, int(edge_distance)), board.constraints.copper_to_edge_nm))
                     break
@@ -115,8 +128,9 @@ class DrcRule:
             elif (via.diameter_nm - via.drill_nm) // 2 < board.constraints.min_annular_ring_nm:
                 items.append(Violation(self.rule_id, self.category, Severity.ERROR, "annular_ring_too_small", "Via annular ring is below the configured minimum", (via.id,), (via.diameter_nm - via.drill_nm) // 2, board.constraints.min_annular_ring_nm))
             if not board.outline.contains(via.position): items.append(Violation(self.rule_id, self.category, Severity.ERROR, "via_outside_board", "Via lies outside board outline", (via.id,)))
+            elif any(cutout.contains(via.position) for cutout in board.cutouts): items.append(Violation(self.rule_id, self.category, Severity.ERROR, "via_in_cutout", "Via lies inside a board cutout", (via.id,)))
             else:
-                edge_distance = min(edge.distance_to_point(via.position) for edge in board.outline.edges()) - via.diameter_nm / 2
+                edge_distance = min(edge.distance_to_point(via.position) for edge in copper_edges) - via.diameter_nm / 2
                 if edge_distance < board.constraints.copper_to_edge_nm:
                     items.append(Violation(self.rule_id, self.category, Severity.ERROR, "copper_to_edge_clearance_too_small", "Via is too close to the board edge", (via.id,), max(0, int(edge_distance)), board.constraints.copper_to_edge_nm))
         for index, first in enumerate(board.vias):

@@ -2,6 +2,7 @@ import unittest
 import uuid
 
 from server.domain.commands import CommandError, apply_operations
+from server.domain.geometry import Point2D, Polygon
 from server.domain.serialization import from_payload, to_payload
 from server.domain.templates import rectangular_two_layer_board
 
@@ -69,3 +70,20 @@ class BoardCommandTests(unittest.TestCase):
 
     def test_rejects_control_characters_in_persisted_names(self) -> None:
         with self.assertRaises(CommandError): apply_operations(self.board, [self.operation("create_net", {"net_id": str(self.net_id), "name": "VCC\nGND"})])
+
+    def test_edits_canonical_outline_and_cutouts(self) -> None:
+        edited = apply_operations(self.board, [self.operation("edit_board_outline", {
+            "vertices": [{"x": 0, "y": 0}, {"x": 120_000_000, "y": 0}, {"x": 120_000_000, "y": 80_000_000}, {"x": 0, "y": 80_000_000}],
+            "cutouts": [[{"x": 40_000_000, "y": 30_000_000}, {"x": 60_000_000, "y": 30_000_000}, {"x": 60_000_000, "y": 50_000_000}, {"x": 40_000_000, "y": 50_000_000}]],
+        })])
+        self.assertEqual(edited.outline.vertices[1].x, 120_000_000)
+        self.assertEqual(len(edited.cutouts), 1)
+
+    def test_rejects_self_intersecting_outline(self) -> None:
+        operation = self.operation("edit_board_outline", {"vertices": [{"x": 0, "y": 0}, {"x": 10, "y": 10}, {"x": 0, "y": 10}, {"x": 10, "y": 0}]})
+        with self.assertRaises(CommandError): apply_operations(self.board, [operation])
+
+    def test_preserves_cutouts_when_only_outline_vertices_are_updated(self) -> None:
+        self.board.cutouts = [Polygon((Point2D(40_000_000, 30_000_000), Point2D(60_000_000, 30_000_000), Point2D(60_000_000, 50_000_000), Point2D(40_000_000, 50_000_000)))]
+        operation = self.operation("edit_board_outline", {"vertices": [{"x": 0, "y": 0}, {"x": 120_000_000, "y": 0}, {"x": 120_000_000, "y": 80_000_000}, {"x": 0, "y": 80_000_000}]})
+        self.assertEqual(apply_operations(self.board, [operation]).cutouts, self.board.cutouts)

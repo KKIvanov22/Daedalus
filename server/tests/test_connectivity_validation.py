@@ -35,6 +35,23 @@ class ConnectivityValidationTests(unittest.TestCase):
         board.traces = [Trace(uuid.uuid4(), net.id, self.layer.id, 200_000, (LineSegment(Point2D(100_000, 1_000_000), Point2D(2_000_000, 1_000_000)),))]
         self.assertIn("copper_to_edge_clearance_too_small", [item.message_code for item in validate_board(board).violations])
 
+    def test_detects_copper_in_board_cutout(self):
+        board = self.board(); net = Net(uuid.uuid4(), "VCC"); board.nets = [net]
+        board.cutouts = [Polygon((Point2D(4_000_000, 4_000_000), Point2D(6_000_000, 4_000_000), Point2D(6_000_000, 6_000_000), Point2D(4_000_000, 6_000_000)))]
+        board.traces = [Trace(uuid.uuid4(), net.id, self.layer.id, 200_000, (LineSegment(Point2D(3_000_000, 5_000_000), Point2D(7_000_000, 5_000_000)),))]
+        self.assertIn("copper_in_cutout", [item.message_code for item in validate_board(board).violations])
+
+    def test_detects_via_in_board_cutout(self):
+        board = self.board(); net = Net(uuid.uuid4(), "VCC"); board.nets = [net]
+        board.cutouts = [Polygon((Point2D(4_000_000, 4_000_000), Point2D(6_000_000, 4_000_000), Point2D(6_000_000, 6_000_000), Point2D(4_000_000, 6_000_000)))]
+        board.vias = [Via(uuid.uuid4(), net.id, Point2D(5_000_000, 5_000_000), ViaType.THROUGH, 700_000, 300_000, self.layer.id, self.layer.id)]
+        self.assertIn("via_in_cutout", [item.message_code for item in validate_board(board).violations])
+
+    def test_detects_cutout_touching_board_edge(self):
+        board = self.board()
+        board.cutouts = [Polygon((Point2D(0, 4_000_000), Point2D(2_000_000, 4_000_000), Point2D(2_000_000, 6_000_000), Point2D(0, 6_000_000)))]
+        self.assertIn("cutout_outside_outline", [item.message_code for item in validate_board(board).violations])
+
     def test_detects_broken_component_terminal_mapping(self):
         board = self.board(); terminal = self.terminal(None, 1_000_000); board.terminals = [terminal]
         self.assertIn("invalid_pad_mapping", [item.message_code for item in validate_board(board).violations])
