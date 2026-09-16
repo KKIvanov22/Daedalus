@@ -54,11 +54,8 @@ def get_board(board_id: uuid.UUID, request: Request, current_user: CurrentUser, 
     if revision is None: raise HTTPException(status.HTTP_404_NOT_FOUND, "Board not found")
     etag = f'"{revision.revision_id}"'
     if request.headers.get("if-none-match") == etag: return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers={"ETag": etag, "Cache-Control": "private, max-age=0, must-revalidate"})
-    response = Response()
-    response.headers["ETag"] = etag; response.headers["Cache-Control"] = "private, max-age=0, must-revalidate"
-    # Returning a dict loses the header-bearing response, so FastAPI accepts headers directly.
     from fastapi.responses import JSONResponse
-    return JSONResponse({"board_id": str(board.board_id), "project_id": str(board.project_id), "revision_id": str(revision.revision_id), "revision": revision.revision, "board": revision.canonical_payload}, headers=dict(response.headers))
+    return JSONResponse({"board_id": str(board.board_id), "project_id": str(board.project_id), "revision_id": str(revision.revision_id), "revision": revision.revision, "board": revision.canonical_payload}, headers={"ETag": etag, "Cache-Control": "private, max-age=0, must-revalidate"})
 
 @router.get("/boards/{board_id}/revisions")
 def get_revisions(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
