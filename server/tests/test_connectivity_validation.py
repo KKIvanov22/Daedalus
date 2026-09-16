@@ -150,3 +150,9 @@ class ConnectivityValidationTests(unittest.TestCase):
         board = self.board(); net = Net(uuid.uuid4(), "VCC"); board.nets = [net]
         board.vias = [Via(uuid.uuid4(), net.id, Point2D(5_000_000, 5_000_000), ViaType.THROUGH, 700_000, 300_000, self.layer.id, self.layer.id), Via(uuid.uuid4(), net.id, Point2D(5_500_000, 5_000_000), ViaType.THROUGH, 700_000, 300_000, self.layer.id, self.layer.id)]
         self.assertIn("hole_to_hole_clearance_too_small", [item.message_code for item in validate_board(board).violations])
+
+    def test_detects_via_to_track_clearance(self):
+        board = self.board(); via_net, trace_net = Net(uuid.uuid4(), "VCC"), Net(uuid.uuid4(), "GND"); board.nets = [via_net, trace_net]
+        board.vias = [Via(uuid.uuid4(), via_net.id, Point2D(5_000_000, 5_000_000), ViaType.THROUGH, 700_000, 300_000, self.layer.id, self.layer.id)]
+        board.traces = [Trace(uuid.uuid4(), trace_net.id, self.layer.id, 200_000, (LineSegment(Point2D(1_000_000, 5_400_000), Point2D(9_000_000, 5_400_000)),))]
+        self.assertIn("copper_clearance_too_small", [item.message_code for item in validate_board(board).violations])
