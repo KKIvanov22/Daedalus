@@ -33,3 +33,7 @@ class ConnectivityValidationTests(unittest.TestCase):
         board = self.board(); net = Net(uuid.uuid4(), "VCC"); board.nets = [net]
         board.traces = [Trace(uuid.uuid4(), net.id, self.layer.id, 200_000, (LineSegment(Point2D(100_000, 1_000_000), Point2D(2_000_000, 1_000_000)),))]
         self.assertIn("copper_to_edge_clearance_too_small", [item.message_code for item in validate_board(board).violations])
+
+    def test_detects_broken_component_terminal_mapping(self):
+        board = self.board(); terminal = self.terminal(None, 1_000_000); board.terminals = [terminal]
+        self.assertIn("invalid_pad_mapping", [item.message_code for item in validate_board(board).violations])

@@ -52,6 +52,12 @@ class StructuralRule:
             violations.append(Violation(self.rule_id, self.category, Severity.FATAL, "duplicate_entity_id", "Board contains duplicate persistent entity IDs", (board.id,)))
         layers = {layer.id for layer in board.layers}
         nets = {net.id for net in board.nets}
+        definitions = {definition.id: definition for definition in board.component_definitions}
+        footprints = {footprint.id: footprint for footprint in board.footprint_definitions}
+        components = {component.id: component for component in board.components}
+        for component in board.components:
+            if component.definition_id not in definitions or component.footprint_id not in footprints:
+                violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "broken_component_dependency", "Component references a missing definition or footprint", (component.id,)))
         for trace in board.traces:
             if trace.layer_id not in layers or trace.net_id not in nets or not trace.segments:
                 violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_trace_reference", "Trace references a missing layer/net or has no geometry", (trace.id,)))
@@ -61,6 +67,11 @@ class StructuralRule:
         for terminal in board.terminals:
             if terminal.net_id is not None and terminal.net_id not in nets:
                 violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "unresolved_net_reference", "Pad terminal references a missing net", (terminal.id,)))
+            component = components.get(terminal.component_id)
+            definition = definitions.get(component.definition_id) if component else None
+            footprint = footprints.get(component.footprint_id) if component else None
+            if component is None or definition is None or footprint is None or terminal.pin_id not in {pin.id for pin in definition.pins} or terminal.pad_id not in {pad.id for pad in footprint.pads}:
+                violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_pad_mapping", "Pad terminal has an invalid component, pin, or pad mapping", (terminal.id,)))
         return violations
 
 
