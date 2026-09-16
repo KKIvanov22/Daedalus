@@ -1,5 +1,6 @@
 import unittest
 import uuid
+from dataclasses import replace
 
 from server.domain.board import Board, Layer, LayerKind, Net, PadTerminal, Trace
 from server.domain.connectivity import analyze_connectivity
@@ -37,3 +38,12 @@ class ConnectivityValidationTests(unittest.TestCase):
     def test_detects_broken_component_terminal_mapping(self):
         board = self.board(); terminal = self.terminal(None, 1_000_000); board.terminals = [terminal]
         self.assertIn("invalid_pad_mapping", [item.message_code for item in validate_board(board).violations])
+
+    def test_detects_duplicate_component_references(self):
+        board = self.board(); from server.domain.templates import rectangular_two_layer_board
+        native = rectangular_two_layer_board("native", 10_000_000, 10_000_000)
+        from server.domain.commands import apply_operations
+        definition, footprint = native.component_definitions[0], native.footprint_definitions[0]
+        native = apply_operations(native, [{"operation_id": str(uuid.uuid4()), "type": "place_component", "payload": {"component_id": str(uuid.uuid4()), "definition_id": str(definition.id), "footprint_id": str(footprint.id), "reference": "R1", "position": {"x": 2_000_000, "y": 2_000_000}}}])
+        native.components.append(replace(native.components[0], id=uuid.uuid4()))
+        self.assertIn("duplicate_component_reference", [item.message_code for item in validate_board(native).violations])

@@ -55,6 +55,9 @@ class StructuralRule:
         definitions = {definition.id: definition for definition in board.component_definitions}
         footprints = {footprint.id: footprint for footprint in board.footprint_definitions}
         components = {component.id: component for component in board.components}
+        references = [component.reference.casefold() for component in board.components]
+        if len(references) != len(set(references)):
+            violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "duplicate_component_reference", "Board contains duplicate component references", tuple(component.id for component in board.components)))
         for component in board.components:
             if component.definition_id not in definitions or component.footprint_id not in footprints:
                 violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "broken_component_dependency", "Component references a missing definition or footprint", (component.id,)))
