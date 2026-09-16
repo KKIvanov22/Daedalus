@@ -126,6 +126,10 @@ class StructuralRule:
             footprint = footprints.get(component.footprint_id) if component else None
             if component is None or definition is None or footprint is None or terminal.pin_id not in {pin.id for pin in definition.pins} or terminal.pad_id not in {pad.id for pad in footprint.pads}:
                 violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_pad_mapping", "Pad terminal has an invalid component, pin, or pad mapping", (terminal.id,)))
+        for net in board.nets:
+            assigned = {terminal.id for terminal in board.terminals if terminal.net_id == net.id}
+            if len(net.terminal_ids) != len(set(net.terminal_ids)) or set(net.terminal_ids) != assigned:
+                violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "net_terminal_mapping_mismatch", "Net terminal IDs must exactly match terminal assignments", (net.id, *tuple(sorted(assigned, key=str)))))
         return violations
 
 

@@ -22,6 +22,12 @@ class ConnectivityValidationTests(unittest.TestCase):
         board.nets = [Net(net.id, net.name, (left.id, right.id))]; board.terminals = [left, right]
         self.assertIn("open_net", [issue.code for issue in analyze_connectivity(board).issues])
 
+    def test_detects_net_terminal_mapping_mismatch(self):
+        board = self.board(); net = Net(uuid.uuid4(), "LED")
+        terminal = self.terminal(net.id, 1_000_000)
+        board.nets = [net]; board.terminals = [terminal]
+        self.assertIn("net_terminal_mapping_mismatch", [item.message_code for item in validate_board(board).violations])
+
     def test_detects_short_and_clearance(self):
         board = self.board(); left, right = Net(uuid.uuid4(), "VCC"), Net(uuid.uuid4(), "GND")
         board.nets = [left, right]
