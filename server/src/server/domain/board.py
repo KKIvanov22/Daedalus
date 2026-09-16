@@ -81,13 +81,19 @@ class Keepout:
 
 
 @dataclass(frozen=True, slots=True)
+class Zone:
+    """Declarative copper-pour intent; fill geometry is derived per revision."""
+    id: uuid.UUID; net_id: uuid.UUID | None; layer_ids: tuple[uuid.UUID, ...]; outline: Polygon; holes: tuple[Polygon, ...] = (); clearance_nm: int = 150_000; min_thickness_nm: int = 150_000; priority: int = 0; keepout: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class DesignConstraints:
     min_trace_width_nm: int = 150_000; min_clearance_nm: int = 150_000; min_via_diameter_nm: int = 450_000; min_drill_nm: int = 250_000; min_annular_ring_nm: int = 100_000; hole_to_hole_clearance_nm: int = 250_000; copper_to_edge_nm: int = 250_000
 
 
 @dataclass(slots=True)
 class Board:
-    id: uuid.UUID; name: str; outline: Polygon; layers: list[Layer]; nets: list[Net] = field(default_factory=list); terminals: list[PadTerminal] = field(default_factory=list); traces: list[Trace] = field(default_factory=list); vias: list[Via] = field(default_factory=list); keepouts: list[Keepout] = field(default_factory=list); components: list[ComponentInstance] = field(default_factory=list); component_definitions: list[ComponentDefinition] = field(default_factory=list); footprint_definitions: list[FootprintDefinition] = field(default_factory=list); constraints: DesignConstraints = field(default_factory=DesignConstraints); schema_version: int = 1; revision: int = 1; cutouts: list[Polygon] = field(default_factory=list)
+    id: uuid.UUID; name: str; outline: Polygon; layers: list[Layer]; nets: list[Net] = field(default_factory=list); terminals: list[PadTerminal] = field(default_factory=list); traces: list[Trace] = field(default_factory=list); vias: list[Via] = field(default_factory=list); keepouts: list[Keepout] = field(default_factory=list); components: list[ComponentInstance] = field(default_factory=list); component_definitions: list[ComponentDefinition] = field(default_factory=list); footprint_definitions: list[FootprintDefinition] = field(default_factory=list); constraints: DesignConstraints = field(default_factory=DesignConstraints); schema_version: int = 1; revision: int = 1; cutouts: list[Polygon] = field(default_factory=list); zones: list[Zone] = field(default_factory=list)
 
     def layer(self, layer_id: uuid.UUID) -> Layer | None:
         return next((layer for layer in self.layers if layer.id == layer_id), None)

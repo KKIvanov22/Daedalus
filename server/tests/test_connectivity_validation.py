@@ -2,7 +2,7 @@ import unittest
 import uuid
 from dataclasses import replace
 
-from server.domain.board import Board, Layer, LayerKind, Net, PadTerminal, Trace, Via, ViaType
+from server.domain.board import Board, Layer, LayerKind, Net, PadTerminal, Trace, Via, ViaType, Zone
 from server.domain.connectivity import analyze_connectivity
 from server.domain.geometry import LineSegment, Point2D, Polygon
 from server.domain.validation import validate_board
@@ -51,6 +51,11 @@ class ConnectivityValidationTests(unittest.TestCase):
         board = self.board()
         board.cutouts = [Polygon((Point2D(0, 4_000_000), Point2D(2_000_000, 4_000_000), Point2D(2_000_000, 6_000_000), Point2D(0, 6_000_000)))]
         self.assertIn("cutout_outside_outline", [item.message_code for item in validate_board(board).violations])
+
+    def test_detects_zone_with_missing_net(self):
+        board = self.board()
+        board.zones = [Zone(uuid.uuid4(), uuid.uuid4(), (self.layer.id,), Polygon((Point2D(1_000_000, 1_000_000), Point2D(3_000_000, 1_000_000), Point2D(3_000_000, 3_000_000), Point2D(1_000_000, 3_000_000))))]
+        self.assertIn("invalid_zone_net_reference", [item.message_code for item in validate_board(board).violations])
 
     def test_detects_broken_component_terminal_mapping(self):
         board = self.board(); terminal = self.terminal(None, 1_000_000); board.terminals = [terminal]

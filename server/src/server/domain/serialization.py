@@ -7,7 +7,7 @@ import enum
 import uuid
 from typing import Any
 
-from .board import Board, ComponentDefinition, ComponentInstance, DesignConstraints, FootprintDefinition, Keepout, Layer, LayerKind, Net, PadDefinition, PadTerminal, PinDefinition, PinElectricalType, Trace, Via, ViaType
+from .board import Board, ComponentDefinition, ComponentInstance, DesignConstraints, FootprintDefinition, Keepout, Layer, LayerKind, Net, PadDefinition, PadTerminal, PinDefinition, PinElectricalType, Trace, Via, ViaType, Zone
 from .geometry import LineSegment, Point2D, Polygon
 from .migrations import SchemaMigrationError, migrate_payload
 
@@ -34,6 +34,10 @@ def _point(value: Any) -> Point2D:
     if not isinstance(value, dict) or not isinstance(value.get("x"), int) or not isinstance(value.get("y"), int): raise CanonicalPayloadError("Invalid canonical coordinate")
     return Point2D(value["x"], value["y"])
 
+def _boolean(value: Any, field: str) -> bool:
+    if not isinstance(value, bool): raise CanonicalPayloadError(f"Invalid boolean for {field}")
+    return value
+
 def _polygon(value: Any) -> Polygon:
     if not isinstance(value, dict) or not isinstance(value.get("vertices"), list): raise CanonicalPayloadError("Invalid polygon")
     try: return Polygon(tuple(_point(point) for point in value["vertices"]))
@@ -54,6 +58,7 @@ def from_payload(payload: dict[str, Any]) -> Board:
         vias = [Via(_uuid(item["id"]), _uuid(item["net_id"]), _point(item["position"]), ViaType(item["via_type"]), int(item["diameter_nm"]), int(item["drill_nm"]), _uuid(item["start_layer_id"]), _uuid(item["end_layer_id"]), bool(item.get("plated", True))) for item in payload.get("vias", [])]
         keepouts = [Keepout(_uuid(item["id"]), tuple(_uuid(value) for value in item["layer_ids"]), _polygon(item["geometry"])) for item in payload.get("keepouts", [])]
         cutouts = [_polygon(item) for item in payload.get("cutouts", [])]
+        zones = [Zone(_uuid(item["id"]), _uuid(item["net_id"]) if item.get("net_id") else None, tuple(_uuid(value) for value in item["layer_ids"]), _polygon(item["outline"]), tuple(_polygon(hole) for hole in item.get("holes", [])), int(item.get("clearance_nm", 150_000)), int(item.get("min_thickness_nm", 150_000)), int(item.get("priority", 0)), _boolean(item.get("keepout", False), "zone.keepout")) for item in payload.get("zones", [])]
         definitions = [ComponentDefinition(_uuid(item["id"]), str(item["generic_type"]), tuple(PinDefinition(_uuid(pin["id"]), str(pin["number"]), str(pin.get("name", "")), PinElectricalType(pin.get("electrical_type", "unspecified")), bool(pin.get("required", False)), pin.get("voltage_min_mv"), pin.get("voltage_max_mv")) for pin in item.get("pins", [])), item.get("manufacturer"), item.get("mpn")) for item in payload.get("component_definitions", [])]
         footprints = [FootprintDefinition(_uuid(item["id"]), str(item["name"]), tuple(PadDefinition(_uuid(pad["id"]), str(pad["number"]), _point(pad["local_position"]), int(pad["size_x_nm"]), int(pad["size_y_nm"]), tuple(_uuid(layer_id) for layer_id in pad["copper_layer_ids"]), pad.get("drill_nm")) for pad in item.get("pads", [])), _polygon(item["courtyard"]) if item.get("courtyard") else None) for item in payload.get("footprint_definitions", [])]
         components = [ComponentInstance(_uuid(item["id"]), _uuid(item["definition_id"]), _uuid(item["footprint_id"]), str(item["reference"]), _point(item["position"]), int(item.get("rotation_degrees", 0)), str(item.get("side", "top")), bool(item.get("fitted", True)), bool(item.get("locked", False)), str(item.get("value", "")), {str(key): str(value) for key, value in item.get("properties", {}).items()}) for item in payload.get("components", [])]
@@ -62,7 +67,7 @@ def from_payload(payload: dict[str, Any]) -> Board:
             id=_uuid(payload["id"]), name=str(payload["name"]), outline=_polygon(payload["outline"]), layers=layers,
             nets=nets, terminals=terminals, traces=traces, vias=vias, keepouts=keepouts, components=components,
             component_definitions=definitions, footprint_definitions=footprints, constraints=constraints,
-            schema_version=1, revision=int(payload.get("revision", 1)), cutouts=cutouts,
+            schema_version=1, revision=int(payload.get("revision", 1)), cutouts=cutouts, zones=zones,
         )
     except (KeyError, TypeError, ValueError, SchemaMigrationError) as error:
         if isinstance(error, CanonicalPayloadError): raise

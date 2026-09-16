@@ -55,7 +55,7 @@ class StructuralRule:
             for second in board.cutouts[index + 1:]:
                 if any(segments_intersect(first_edge, second_edge) for first_edge in first.edges() for second_edge in second.edges()) or first.contains(second.vertices[0]) or second.contains(first.vertices[0]):
                     violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "overlapping_cutouts", "Board cutouts must not overlap", (board.id,), evidence={"cutout_index": str(index)}))
-        entity_lists = (board.layers, board.nets, board.terminals, board.traces, board.vias, board.components)
+        entity_lists = (board.layers, board.nets, board.terminals, board.traces, board.vias, board.keepouts, board.components, board.zones)
         ids = [item.id for items in entity_lists for item in items]
         if len(ids) != len(set(ids)):
             violations.append(Violation(self.rule_id, self.category, Severity.FATAL, "duplicate_entity_id", "Board contains duplicate persistent entity IDs", (board.id,)))
@@ -76,6 +76,20 @@ class StructuralRule:
         for via in board.vias:
             if via.net_id not in nets or via.start_layer_id not in layers or via.end_layer_id not in layers:
                 violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_via_reference", "Via references a missing layer or net", (via.id,)))
+        for zone in board.zones:
+            if zone.net_id is None and not zone.keepout:
+                violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "zone_missing_net", "Copper zone requires a net", (zone.id,)))
+            if zone.net_id is not None and zone.net_id not in nets:
+                violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_zone_net_reference", "Zone references a missing net", (zone.id,)))
+            if not zone.layer_ids or len(set(zone.layer_ids)) != len(zone.layer_ids) or any(layer_id not in layers for layer_id in zone.layer_ids):
+                violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_zone_layer_reference", "Zone references invalid board layers", (zone.id,)))
+            if zone.clearance_nm < 0 or zone.min_thickness_nm <= 0:
+                violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_zone_constraints", "Zone clearance or minimum thickness is invalid", (zone.id,)))
+            if not zone.outline.is_simple() or not all(board.outline.contains(vertex) for vertex in zone.outline.vertices) or any(segments_intersect(zone_edge, boundary_edge) for zone_edge in zone.outline.edges() for boundary in (board.outline, *board.cutouts) for boundary_edge in boundary.edges()):
+                violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_zone_geometry", "Zone outline must be simple and lie inside the board", (zone.id,)))
+            for hole in zone.holes:
+                if not hole.is_simple() or not all(zone.outline.contains(vertex) for vertex in hole.vertices) or any(segments_intersect(hole_edge, outline_edge) for hole_edge in hole.edges() for outline_edge in zone.outline.edges()):
+                    violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_zone_hole", "Zone hole must be simple and lie strictly inside its zone", (zone.id,)))
         for terminal in board.terminals:
             if terminal.net_id is not None and terminal.net_id not in nets:
                 violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "unresolved_net_reference", "Pad terminal references a missing net", (terminal.id,)))

@@ -7,7 +7,7 @@ from dataclasses import replace
 from math import cos, radians, sin
 from typing import Any
 
-from .board import Board, ComponentInstance, Net, PadTerminal, Trace, Via, ViaType
+from .board import Board, ComponentInstance, Net, PadTerminal, Trace, Via, ViaType, Zone
 from .geometry import LineSegment, Point2D, Polygon, segments_intersect
 
 
@@ -44,6 +44,19 @@ def _validate_cutouts(outline: Polygon, cutouts: list[Polygon]) -> None:
         for second in cutouts[index + 1:]:
             if any(segments_intersect(first_edge, second_edge) for first_edge in first.edges() for second_edge in second.edges()) or first.contains(second.vertices[0]) or second.contains(first.vertices[0]): raise CommandError("Board cutouts must not overlap")
 
+def _zone_polygon(value: Any, field: str) -> Polygon:
+    return _polygon(value, field)
+
+def _validate_zone(board: Board, zone: Zone) -> None:
+    if zone.net_id is None and not zone.keepout: raise CommandError("Copper zone requires a net")
+    if zone.net_id is not None and board.net(zone.net_id) is None: raise CommandError("Zone net not found")
+    if not zone.layer_ids or len(set(zone.layer_ids)) != len(zone.layer_ids) or any(board.layer(layer_id) is None for layer_id in zone.layer_ids): raise CommandError("Zone layers are invalid")
+    if zone.clearance_nm < 0 or zone.min_thickness_nm <= 0: raise CommandError("Zone constraints are invalid")
+    boundaries = (board.outline, *board.cutouts)
+    if not zone.outline.is_simple() or not all(board.outline.contains(vertex) for vertex in zone.outline.vertices) or any(segments_intersect(zone_edge, boundary_edge) for zone_edge in zone.outline.edges() for boundary in boundaries for boundary_edge in boundary.edges()): raise CommandError("Zone outline must be simple and strictly inside the board")
+    for hole in zone.holes:
+        if not hole.is_simple() or not all(zone.outline.contains(vertex) for vertex in hole.vertices) or any(segments_intersect(hole_edge, outline_edge) for hole_edge in hole.edges() for outline_edge in zone.outline.edges()): raise CommandError("Zone hole must be simple and strictly inside its zone")
+
 def _position(local: Point2D, origin: Point2D, rotation: int, side: str) -> Point2D:
     if rotation not in {0, 90, 180, 270} or side not in {"top", "bottom"}: raise CommandError("Component transform is invalid")
     x = -local.x if side == "bottom" else local.x; angle = radians(rotation)
@@ -75,6 +88,17 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
             cutouts = [_polygon(item, f"cutouts[{index}]") for index, item in enumerate(raw_cutouts)]
         _validate_cutouts(outline, cutouts)
         result.outline = outline; result.cutouts = cutouts
+    elif kind == "add_zone":
+        zone_id = _id(payload.get("zone_id"), "zone_id")
+        raw_layers, raw_holes = payload.get("layer_ids"), payload.get("holes", [])
+        if any(item.id == zone_id for item in result.zones) or not isinstance(raw_layers, list) or not isinstance(raw_holes, list): raise CommandError("Zone ID, layers, or holes are invalid")
+        zone = Zone(zone_id, _id(payload["net_id"], "net_id") if payload.get("net_id") else None, tuple(_id(item, "layer_ids") for item in raw_layers), _zone_polygon(payload.get("outline"), "outline"), tuple(_zone_polygon(item, f"holes[{index}]") for index, item in enumerate(raw_holes)), _integer(payload.get("clearance_nm", result.constraints.min_clearance_nm), "clearance_nm", minimum=0), _integer(payload.get("min_thickness_nm", result.constraints.min_trace_width_nm), "min_thickness_nm", minimum=1), _integer(payload.get("priority", 0), "priority"), payload.get("keepout", False))
+        if not isinstance(zone.keepout, bool): raise CommandError("keepout must be boolean")
+        _validate_zone(result, zone); result.zones = [*result.zones, zone]
+    elif kind == "delete_zone":
+        zone_id = _id(payload.get("zone_id"), "zone_id")
+        if not any(item.id == zone_id for item in result.zones): raise CommandError("Zone not found")
+        result.zones = [item for item in result.zones if item.id != zone_id]
     elif kind == "create_net":
         net = Net(_id(payload.get("net_id"), "net_id"), _name(payload.get("name"), "name"))
         if any(item.id == net.id or item.name.casefold() == net.name.casefold() for item in result.nets): raise CommandError("Net ID or name already exists")

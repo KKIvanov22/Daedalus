@@ -87,3 +87,16 @@ class BoardCommandTests(unittest.TestCase):
         self.board.cutouts = [Polygon((Point2D(40_000_000, 30_000_000), Point2D(60_000_000, 30_000_000), Point2D(60_000_000, 50_000_000), Point2D(40_000_000, 50_000_000)))]
         operation = self.operation("edit_board_outline", {"vertices": [{"x": 0, "y": 0}, {"x": 120_000_000, "y": 0}, {"x": 120_000_000, "y": 80_000_000}, {"x": 0, "y": 80_000_000}]})
         self.assertEqual(apply_operations(self.board, [operation]).cutouts, self.board.cutouts)
+
+    def test_adds_and_removes_a_declarative_zone(self) -> None:
+        board = apply_operations(self.board, [self.operation("create_net", {"net_id": str(self.net_id), "name": "GND"})])
+        zone_id = uuid.uuid4()
+        zone = self.operation("add_zone", {"zone_id": str(zone_id), "net_id": str(self.net_id), "layer_ids": [str(self.layer_id)], "outline": [{"x": 10_000_000, "y": 10_000_000}, {"x": 30_000_000, "y": 10_000_000}, {"x": 30_000_000, "y": 30_000_000}, {"x": 10_000_000, "y": 30_000_000}]})
+        board = apply_operations(board, [zone])
+        self.assertEqual(board.zones[0].id, zone_id)
+        self.assertEqual(from_payload(to_payload(board)).zones, board.zones)
+        self.assertEqual(apply_operations(board, [self.operation("delete_zone", {"zone_id": str(zone_id)})]).zones, [])
+
+    def test_rejects_copper_zone_without_a_net(self) -> None:
+        operation = self.operation("add_zone", {"zone_id": str(uuid.uuid4()), "layer_ids": [str(self.layer_id)], "outline": [{"x": 10_000_000, "y": 10_000_000}, {"x": 30_000_000, "y": 10_000_000}, {"x": 30_000_000, "y": 30_000_000}, {"x": 10_000_000, "y": 30_000_000}]})
+        with self.assertRaises(CommandError): apply_operations(self.board, [operation])
