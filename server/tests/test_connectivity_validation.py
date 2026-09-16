@@ -77,6 +77,17 @@ class ConnectivityValidationTests(unittest.TestCase):
         native.components[0] = replace(native.components[0], position=Point2D(20_000_000, 20_000_000))
         self.assertIn("component_outside_board", [item.message_code for item in validate_board(native).violations])
 
+    def test_detects_component_courtyard_overlap(self):
+        from server.domain.commands import apply_operations
+        from server.domain.templates import rectangular_two_layer_board
+        native = rectangular_two_layer_board("native", 20_000_000, 20_000_000)
+        definition, footprint = native.component_definitions[0], native.footprint_definitions[0]
+        courtyard = Polygon((Point2D(-1_000_000, -1_000_000), Point2D(1_000_000, -1_000_000), Point2D(1_000_000, 1_000_000), Point2D(-1_000_000, 1_000_000)))
+        native.footprint_definitions[0] = replace(footprint, courtyard=courtyard)
+        operations = [{"operation_id": str(uuid.uuid4()), "type": "place_component", "payload": {"component_id": str(uuid.uuid4()), "definition_id": str(definition.id), "footprint_id": str(footprint.id), "reference": "R1", "position": {"x": 5_000_000, "y": 5_000_000}}}, {"operation_id": str(uuid.uuid4()), "type": "place_component", "payload": {"component_id": str(uuid.uuid4()), "definition_id": str(definition.id), "footprint_id": str(footprint.id), "reference": "R2", "position": {"x": 5_500_000, "y": 5_000_000}}}]
+        native = apply_operations(native, operations)
+        self.assertIn("courtyard_overlap", [item.message_code for item in validate_board(native).violations])
+
     def test_detects_duplicate_component_references(self):
         board = self.board(); from server.domain.templates import rectangular_two_layer_board
         native = rectangular_two_layer_board("native", 10_000_000, 10_000_000)

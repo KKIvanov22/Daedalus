@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass, field
 from enum import StrEnum
+from math import cos, radians, sin
 from typing import Protocol
 
 from .board import Board, GraphicKind, LayerKind, PadTerminal, PinElectricalType, Trace
@@ -129,6 +130,21 @@ class ConnectivityRule:
         return result
 
 
+def _courtyard(board: Board, component_id: uuid.UUID) -> Polygon | None:
+    component = next((item for item in board.components if item.id == component_id), None)
+    if component is None: return None
+    footprint = next((item for item in board.footprint_definitions if item.id == component.footprint_id), None)
+    if footprint is None or footprint.courtyard is None: return None
+    angle = radians(component.rotation_degrees)
+    def transform(local):
+        x = -local.x if component.side == "bottom" else local.x
+        return type(local)(component.position.x + round(x * cos(angle) - local.y * sin(angle)), component.position.y + round(x * sin(angle) + local.y * cos(angle)))
+    return Polygon(tuple(transform(point) for point in footprint.courtyard.vertices))
+
+def _polygons_overlap(first: Polygon, second: Polygon) -> bool:
+    return any(segments_intersect(first_edge, second_edge) for first_edge in first.edges() for second_edge in second.edges()) or first.contains(second.vertices[0]) or second.contains(first.vertices[0])
+
+
 class DrcRule:
     rule_id = "DRC.BASIC"; category = ValidationCategory.DRC
     def evaluate(self, board: Board) -> list[Violation]:
@@ -174,6 +190,12 @@ class DrcRule:
             for trace in board.traces:
                 if trace.layer_id in keepout.layer_ids and any(keepout.geometry.contains(point) for segment in trace.segments for point in (segment.start, segment.end)):
                     items.append(Violation(self.rule_id, self.category, Severity.ERROR, "keepout_violation", "Trace intersects a copper keepout", (trace.id, keepout.id)))
+        courtyards = [(component.id, _courtyard(board, component.id)) for component in board.components]
+        for index, (first_id, first) in enumerate(courtyards):
+            if first is None: continue
+            for second_id, second in courtyards[index + 1:]:
+                if second is not None and _polygons_overlap(first, second):
+                    items.append(Violation(self.rule_id, self.category, Severity.ERROR, "courtyard_overlap", "Component courtyards overlap", (first_id, second_id)))
         return items
 
 
