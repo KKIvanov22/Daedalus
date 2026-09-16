@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { Brand } from "@/components/brand";
 import { ArrowUpRightIcon, CloseIcon, LogoutIcon, MoonIcon, PlusIcon, SunIcon } from "@/components/icons";
 import { clientApi, ClientApiError } from "@/lib/client-api";
@@ -70,7 +71,7 @@ function ProjectForm({ onClose, onCreated }: { onClose: () => void; onCreated: (
 
 function ProjectCard({ project, index }: { project: Project; index: number }) {
   const created = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric" }).format(new Date(project.created_at));
-  return <article className="project-card" style={{ "--card-index": index } as React.CSSProperties}><div className="project-card-mark" aria-hidden="true">{String(index + 1).padStart(2, "0")}</div><div><p className="project-date">Created {created}</p><h3>{project.name}</h3><p className="project-description">{project.description || "A blank canvas for what comes next."}</p></div><span className="project-card-arrow"><ArrowUpRightIcon /></span></article>;
+  return <article className="project-card" style={{ "--card-index": index } as React.CSSProperties}><div className="project-card-mark" aria-hidden="true">{String(index + 1).padStart(2, "0")}</div><div><p className="project-date">Created {created}</p><h3>{project.name}</h3><p className="project-description">{project.description || "A blank canvas for what comes next."}</p></div><Link className="project-card-arrow" href={`/projects/${project.project_id}/boards/new`} aria-label={`Create a PCB board in ${project.name}`}><ArrowUpRightIcon /></Link></article>;
 }
 
 function EmptyProjects({ onCreate }: { onCreate: () => void }) { return <div className="empty-projects"><div className="empty-orbit" aria-hidden="true"><span /><span /></div><p className="eyebrow">Nothing here yet</p><h3>Every project starts<br />with a first move.</h3><p>Give the first one a name. You can shape the rest as you go.</p><button className="button button-secondary" type="button" onClick={onCreate}><PlusIcon />Start a project</button></div>; }

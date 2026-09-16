@@ -1,4 +1,4 @@
-import type { Project, User } from "@/lib/contracts";
+import type { BoardEnvelope, PcbOperation, Project, User } from "@/lib/contracts";
 
 export class ClientApiError extends Error {
   constructor(message: string, public readonly status: number, public readonly retryAfter?: string | null) {
@@ -26,4 +26,7 @@ export const clientApi = {
   logout: () => request<Record<string, never>>("/api/auth/logout", { method: "POST" }),
   projects: async () => (await request<{ projects: Project[] }>("/api/projects")).projects,
   createProject: async (payload: { name: string; description: string }) => (await request<{ project: Project }>("/api/projects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })).project,
+  createBoard: (projectId: string, payload: { name: string; width_nm: number; height_nm: number }) => request<BoardEnvelope>(`/api/projects/${projectId}/boards`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, template: "two_layer_rectangular" }) }),
+  board: (boardId: string) => request<BoardEnvelope>(`/api/boards/${boardId}`),
+  commitBoard: (boardId: string, baseRevisionId: string, operations: PcbOperation[]) => request<{ revision_id: string; revision: number; issues: unknown[] }>(`/api/boards/${boardId}/commits`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ base_revision_id: baseRevisionId, client_commit_id: crypto.randomUUID(), operations }) }),
 };
