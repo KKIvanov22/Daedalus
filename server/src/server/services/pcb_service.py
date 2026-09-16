@@ -11,7 +11,7 @@ from server.domain.board import Board
 from server.domain.commands import CommandError, apply_operations
 from server.domain.serialization import CanonicalPayloadError, from_payload, to_payload
 from server.domain.templates import rectangular_two_layer_board
-from server.domain.validation import ValidationReport, validate_board
+from server.domain.validation import Severity, ValidationCategory, ValidationReport, validate_board
 from server.importers.kicad import ImportReport, import_kicad_pcb
 from server.models import PcbBoard, PcbBoardRevision, PcbBoardRevisionOperation, ValidationRun, ValidationViolation
 
@@ -20,6 +20,10 @@ class StaleRevisionError(CommandError):
     def __init__(self, current_revision_id: uuid.UUID) -> None:
         super().__init__("The board has changed since it was loaded")
         self.current_revision_id = current_revision_id
+
+def commit_is_structurally_safe(report: ValidationReport) -> bool:
+    """DRC/ERC findings are persisted reviewable evidence, not save blockers."""
+    return not any(item.category in {ValidationCategory.PARSE, ValidationCategory.STRUCTURAL} and item.severity in {Severity.ERROR, Severity.FATAL} for item in report.violations)
 
 
 class PcbService:
@@ -57,7 +61,7 @@ class PcbService:
         next_board = apply_operations(canonical, operations)
         next_board.revision = current.revision + 1
         report = validate_board(next_board)
-        if not report.is_valid: raise CommandError("Commit violates authoritative board validation")
+        if not commit_is_structurally_safe(report): raise CommandError("Commit violates canonical board structure")
         revision = PcbBoardRevision(board_id=board.board_id, revision=next_board.revision, source_format="daedalus", source_filename="native", canonical_payload=to_payload(next_board), import_report={}, parent_revision_id=current.revision_id, client_commit_id=client_commit_id)
         revision.operations = [PcbBoardRevisionOperation(operation_id=uuid.UUID(str(operation["operation_id"])), sequence=index, operation_type=str(operation["type"]), payload=operation["payload"]) for index, operation in enumerate(operations)]
         run = self._run(revision, report)
