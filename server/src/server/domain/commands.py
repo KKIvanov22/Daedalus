@@ -75,6 +75,14 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
         if instance is None or instance.locked: raise CommandError("Component cannot be transformed")
         updated = replace(instance, rotation_degrees=_integer(payload.get("rotation_degrees"), "rotation_degrees") if kind == "rotate_component" else instance.rotation_degrees, side=("bottom" if instance.side == "top" else "top") if kind == "flip_component" else instance.side)
         generated = _component_terminals(result, updated); by_pad = {item.pad_id: item for item in generated}; result.components = [updated if item.id == component_id else item for item in result.components]; result.terminals = [replace(item, position=by_pad[item.pad_id].position) if item.component_id == component_id else item for item in result.terminals]
+    elif kind == "delete_component":
+        component_id = _id(payload.get("component_id"), "component_id")
+        component = next((item for item in result.components if item.id == component_id), None)
+        if component is None or component.locked: raise CommandError("Component cannot be deleted")
+        removed_terminal_ids = {item.id for item in result.terminals if item.component_id == component_id}
+        result.components = [item for item in result.components if item.id != component_id]
+        result.terminals = [item for item in result.terminals if item.id not in removed_terminal_ids]
+        result.nets = [replace(item, terminal_ids=tuple(terminal_id for terminal_id in item.terminal_ids if terminal_id not in removed_terminal_ids)) for item in result.nets]
     elif kind == "rename_net":
         net_id, name = _id(payload.get("net_id"), "net_id"), _name(payload.get("name"), "name")
         if any(item.id != net_id and item.name.casefold() == name.casefold() for item in result.nets): raise CommandError("Net name already exists")
