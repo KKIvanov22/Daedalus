@@ -191,6 +191,11 @@ class DrcRule:
                 items.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_via_size", "Via diameter/drill violates board constraints", (via.id,)))
             elif (via.diameter_nm - via.drill_nm) // 2 < board.constraints.min_annular_ring_nm:
                 items.append(Violation(self.rule_id, self.category, Severity.ERROR, "annular_ring_too_small", "Via annular ring is below the configured minimum", (via.id,), (via.diameter_nm - via.drill_nm) // 2, board.constraints.min_annular_ring_nm))
+            net = board.net(via.net_id); net_class = net_classes.get(net.class_id) if net and net.class_id else None
+            if net_class and via.diameter_nm < net_class.via_diameter_nm:
+                items.append(Violation(self.rule_id, self.category, Severity.ERROR, "via_diameter_too_small", "Via diameter is below the assigned net class minimum", (via.id,), via.diameter_nm, net_class.via_diameter_nm))
+            if net_class and via.drill_nm < net_class.via_drill_nm:
+                items.append(Violation(self.rule_id, self.category, Severity.ERROR, "via_drill_too_small", "Via drill is below the assigned net class minimum", (via.id,), via.drill_nm, net_class.via_drill_nm))
             if not board.outline.contains(via.position): items.append(Violation(self.rule_id, self.category, Severity.ERROR, "via_outside_board", "Via lies outside board outline", (via.id,)))
             elif any(cutout.contains(via.position) for cutout in board.cutouts): items.append(Violation(self.rule_id, self.category, Severity.ERROR, "via_in_cutout", "Via lies inside a board cutout", (via.id,)))
             else:

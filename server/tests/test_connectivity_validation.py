@@ -55,6 +55,14 @@ class ConnectivityValidationTests(unittest.TestCase):
         issue = next(item for item in validate_board(board).violations if item.message_code == "copper_clearance_too_small")
         self.assertEqual(issue.required_value_nm, 1_000_000)
 
+    def test_uses_net_class_via_dimensions_for_drc(self):
+        board = self.board(); net = Net(uuid.uuid4(), "VCC"); net_class = NetClass(uuid.uuid4(), "Power", 250_000, 250_000, 800_000, 400_000)
+        board.nets = [replace(net, class_id=net_class.id)]; board.net_classes = [net_class]
+        board.vias = [Via(uuid.uuid4(), net.id, Point2D(5_000_000, 5_000_000), ViaType.THROUGH, 700_000, 300_000, self.layer.id, self.layer.id)]
+        issues = {item.message_code: item for item in validate_board(board).violations}
+        self.assertEqual(issues["via_diameter_too_small"].required_value_nm, 800_000)
+        self.assertEqual(issues["via_drill_too_small"].required_value_nm, 400_000)
+
     def test_detects_copper_in_board_cutout(self):
         board = self.board(); net = Net(uuid.uuid4(), "VCC"); board.nets = [net]
         board.cutouts = [Polygon((Point2D(4_000_000, 4_000_000), Point2D(6_000_000, 4_000_000), Point2D(6_000_000, 6_000_000), Point2D(4_000_000, 6_000_000)))]
