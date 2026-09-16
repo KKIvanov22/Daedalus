@@ -31,4 +31,11 @@ export const clientApi = {
   commitBoard: (boardId: string, baseRevisionId: string, operations: PcbOperation[]) => request<{ revision_id: string; revision: number; issues: unknown[] }>(`/api/boards/${boardId}/commits`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ base_revision_id: baseRevisionId, client_commit_id: crypto.randomUUID(), operations }) }),
   validateBoard: (boardId: string) => request<{ validation_run_id: string; status: string; revision: number }>(`/api/boards/${boardId}/validation`, { method: "POST" }),
   validationRun: (runId: string) => request<{ violations: Array<{ human_message: string; severity: string; message_code: string }> }>(`/api/validation-runs/${runId}`),
+  importKicad: async (projectId: string, file: File) => {
+    let response: Response;
+    try { response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/imports`, { method: "POST", credentials: "same-origin", headers: { "X-Source-Filename": file.name }, body: file }); } catch { throw new ClientApiError("Unable to reach the application. Please check your connection.", 503); }
+    const payload = (await response.json().catch(() => ({}))) as { error?: string; board_id?: string };
+    if (!response.ok || !payload.board_id) throw new ClientApiError(payload.error ?? "Unable to import this board.", response.status);
+    return payload.board_id;
+  },
 };
