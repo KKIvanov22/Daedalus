@@ -7,7 +7,7 @@ import enum
 import uuid
 from typing import Any
 
-from .board import Board, ComponentDefinition, ComponentInstance, DesignConstraints, FootprintDefinition, Keepout, Layer, LayerKind, Net, PadDefinition, PadTerminal, PinDefinition, PinElectricalType, Trace, Via, ViaType, Zone
+from .board import Board, ComponentDefinition, ComponentInstance, DesignConstraints, FootprintDefinition, Graphic, GraphicKind, Keepout, Layer, LayerKind, Net, PadDefinition, PadTerminal, PinDefinition, PinElectricalType, Trace, Via, ViaType, Zone
 from .geometry import LineSegment, Point2D, Polygon
 from .migrations import SchemaMigrationError, migrate_payload
 
@@ -59,6 +59,7 @@ def from_payload(payload: dict[str, Any]) -> Board:
         keepouts = [Keepout(_uuid(item["id"]), tuple(_uuid(value) for value in item["layer_ids"]), _polygon(item["geometry"])) for item in payload.get("keepouts", [])]
         cutouts = [_polygon(item) for item in payload.get("cutouts", [])]
         zones = [Zone(_uuid(item["id"]), _uuid(item["net_id"]) if item.get("net_id") else None, tuple(_uuid(value) for value in item["layer_ids"]), _polygon(item["outline"]), tuple(_polygon(hole) for hole in item.get("holes", [])), int(item.get("clearance_nm", 150_000)), int(item.get("min_thickness_nm", 150_000)), int(item.get("priority", 0)), _boolean(item.get("keepout", False), "zone.keepout")) for item in payload.get("zones", [])]
+        graphics = [Graphic(_uuid(item["id"]), _uuid(item["layer_id"]), GraphicKind(item["kind"]), tuple(_point(point) for point in item["points"]), int(item.get("stroke_width_nm", 150_000))) for item in payload.get("graphics", [])]
         definitions = [ComponentDefinition(_uuid(item["id"]), str(item["generic_type"]), tuple(PinDefinition(_uuid(pin["id"]), str(pin["number"]), str(pin.get("name", "")), PinElectricalType(pin.get("electrical_type", "unspecified")), bool(pin.get("required", False)), pin.get("voltage_min_mv"), pin.get("voltage_max_mv")) for pin in item.get("pins", [])), item.get("manufacturer"), item.get("mpn")) for item in payload.get("component_definitions", [])]
         footprints = [FootprintDefinition(_uuid(item["id"]), str(item["name"]), tuple(PadDefinition(_uuid(pad["id"]), str(pad["number"]), _point(pad["local_position"]), int(pad["size_x_nm"]), int(pad["size_y_nm"]), tuple(_uuid(layer_id) for layer_id in pad["copper_layer_ids"]), pad.get("drill_nm")) for pad in item.get("pads", [])), _polygon(item["courtyard"]) if item.get("courtyard") else None) for item in payload.get("footprint_definitions", [])]
         components = [ComponentInstance(_uuid(item["id"]), _uuid(item["definition_id"]), _uuid(item["footprint_id"]), str(item["reference"]), _point(item["position"]), int(item.get("rotation_degrees", 0)), str(item.get("side", "top")), bool(item.get("fitted", True)), bool(item.get("locked", False)), str(item.get("value", "")), {str(key): str(value) for key, value in item.get("properties", {}).items()}) for item in payload.get("components", [])]
@@ -67,7 +68,7 @@ def from_payload(payload: dict[str, Any]) -> Board:
             id=_uuid(payload["id"]), name=str(payload["name"]), outline=_polygon(payload["outline"]), layers=layers,
             nets=nets, terminals=terminals, traces=traces, vias=vias, keepouts=keepouts, components=components,
             component_definitions=definitions, footprint_definitions=footprints, constraints=constraints,
-            schema_version=1, revision=int(payload.get("revision", 1)), cutouts=cutouts, zones=zones,
+            schema_version=1, revision=int(payload.get("revision", 1)), cutouts=cutouts, zones=zones, graphics=graphics,
         )
     except (KeyError, TypeError, ValueError, SchemaMigrationError) as error:
         if isinstance(error, CanonicalPayloadError): raise

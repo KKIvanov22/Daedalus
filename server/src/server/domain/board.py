@@ -25,6 +25,10 @@ class ViaType(StrEnum):
     THROUGH = "through"; BLIND = "blind"; BURIED = "buried"; MICROVIA = "microvia"
 
 
+class GraphicKind(StrEnum):
+    LINE = "line"; POLYGON = "polygon"
+
+
 @dataclass(frozen=True, slots=True)
 class Layer:
     id: uuid.UUID; order: int; name: str; kind: LayerKind; thickness_nm: int | None = None; enabled: bool = True; material: str | None = None; copper_thickness_nm: int | None = None; dielectric_constant: float | None = None
@@ -87,13 +91,19 @@ class Zone:
 
 
 @dataclass(frozen=True, slots=True)
+class Graphic:
+    """Renderer-independent user artwork; it never contributes to copper connectivity."""
+    id: uuid.UUID; layer_id: uuid.UUID; kind: GraphicKind; points: tuple[Point2D, ...]; stroke_width_nm: int = 150_000
+
+
+@dataclass(frozen=True, slots=True)
 class DesignConstraints:
     min_trace_width_nm: int = 150_000; min_clearance_nm: int = 150_000; min_via_diameter_nm: int = 450_000; min_drill_nm: int = 250_000; min_annular_ring_nm: int = 100_000; hole_to_hole_clearance_nm: int = 250_000; copper_to_edge_nm: int = 250_000
 
 
 @dataclass(slots=True)
 class Board:
-    id: uuid.UUID; name: str; outline: Polygon; layers: list[Layer]; nets: list[Net] = field(default_factory=list); terminals: list[PadTerminal] = field(default_factory=list); traces: list[Trace] = field(default_factory=list); vias: list[Via] = field(default_factory=list); keepouts: list[Keepout] = field(default_factory=list); components: list[ComponentInstance] = field(default_factory=list); component_definitions: list[ComponentDefinition] = field(default_factory=list); footprint_definitions: list[FootprintDefinition] = field(default_factory=list); constraints: DesignConstraints = field(default_factory=DesignConstraints); schema_version: int = 1; revision: int = 1; cutouts: list[Polygon] = field(default_factory=list); zones: list[Zone] = field(default_factory=list)
+    id: uuid.UUID; name: str; outline: Polygon; layers: list[Layer]; nets: list[Net] = field(default_factory=list); terminals: list[PadTerminal] = field(default_factory=list); traces: list[Trace] = field(default_factory=list); vias: list[Via] = field(default_factory=list); keepouts: list[Keepout] = field(default_factory=list); components: list[ComponentInstance] = field(default_factory=list); component_definitions: list[ComponentDefinition] = field(default_factory=list); footprint_definitions: list[FootprintDefinition] = field(default_factory=list); constraints: DesignConstraints = field(default_factory=DesignConstraints); schema_version: int = 1; revision: int = 1; cutouts: list[Polygon] = field(default_factory=list); zones: list[Zone] = field(default_factory=list); graphics: list[Graphic] = field(default_factory=list)
 
     def layer(self, layer_id: uuid.UUID) -> Layer | None:
         return next((layer for layer in self.layers if layer.id == layer_id), None)

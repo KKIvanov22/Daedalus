@@ -7,7 +7,7 @@ from dataclasses import replace
 from math import cos, radians, sin
 from typing import Any
 
-from .board import Board, ComponentInstance, Net, PadTerminal, Trace, Via, ViaType, Zone
+from .board import Board, ComponentInstance, Graphic, GraphicKind, Net, PadTerminal, Trace, Via, ViaType, Zone
 from .geometry import LineSegment, Point2D, Polygon, segments_intersect
 
 
@@ -70,6 +70,13 @@ def _validate_zone(board: Board, zone: Zone) -> None:
     for hole in zone.holes:
         if not hole.is_simple() or not all(zone.outline.contains(vertex) for vertex in hole.vertices) or any(segments_intersect(hole_edge, outline_edge) for hole_edge in hole.edges() for outline_edge in zone.outline.edges()): raise CommandError("Zone hole must be simple and strictly inside its zone")
 
+def _validate_graphic(board: Board, graphic: Graphic) -> None:
+    if board.layer(graphic.layer_id) is None or graphic.stroke_width_nm <= 0: raise CommandError("Graphic layer or stroke width is invalid")
+    minimum_points = 2 if graphic.kind == GraphicKind.LINE else 3
+    graphic_edges = (LineSegment(*graphic.points),) if graphic.kind == GraphicKind.LINE and len(graphic.points) == 2 else Polygon(graphic.points).edges() if len(graphic.points) >= 3 else ()
+    if len(graphic.points) != minimum_points or not all(board.outline.contains(point) and not any(cutout.contains(point) for cutout in board.cutouts) for point in graphic.points) or any(segments_intersect(graphic_edge, edge) for graphic_edge in graphic_edges for boundary in (board.outline, *board.cutouts) for edge in boundary.edges()): raise CommandError("Graphic geometry must lie on the board")
+    if graphic.kind == GraphicKind.POLYGON and not Polygon(graphic.points).is_simple(): raise CommandError("Graphic polygon is self-intersecting")
+
 def _position(local: Point2D, origin: Point2D, rotation: int, side: str) -> Point2D:
     if rotation not in {0, 90, 180, 270} or side not in {"top", "bottom"}: raise CommandError("Component transform is invalid")
     x = -local.x if side == "bottom" else local.x; angle = radians(rotation)
@@ -101,6 +108,18 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
             cutouts = [_polygon(item, f"cutouts[{index}]") for index, item in enumerate(raw_cutouts)]
         _validate_cutouts(outline, cutouts)
         result.outline = outline; result.cutouts = cutouts
+    elif kind == "add_graphic":
+        graphic_id, layer_id = _id(payload.get("graphic_id"), "graphic_id"), _id(payload.get("layer_id"), "layer_id")
+        raw_points = payload.get("points")
+        if any(item.id == graphic_id for item in result.graphics) or not isinstance(raw_points, list): raise CommandError("Graphic ID or points are invalid")
+        try: kind_value = GraphicKind(payload.get("kind"))
+        except ValueError as error: raise CommandError("Graphic kind is invalid") from error
+        graphic = Graphic(graphic_id, layer_id, kind_value, tuple(_point(point, f"points[{index}]") for index, point in enumerate(raw_points)), _integer(payload.get("stroke_width_nm", 150_000), "stroke_width_nm", minimum=1))
+        _validate_graphic(result, graphic); result.graphics = [*result.graphics, graphic]
+    elif kind == "delete_graphic":
+        graphic_id = _id(payload.get("graphic_id"), "graphic_id")
+        if not any(item.id == graphic_id for item in result.graphics): raise CommandError("Graphic not found")
+        result.graphics = [item for item in result.graphics if item.id != graphic_id]
     elif kind == "add_zone":
         zone_id = _id(payload.get("zone_id"), "zone_id")
         raw_layers, raw_holes = payload.get("layer_ids"), payload.get("holes", [])

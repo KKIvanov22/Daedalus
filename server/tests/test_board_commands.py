@@ -112,3 +112,15 @@ class BoardCommandTests(unittest.TestCase):
         definition, footprint = self.board.component_definitions[0], self.board.footprint_definitions[0]
         operation = self.operation("place_component", {"component_id": str(uuid.uuid4()), "definition_id": str(definition.id), "footprint_id": str(footprint.id), "reference": "R1", "position": {"x": 10_000_000, "y": 10_000_000}, "properties": {"manufacturer": "Acme\nInc"}})
         with self.assertRaises(CommandError): apply_operations(self.board, [operation])
+
+    def test_adds_and_removes_user_graphics(self) -> None:
+        graphic_id = uuid.uuid4()
+        graphic = self.operation("add_graphic", {"graphic_id": str(graphic_id), "layer_id": str(self.board.layers[-1].id), "kind": "line", "points": [{"x": 10_000_000, "y": 10_000_000}, {"x": 30_000_000, "y": 10_000_000}], "stroke_width_nm": 200_000})
+        board = apply_operations(self.board, [graphic])
+        self.assertEqual(from_payload(to_payload(board)).graphics, board.graphics)
+        self.assertEqual(apply_operations(board, [self.operation("delete_graphic", {"graphic_id": str(graphic_id)})]).graphics, [])
+
+    def test_rejects_graphic_crossing_a_cutout(self) -> None:
+        self.board.cutouts = [Polygon((Point2D(40_000_000, 30_000_000), Point2D(60_000_000, 30_000_000), Point2D(60_000_000, 50_000_000), Point2D(40_000_000, 50_000_000)))]
+        operation = self.operation("add_graphic", {"graphic_id": str(uuid.uuid4()), "layer_id": str(self.board.layers[-1].id), "kind": "line", "points": [{"x": 30_000_000, "y": 40_000_000}, {"x": 70_000_000, "y": 40_000_000}]})
+        with self.assertRaises(CommandError): apply_operations(self.board, [operation])

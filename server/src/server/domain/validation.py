@@ -7,9 +7,9 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Protocol
 
-from .board import Board, PadTerminal, PinElectricalType, Trace
+from .board import Board, GraphicKind, PadTerminal, PinElectricalType, Trace
 from .connectivity import analyze_connectivity
-from .geometry import BoundingBox, segments_intersect
+from .geometry import BoundingBox, LineSegment, Polygon, segments_intersect
 
 
 class ValidationCategory(StrEnum):
@@ -55,7 +55,7 @@ class StructuralRule:
             for second in board.cutouts[index + 1:]:
                 if any(segments_intersect(first_edge, second_edge) for first_edge in first.edges() for second_edge in second.edges()) or first.contains(second.vertices[0]) or second.contains(first.vertices[0]):
                     violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "overlapping_cutouts", "Board cutouts must not overlap", (board.id,), evidence={"cutout_index": str(index)}))
-        entity_lists = (board.layers, board.nets, board.terminals, board.traces, board.vias, board.keepouts, board.components, board.zones)
+        entity_lists = (board.layers, board.nets, board.terminals, board.traces, board.vias, board.keepouts, board.components, board.zones, board.graphics)
         ids = [item.id for items in entity_lists for item in items]
         if len(ids) != len(set(ids)):
             violations.append(Violation(self.rule_id, self.category, Severity.FATAL, "duplicate_entity_id", "Board contains duplicate persistent entity IDs", (board.id,)))
@@ -95,6 +95,15 @@ class StructuralRule:
             for hole in zone.holes:
                 if not hole.is_simple() or not all(zone.outline.contains(vertex) for vertex in hole.vertices) or any(segments_intersect(hole_edge, outline_edge) for hole_edge in hole.edges() for outline_edge in zone.outline.edges()):
                     violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_zone_hole", "Zone hole must be simple and lie strictly inside its zone", (zone.id,)))
+        for graphic in board.graphics:
+            if graphic.layer_id not in layers or graphic.stroke_width_nm <= 0:
+                violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_graphic_reference", "Graphic references an invalid layer or stroke width", (graphic.id,)))
+            minimum_points = 2 if graphic.kind == GraphicKind.LINE else 3
+            graphic_edges = (LineSegment(*graphic.points),) if graphic.kind == GraphicKind.LINE and len(graphic.points) == 2 else Polygon(graphic.points).edges() if len(graphic.points) >= 3 else ()
+            if len(graphic.points) != minimum_points or not all(board.outline.contains(point) and not any(cutout.contains(point) for cutout in board.cutouts) for point in graphic.points) or any(segments_intersect(graphic_edge, edge) for graphic_edge in graphic_edges for boundary in (board.outline, *board.cutouts) for edge in boundary.edges()):
+                violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_graphic_geometry", "Graphic geometry is invalid or outside the board", (graphic.id,)))
+            elif graphic.kind == GraphicKind.POLYGON and not Polygon(graphic.points).is_simple():
+                violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_graphic_geometry", "Graphic polygon is self-intersecting", (graphic.id,)))
         for terminal in board.terminals:
             if terminal.net_id is not None and terminal.net_id not in nets:
                 violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "unresolved_net_reference", "Pad terminal references a missing net", (terminal.id,)))
