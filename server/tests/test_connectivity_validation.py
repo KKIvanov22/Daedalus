@@ -156,3 +156,10 @@ class ConnectivityValidationTests(unittest.TestCase):
         board.vias = [Via(uuid.uuid4(), via_net.id, Point2D(5_000_000, 5_000_000), ViaType.THROUGH, 700_000, 300_000, self.layer.id, self.layer.id)]
         board.traces = [Trace(uuid.uuid4(), trace_net.id, self.layer.id, 200_000, (LineSegment(Point2D(1_000_000, 5_400_000), Point2D(9_000_000, 5_400_000)),))]
         self.assertIn("copper_clearance_too_small", [item.message_code for item in validate_board(board).violations])
+
+    def test_detects_via_to_track_clearance_on_inner_copper(self):
+        board = self.board(); inner, back = Layer(uuid.uuid4(), 1, "In1.Cu", LayerKind.COPPER_SIGNAL), Layer(uuid.uuid4(), 2, "B.Cu", LayerKind.COPPER_SIGNAL)
+        board.layers.extend([inner, back]); via_net, trace_net = Net(uuid.uuid4(), "VCC"), Net(uuid.uuid4(), "GND"); board.nets = [via_net, trace_net]
+        board.vias = [Via(uuid.uuid4(), via_net.id, Point2D(5_000_000, 5_000_000), ViaType.THROUGH, 700_000, 300_000, self.layer.id, back.id)]
+        board.traces = [Trace(uuid.uuid4(), trace_net.id, inner.id, 200_000, (LineSegment(Point2D(1_000_000, 5_400_000), Point2D(9_000_000, 5_400_000)),))]
+        self.assertIn("copper_clearance_too_small", [item.message_code for item in validate_board(board).violations])
