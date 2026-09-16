@@ -129,6 +129,9 @@ class StructuralRule:
         for terminal in board.terminals:
             if terminal.net_id is not None and terminal.net_id not in nets:
                 violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "unresolved_net_reference", "Pad terminal references a missing net", (terminal.id,)))
+            terminal_layers = [board.layer(layer_id) for layer_id in terminal.layer_ids]
+            if terminal.radius_nm <= 0 or not terminal.layer_ids or any(layer is None or layer.kind not in {LayerKind.COPPER_SIGNAL, LayerKind.COPPER_PLANE} or not layer.enabled for layer in terminal_layers):
+                violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_pad_geometry", "Pad terminal must have positive geometry on enabled copper layers", (terminal.id,)))
             if not board.outline.contains(terminal.position) or any(cutout.contains(terminal.position) for cutout in board.cutouts):
                 violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "pad_outside_board", "Pad terminal must lie on the board outside cutouts", (terminal.id,)))
             component = components.get(terminal.component_id)

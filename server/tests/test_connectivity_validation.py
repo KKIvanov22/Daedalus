@@ -106,6 +106,11 @@ class ConnectivityValidationTests(unittest.TestCase):
         board = self.board(); terminal = self.terminal(None, 1_000_000); board.terminals = [terminal]
         self.assertIn("invalid_pad_mapping", [item.message_code for item in validate_board(board).violations])
 
+    def test_detects_invalid_pad_geometry(self):
+        board = self.board(); terminal = self.terminal(None, 1_000_000)
+        board.terminals = [replace(terminal, radius_nm=0, layer_ids=())]
+        self.assertIn("invalid_pad_geometry", [item.message_code for item in validate_board(board).violations])
+
     def test_detects_component_outside_board(self):
         board = self.board()
         from server.domain.templates import rectangular_two_layer_board
