@@ -49,6 +49,12 @@ def get_board(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
     if revision is None: raise HTTPException(status.HTTP_404_NOT_FOUND, "Board not found")
     return {"board_id": str(board.board_id), "project_id": str(board.project_id), "revision_id": str(revision.revision_id), "revision": revision.revision, "board": revision.canonical_payload}
 
+@router.get("/boards/{board_id}/revisions")
+def get_revisions(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
+    service = PcbService(db); board = service.board_for_owner(board_id, current_user.user_id)
+    if board is None: raise HTTPException(status.HTTP_404_NOT_FOUND, "Board not found")
+    return {"board_id": str(board.board_id), "current_revision": board.current_revision, "revisions": [{"revision_id": str(item.revision_id), "revision": item.revision, "parent_revision_id": str(item.parent_revision_id) if item.parent_revision_id else None, "source_format": item.source_format, "created_at": item.created_at.isoformat()} for item in service.revisions_for_board(board)]}
+
 @router.get("/boards/{board_id}/bom")
 def get_bom(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
     board = PcbService(db).board_for_owner(board_id, current_user.user_id)

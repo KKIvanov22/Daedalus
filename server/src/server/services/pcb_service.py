@@ -76,5 +76,8 @@ class PcbService:
     def revision_for_board(self, board: PcbBoard) -> PcbBoardRevision | None:
         return self.db.scalar(select(PcbBoardRevision).where(PcbBoardRevision.board_id == board.board_id, PcbBoardRevision.revision == board.current_revision))
 
+    def revisions_for_board(self, board: PcbBoard) -> list[PcbBoardRevision]:
+        return list(self.db.scalars(select(PcbBoardRevision).where(PcbBoardRevision.board_id == board.board_id).order_by(PcbBoardRevision.revision.desc())))
+
     def run_for_owner(self, run_id: uuid.UUID, owner_id: uuid.UUID) -> ValidationRun | None:
         return self.db.scalar(select(ValidationRun).join(ValidationRun.board_revision).join(PcbBoardRevision.board).where(ValidationRun.validation_run_id == run_id, PcbBoard.project.has(owner_user_id=owner_id)).options(selectinload(ValidationRun.violations)))
