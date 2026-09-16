@@ -29,4 +29,6 @@ export const clientApi = {
   createBoard: (projectId: string, payload: { name: string; width_nm: number; height_nm: number }) => request<BoardEnvelope>(`/api/projects/${projectId}/boards`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, template: "two_layer_rectangular" }) }),
   board: (boardId: string) => request<BoardEnvelope>(`/api/boards/${boardId}`),
   commitBoard: (boardId: string, baseRevisionId: string, operations: PcbOperation[]) => request<{ revision_id: string; revision: number; issues: unknown[] }>(`/api/boards/${boardId}/commits`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ base_revision_id: baseRevisionId, client_commit_id: crypto.randomUUID(), operations }) }),
+  validateBoard: (boardId: string) => request<{ validation_run_id: string; status: string; revision: number }>(`/api/boards/${boardId}/validation`, { method: "POST" }),
+  validationRun: (runId: string) => request<{ violations: Array<{ human_message: string; severity: string; message_code: string }> }>(`/api/validation-runs/${runId}`),
 };
