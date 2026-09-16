@@ -66,3 +66,6 @@ class BoardCommandTests(unittest.TestCase):
         created = apply_operations(self.board, [self.operation("create_net", {"net_id": str(self.net_id), "name": "VCC"})])
         deleted = apply_operations(created, [self.operation("delete_net", {"net_id": str(self.net_id)})])
         self.assertEqual(deleted.nets, [])
+
+    def test_rejects_control_characters_in_persisted_names(self) -> None:
+        with self.assertRaises(CommandError): apply_operations(self.board, [self.operation("create_net", {"net_id": str(self.net_id), "name": "VCC\nGND"})])

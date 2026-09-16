@@ -23,7 +23,9 @@ def _integer(value: Any, field: str, *, minimum: int | None = None) -> int:
 
 def _name(value: Any, field: str) -> str:
     if not isinstance(value, str) or not (1 <= len(value.strip()) <= 160): raise CommandError(f"{field} must be 1-160 characters")
-    return value.strip()
+    normalized = value.strip()
+    if any(ord(character) < 32 for character in normalized): raise CommandError(f"{field} contains control characters")
+    return normalized
 
 def _point(value: Any, field: str) -> Point2D:
     if not isinstance(value, dict): raise CommandError(f"{field} is required")
