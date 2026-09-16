@@ -55,3 +55,9 @@ class BoardCommandTests(unittest.TestCase):
         placed = apply_operations(self.board, [self.operation("place_component", {"component_id": str(component_id), "definition_id": str(definition.id), "footprint_id": str(footprint.id), "reference": "R1", "position": {"x": 10_000_000, "y": 10_000_000}})])
         deleted = apply_operations(placed, [self.operation("delete_component", {"component_id": str(component_id)})])
         self.assertEqual(deleted.components, []); self.assertEqual(deleted.terminals, [])
+
+    def test_locks_component_with_a_typed_operation(self) -> None:
+        definition, footprint = self.board.component_definitions[0], self.board.footprint_definitions[0]; component_id = uuid.uuid4()
+        placed = apply_operations(self.board, [self.operation("place_component", {"component_id": str(component_id), "definition_id": str(definition.id), "footprint_id": str(footprint.id), "reference": "R1", "position": {"x": 10_000_000, "y": 10_000_000}})])
+        locked = apply_operations(placed, [self.operation("set_component_locked", {"component_id": str(component_id), "locked": True})])
+        self.assertTrue(locked.components[0].locked)

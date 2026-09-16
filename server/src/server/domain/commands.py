@@ -83,6 +83,11 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
         result.components = [item for item in result.components if item.id != component_id]
         result.terminals = [item for item in result.terminals if item.id not in removed_terminal_ids]
         result.nets = [replace(item, terminal_ids=tuple(terminal_id for terminal_id in item.terminal_ids if terminal_id not in removed_terminal_ids)) for item in result.nets]
+    elif kind == "set_component_locked":
+        component_id = _id(payload.get("component_id"), "component_id"); locked = payload.get("locked")
+        if not isinstance(locked, bool): raise CommandError("locked must be boolean")
+        if not any(item.id == component_id for item in result.components): raise CommandError("Component not found")
+        result.components = [replace(item, locked=locked) if item.id == component_id else item for item in result.components]
     elif kind == "rename_net":
         net_id, name = _id(payload.get("net_id"), "net_id"), _name(payload.get("name"), "name")
         if any(item.id != net_id and item.name.casefold() == name.casefold() for item in result.nets): raise CommandError("Net name already exists")
