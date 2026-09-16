@@ -119,6 +119,11 @@ class DrcRule:
                 edge_distance = min(edge.distance_to_point(via.position) for edge in board.outline.edges()) - via.diameter_nm / 2
                 if edge_distance < board.constraints.copper_to_edge_nm:
                     items.append(Violation(self.rule_id, self.category, Severity.ERROR, "copper_to_edge_clearance_too_small", "Via is too close to the board edge", (via.id,), max(0, int(edge_distance)), board.constraints.copper_to_edge_nm))
+        for index, first in enumerate(board.vias):
+            for second in board.vias[index + 1:]:
+                distance = int(((first.position.x - second.position.x) ** 2 + (first.position.y - second.position.y) ** 2) ** .5 - (first.drill_nm + second.drill_nm) / 2)
+                if distance < board.constraints.hole_to_hole_clearance_nm:
+                    items.append(Violation(self.rule_id, self.category, Severity.ERROR, "hole_to_hole_clearance_too_small", "Via drills are too close", (first.id, second.id), max(0, distance), board.constraints.hole_to_hole_clearance_nm))
         for keepout in board.keepouts:
             for trace in board.traces:
                 if trace.layer_id in keepout.layer_ids and any(keepout.geometry.contains(point) for segment in trace.segments for point in (segment.start, segment.end)):

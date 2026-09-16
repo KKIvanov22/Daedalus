@@ -52,3 +52,8 @@ class ConnectivityValidationTests(unittest.TestCase):
         board = self.board(); net = Net(uuid.uuid4(), "VCC"); board.nets = [net]
         board.vias = [Via(uuid.uuid4(), net.id, Point2D(5_000_000, 5_000_000), ViaType.THROUGH, 500_000, 350_000, self.layer.id, self.layer.id)]
         self.assertIn("annular_ring_too_small", [item.message_code for item in validate_board(board).violations])
+
+    def test_detects_hole_to_hole_clearance(self):
+        board = self.board(); net = Net(uuid.uuid4(), "VCC"); board.nets = [net]
+        board.vias = [Via(uuid.uuid4(), net.id, Point2D(5_000_000, 5_000_000), ViaType.THROUGH, 700_000, 300_000, self.layer.id, self.layer.id), Via(uuid.uuid4(), net.id, Point2D(5_500_000, 5_000_000), ViaType.THROUGH, 700_000, 300_000, self.layer.id, self.layer.id)]
+        self.assertIn("hole_to_hole_clearance_too_small", [item.message_code for item in validate_board(board).violations])

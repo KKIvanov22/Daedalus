@@ -82,7 +82,7 @@ class Keepout:
 
 @dataclass(frozen=True, slots=True)
 class DesignConstraints:
-    min_trace_width_nm: int = 150_000; min_clearance_nm: int = 150_000; min_via_diameter_nm: int = 450_000; min_drill_nm: int = 250_000; min_annular_ring_nm: int = 100_000; copper_to_edge_nm: int = 250_000
+    min_trace_width_nm: int = 150_000; min_clearance_nm: int = 150_000; min_via_diameter_nm: int = 450_000; min_drill_nm: int = 250_000; min_annular_ring_nm: int = 100_000; hole_to_hole_clearance_nm: int = 250_000; copper_to_edge_nm: int = 250_000
 
 
 @dataclass(slots=True)
