@@ -9,6 +9,7 @@ from typing import Any
 
 from .board import Board, ComponentDefinition, ComponentInstance, DesignConstraints, FootprintDefinition, Keepout, Layer, LayerKind, Net, PadDefinition, PadTerminal, PinDefinition, PinElectricalType, Trace, Via, ViaType
 from .geometry import LineSegment, Point2D, Polygon
+from .migrations import SchemaMigrationError, migrate_payload
 
 
 class CanonicalPayloadError(ValueError):
@@ -45,7 +46,7 @@ def _line(value: Any) -> LineSegment:
 def from_payload(payload: dict[str, Any]) -> Board:
     """Hydrate a strict, JSON-safe canonical payload without trusting client types."""
     try:
-        if not isinstance(payload, dict) or payload.get("schema_version", 1) != 1: raise CanonicalPayloadError("Unsupported board schema version")
+        payload = migrate_payload(payload)
         layers = [Layer(_uuid(item["id"]), int(item["order"]), str(item["name"]), LayerKind(item["kind"]), item.get("thickness_nm"), bool(item.get("enabled", True))) for item in payload.get("layers", [])]
         nets = [Net(_uuid(item["id"]), str(item["name"]), tuple(_uuid(value) for value in item.get("terminal_ids", []))) for item in payload.get("nets", [])]
         terminals = [PadTerminal(_uuid(item["id"]), _uuid(item["component_id"]), _uuid(item["pin_id"]), _uuid(item["pad_id"]), _uuid(item["net_id"]) if item.get("net_id") else None, _point(item["position"]), tuple(_uuid(value) for value in item["layer_ids"]), int(item["radius_nm"])) for item in payload.get("terminals", [])]
@@ -57,6 +58,6 @@ def from_payload(payload: dict[str, Any]) -> Board:
         components = [ComponentInstance(_uuid(item["id"]), _uuid(item["definition_id"]), _uuid(item["footprint_id"]), str(item["reference"]), _point(item["position"]), int(item.get("rotation_degrees", 0)), str(item.get("side", "top")), bool(item.get("fitted", True)), bool(item.get("locked", False)), str(item.get("value", "")), {str(key): str(value) for key, value in item.get("properties", {}).items()}) for item in payload.get("components", [])]
         constraints = DesignConstraints(**{key: int(value) for key, value in payload.get("constraints", {}).items()})
         return Board(_uuid(payload["id"]), str(payload["name"]), _polygon(payload["outline"]), layers, nets, terminals, traces, vias, keepouts, components, definitions, footprints, constraints, 1, int(payload.get("revision", 1)))
-    except (KeyError, TypeError, ValueError) as error:
+    except (KeyError, TypeError, ValueError, SchemaMigrationError) as error:
         if isinstance(error, CanonicalPayloadError): raise
         raise CanonicalPayloadError("Malformed canonical board payload") from error
