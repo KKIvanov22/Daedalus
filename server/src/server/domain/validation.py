@@ -56,7 +56,7 @@ class StructuralRule:
             for second in board.cutouts[index + 1:]:
                 if any(segments_intersect(first_edge, second_edge) for first_edge in first.edges() for second_edge in second.edges()) or first.contains(second.vertices[0]) or second.contains(first.vertices[0]):
                     violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "overlapping_cutouts", "Board cutouts must not overlap", (board.id,), evidence={"cutout_index": str(index)}))
-        entity_lists = (board.layers, board.nets, board.terminals, board.traces, board.vias, board.keepouts, board.components, board.zones, board.graphics)
+        entity_lists = (board.layers, board.nets, board.net_classes, board.terminals, board.traces, board.vias, board.keepouts, board.components, board.zones, board.graphics)
         ids = [item.id for items in entity_lists for item in items]
         if len(ids) != len(set(ids)):
             violations.append(Violation(self.rule_id, self.category, Severity.FATAL, "duplicate_entity_id", "Board contains duplicate persistent entity IDs", (board.id,)))
@@ -67,6 +67,15 @@ class StructuralRule:
             if layer.thickness_nm is not None and layer.thickness_nm <= 0 or layer.copper_thickness_nm is not None and layer.copper_thickness_nm <= 0 or layer.dielectric_constant is not None and layer.dielectric_constant <= 0:
                 violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_stackup_layer", "Layer physical properties must be positive", (layer.id,)))
         nets = {net.id for net in board.nets}
+        net_classes = {net_class.id for net_class in board.net_classes}
+        if len({net_class.name.casefold() for net_class in board.net_classes}) != len(board.net_classes):
+            violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "duplicate_net_class_name", "Board contains duplicate net class names", (board.id,)))
+        for net_class in board.net_classes:
+            if min(net_class.track_width_nm, net_class.clearance_nm, net_class.via_diameter_nm, net_class.via_drill_nm) <= 0 or net_class.via_drill_nm >= net_class.via_diameter_nm:
+                violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_net_class", "Net class routing dimensions are invalid", (net_class.id,)))
+        for net in board.nets:
+            if net.class_id is not None and net.class_id not in net_classes:
+                violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_net_class_reference", "Net references a missing net class", (net.id,)))
         definitions = {definition.id: definition for definition in board.component_definitions}
         footprints = {footprint.id: footprint for footprint in board.footprint_definitions}
         components = {component.id: component for component in board.components}
@@ -150,9 +159,12 @@ class DrcRule:
     def evaluate(self, board: Board) -> list[Violation]:
         items: list[Violation] = []
         copper_edges = tuple(edge for polygon in (board.outline, *board.cutouts) for edge in polygon.edges())
+        net_classes = {net_class.id: net_class for net_class in board.net_classes}
         for trace in board.traces:
-            if trace.width_nm < board.constraints.min_trace_width_nm:
-                items.append(Violation(self.rule_id, self.category, Severity.ERROR, "trace_too_thin", "Trace width is below the configured minimum", (trace.id,), trace.width_nm, board.constraints.min_trace_width_nm))
+            net_class = net_classes.get(board.net(trace.net_id).class_id) if board.net(trace.net_id) and board.net(trace.net_id).class_id else None
+            minimum_width = max(board.constraints.min_trace_width_nm, net_class.track_width_nm) if net_class else board.constraints.min_trace_width_nm
+            if trace.width_nm < minimum_width:
+                items.append(Violation(self.rule_id, self.category, Severity.ERROR, "trace_too_thin", "Trace width is below the configured minimum", (trace.id,), trace.width_nm, minimum_width))
             for segment in trace.segments:
                 if not board.outline.contains(segment.start) or not board.outline.contains(segment.end):
                     items.append(Violation(self.rule_id, self.category, Severity.ERROR, "copper_outside_board", "Trace extends outside the board outline", (trace.id,)))

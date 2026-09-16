@@ -2,7 +2,7 @@ import unittest
 import uuid
 from dataclasses import replace
 
-from server.domain.board import Board, Layer, LayerKind, Net, PadTerminal, Trace, Via, ViaType, Zone
+from server.domain.board import Board, Layer, LayerKind, Net, NetClass, PadTerminal, Trace, Via, ViaType, Zone
 from server.domain.connectivity import analyze_connectivity
 from server.domain.geometry import LineSegment, Point2D, Polygon
 from server.domain.validation import validate_board
@@ -40,6 +40,13 @@ class ConnectivityValidationTests(unittest.TestCase):
         edge = Layer(uuid.uuid4(), 1, "Edge.Cuts", LayerKind.EDGE); board.layers.append(edge)
         board.traces = [Trace(uuid.uuid4(), net.id, edge.id, 200_000, (LineSegment(Point2D(1_000_000, 1_000_000), Point2D(2_000_000, 1_000_000)),))]
         self.assertIn("invalid_trace_layer", [item.message_code for item in validate_board(board).violations])
+
+    def test_uses_net_class_width_for_trace_drc(self):
+        board = self.board(); net = Net(uuid.uuid4(), "VCC"); net_class = NetClass(uuid.uuid4(), "Power", 500_000, 250_000, 700_000, 300_000)
+        board.nets = [replace(net, class_id=net_class.id)]; board.net_classes = [net_class]
+        board.traces = [Trace(uuid.uuid4(), net.id, self.layer.id, 250_000, (LineSegment(Point2D(1_000_000, 1_000_000), Point2D(2_000_000, 1_000_000)),))]
+        issue = next(item for item in validate_board(board).violations if item.message_code == "trace_too_thin")
+        self.assertEqual(issue.required_value_nm, 500_000)
 
     def test_detects_copper_in_board_cutout(self):
         board = self.board(); net = Net(uuid.uuid4(), "VCC"); board.nets = [net]

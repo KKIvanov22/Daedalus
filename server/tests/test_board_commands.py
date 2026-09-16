@@ -90,6 +90,13 @@ class BoardCommandTests(unittest.TestCase):
         deleted = apply_operations(created, [self.operation("delete_net", {"net_id": str(self.net_id)})])
         self.assertEqual(deleted.nets, [])
 
+    def test_creates_and_assigns_a_net_class(self) -> None:
+        net_class_id = uuid.uuid4()
+        net_class = self.operation("create_net_class", {"net_class_id": str(net_class_id), "name": "Power", "track_width_nm": 500_000, "clearance_nm": 250_000, "via_diameter_nm": 700_000, "via_drill_nm": 300_000})
+        board = apply_operations(self.board, [net_class, self.operation("create_net", {"net_id": str(self.net_id), "name": "VCC", "class_id": str(net_class_id)})])
+        self.assertEqual(board.nets[0].class_id, net_class_id)
+        self.assertEqual(from_payload(to_payload(board)).net_classes, board.net_classes)
+
     def test_rejects_control_characters_in_persisted_names(self) -> None:
         with self.assertRaises(CommandError): apply_operations(self.board, [self.operation("create_net", {"net_id": str(self.net_id), "name": "VCC\nGND"})])
 

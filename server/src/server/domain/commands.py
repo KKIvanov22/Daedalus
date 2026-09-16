@@ -7,7 +7,7 @@ from dataclasses import replace
 from math import cos, radians, sin
 from typing import Any
 
-from .board import Board, ComponentInstance, Graphic, GraphicKind, LayerKind, Net, PadTerminal, Trace, Via, ViaType, Zone
+from .board import Board, ComponentInstance, Graphic, GraphicKind, LayerKind, Net, NetClass, PadTerminal, Trace, Via, ViaType, Zone
 from .geometry import LineSegment, Point2D, Polygon, segments_intersect
 
 
@@ -135,9 +135,24 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
         if not any(item.id == zone_id for item in result.zones): raise CommandError("Zone not found")
         result.zones = [item for item in result.zones if item.id != zone_id]
     elif kind == "create_net":
-        net = Net(_id(payload.get("net_id"), "net_id"), _name(payload.get("name"), "name"))
+        class_id = _id(payload["class_id"], "class_id") if payload.get("class_id") else None
+        if class_id is not None and not any(item.id == class_id for item in result.net_classes): raise CommandError("Net class not found")
+        net = Net(_id(payload.get("net_id"), "net_id"), _name(payload.get("name"), "name"), class_id=class_id)
         if any(item.id == net.id or item.name.casefold() == net.name.casefold() for item in result.nets): raise CommandError("Net ID or name already exists")
         result.nets = [*result.nets, net]
+    elif kind == "create_net_class":
+        net_class = NetClass(_id(payload.get("net_class_id"), "net_class_id"), _name(payload.get("name"), "name"), _integer(payload.get("track_width_nm"), "track_width_nm", minimum=1), _integer(payload.get("clearance_nm"), "clearance_nm", minimum=1), _integer(payload.get("via_diameter_nm"), "via_diameter_nm", minimum=1), _integer(payload.get("via_drill_nm"), "via_drill_nm", minimum=1))
+        if net_class.via_drill_nm >= net_class.via_diameter_nm or any(item.id == net_class.id or item.name.casefold() == net_class.name.casefold() for item in result.net_classes): raise CommandError("Net class ID, name, or via dimensions are invalid")
+        result.net_classes = [*result.net_classes, net_class]
+    elif kind == "delete_net_class":
+        net_class_id = _id(payload.get("net_class_id"), "net_class_id")
+        if not any(item.id == net_class_id for item in result.net_classes): raise CommandError("Net class not found")
+        if any(net.class_id == net_class_id for net in result.nets): raise CommandError("Net class is still assigned to a net")
+        result.net_classes = [item for item in result.net_classes if item.id != net_class_id]
+    elif kind == "assign_net_class":
+        net_id = _id(payload.get("net_id"), "net_id"); class_id = _id(payload.get("class_id"), "class_id") if payload.get("class_id") else None
+        if not any(item.id == net_id for item in result.nets) or class_id is not None and not any(item.id == class_id for item in result.net_classes): raise CommandError("Net or net class not found")
+        result.nets = [replace(item, class_id=class_id) if item.id == net_id else item for item in result.nets]
     elif kind == "delete_net":
         net_id = _id(payload.get("net_id"), "net_id")
         if not any(item.id == net_id for item in result.nets): raise CommandError("Net not found")

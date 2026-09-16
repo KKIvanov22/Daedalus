@@ -8,7 +8,7 @@ import uuid
 from math import isfinite
 from typing import Any
 
-from .board import Board, ComponentDefinition, ComponentInstance, DesignConstraints, FootprintDefinition, Graphic, GraphicKind, Keepout, Layer, LayerKind, Net, PadDefinition, PadTerminal, PinDefinition, PinElectricalType, Trace, Via, ViaType, Zone
+from .board import Board, ComponentDefinition, ComponentInstance, DesignConstraints, FootprintDefinition, Graphic, GraphicKind, Keepout, Layer, LayerKind, Net, NetClass, PadDefinition, PadTerminal, PinDefinition, PinElectricalType, Trace, Via, ViaType, Zone
 from .geometry import LineSegment, Point2D, Polygon
 from .migrations import SchemaMigrationError, migrate_payload
 
@@ -65,7 +65,8 @@ def from_payload(payload: dict[str, Any]) -> Board:
     try:
         payload = migrate_payload(payload)
         layers = [Layer(_uuid(item["id"]), _integer(item["order"], "layer.order"), str(item["name"]), LayerKind(item["kind"]), _optional_integer(item.get("thickness_nm"), "layer.thickness_nm"), _boolean(item.get("enabled", True), "layer.enabled"), str(item["material"]) if item.get("material") is not None else None, _optional_integer(item.get("copper_thickness_nm"), "layer.copper_thickness_nm"), _finite_number(item["dielectric_constant"], "layer.dielectric_constant") if item.get("dielectric_constant") is not None else None) for item in payload.get("layers", [])]
-        nets = [Net(_uuid(item["id"]), str(item["name"]), tuple(_uuid(value) for value in item.get("terminal_ids", []))) for item in payload.get("nets", [])]
+        nets = [Net(_uuid(item["id"]), str(item["name"]), tuple(_uuid(value) for value in item.get("terminal_ids", [])), _uuid(item["class_id"]) if item.get("class_id") else None) for item in payload.get("nets", [])]
+        net_classes = [NetClass(_uuid(item["id"]), str(item["name"]), _integer(item["track_width_nm"], "net_class.track_width_nm"), _integer(item["clearance_nm"], "net_class.clearance_nm"), _integer(item["via_diameter_nm"], "net_class.via_diameter_nm"), _integer(item["via_drill_nm"], "net_class.via_drill_nm")) for item in payload.get("net_classes", [])]
         terminals = [PadTerminal(_uuid(item["id"]), _uuid(item["component_id"]), _uuid(item["pin_id"]), _uuid(item["pad_id"]), _uuid(item["net_id"]) if item.get("net_id") else None, _point(item["position"]), tuple(_uuid(value) for value in item["layer_ids"]), _integer(item["radius_nm"], "terminal.radius_nm")) for item in payload.get("terminals", [])]
         traces = [Trace(_uuid(item["id"]), _uuid(item["net_id"]), _uuid(item["layer_id"]), _integer(item["width_nm"], "trace.width_nm"), tuple(_line(segment) for segment in item["segments"])) for item in payload.get("traces", [])]
         vias = [Via(_uuid(item["id"]), _uuid(item["net_id"]), _point(item["position"]), ViaType(item["via_type"]), _integer(item["diameter_nm"], "via.diameter_nm"), _integer(item["drill_nm"], "via.drill_nm"), _uuid(item["start_layer_id"]), _uuid(item["end_layer_id"]), _boolean(item.get("plated", True), "via.plated")) for item in payload.get("vias", [])]
@@ -81,7 +82,7 @@ def from_payload(payload: dict[str, Any]) -> Board:
             id=_uuid(payload["id"]), name=str(payload["name"]), outline=_polygon(payload["outline"]), layers=layers,
             nets=nets, terminals=terminals, traces=traces, vias=vias, keepouts=keepouts, components=components,
             component_definitions=definitions, footprint_definitions=footprints, constraints=constraints,
-            schema_version=1, revision=_integer(payload.get("revision", 1), "revision"), cutouts=cutouts, zones=zones, graphics=graphics,
+            schema_version=1, revision=_integer(payload.get("revision", 1), "revision"), cutouts=cutouts, zones=zones, graphics=graphics, net_classes=net_classes,
         )
     except (KeyError, TypeError, ValueError, SchemaMigrationError) as error:
         if isinstance(error, CanonicalPayloadError): raise
