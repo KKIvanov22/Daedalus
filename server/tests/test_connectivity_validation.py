@@ -67,6 +67,16 @@ class ConnectivityValidationTests(unittest.TestCase):
         board = self.board(); terminal = self.terminal(None, 1_000_000); board.terminals = [terminal]
         self.assertIn("invalid_pad_mapping", [item.message_code for item in validate_board(board).violations])
 
+    def test_detects_component_outside_board(self):
+        board = self.board()
+        from server.domain.templates import rectangular_two_layer_board
+        native = rectangular_two_layer_board("native", 10_000_000, 10_000_000)
+        from server.domain.commands import apply_operations
+        definition, footprint = native.component_definitions[0], native.footprint_definitions[0]
+        native = apply_operations(native, [{"operation_id": str(uuid.uuid4()), "type": "place_component", "payload": {"component_id": str(uuid.uuid4()), "definition_id": str(definition.id), "footprint_id": str(footprint.id), "reference": "R1", "position": {"x": 2_000_000, "y": 2_000_000}}}])
+        native.components[0] = replace(native.components[0], position=Point2D(20_000_000, 20_000_000))
+        self.assertIn("component_outside_board", [item.message_code for item in validate_board(native).violations])
+
     def test_detects_duplicate_component_references(self):
         board = self.board(); from server.domain.templates import rectangular_two_layer_board
         native = rectangular_two_layer_board("native", 10_000_000, 10_000_000)

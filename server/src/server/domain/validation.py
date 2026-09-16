@@ -75,6 +75,8 @@ class StructuralRule:
         for component in board.components:
             if component.definition_id not in definitions or component.footprint_id not in footprints:
                 violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "broken_component_dependency", "Component references a missing definition or footprint", (component.id,)))
+            if not board.outline.contains(component.position) or any(cutout.contains(component.position) for cutout in board.cutouts):
+                violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "component_outside_board", "Component anchor must lie on the board outside cutouts", (component.id,)))
         for trace in board.traces:
             if trace.layer_id not in layers or trace.net_id not in nets or not trace.segments:
                 violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_trace_reference", "Trace references a missing layer/net or has no geometry", (trace.id,)))

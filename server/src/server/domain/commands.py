@@ -77,6 +77,9 @@ def _validate_graphic(board: Board, graphic: Graphic) -> None:
     if len(graphic.points) != minimum_points or not all(board.outline.contains(point) and not any(cutout.contains(point) for cutout in board.cutouts) for point in graphic.points) or any(segments_intersect(graphic_edge, edge) for graphic_edge in graphic_edges for boundary in (board.outline, *board.cutouts) for edge in boundary.edges()): raise CommandError("Graphic geometry must lie on the board")
     if graphic.kind == GraphicKind.POLYGON and not Polygon(graphic.points).is_simple(): raise CommandError("Graphic polygon is self-intersecting")
 
+def _validate_component_position(board: Board, position: Point2D) -> None:
+    if not board.outline.contains(position) or any(cutout.contains(position) for cutout in board.cutouts): raise CommandError("Component position must lie on the board outside cutouts")
+
 def _position(local: Point2D, origin: Point2D, rotation: int, side: str) -> Point2D:
     if rotation not in {0, 90, 180, 270} or side not in {"top", "bottom"}: raise CommandError("Component transform is invalid")
     x = -local.x if side == "bottom" else local.x; angle = radians(rotation)
@@ -145,6 +148,7 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
         reference, position = _name(payload.get("reference"), "reference"), _point(payload.get("position"), "position")
         rotation, side = _integer(payload.get("rotation_degrees", 0), "rotation_degrees"), payload.get("side", "top")
         if not isinstance(side, str) or any(item.id == component_id or item.reference.casefold() == reference.casefold() for item in result.components): raise CommandError("Component ID or reference already exists")
+        _validate_component_position(result, position)
         instance = ComponentInstance(component_id, definition_id, footprint_id, reference, position, rotation, side, value=_text(payload.get("value", ""), "value"), properties=_properties(payload.get("properties", {})))
         terminals = _component_terminals(result, instance)
         result.components = [*result.components, instance]; result.terminals = [*result.terminals, *terminals]
@@ -152,6 +156,7 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
         component_id, position = _id(payload.get("component_id"), "component_id"), _point(payload.get("position"), "position")
         instance = next((item for item in result.components if item.id == component_id), None)
         if instance is None or instance.locked: raise CommandError("Component cannot be moved")
+        _validate_component_position(result, position)
         updated = replace(instance, position=position); result.components = [updated if item.id == component_id else item for item in result.components]
         generated = _component_terminals(result, updated); by_pad = {item.pad_id: item for item in generated}
         result.terminals = [replace(item, position=by_pad[item.pad_id].position) if item.component_id == component_id else item for item in result.terminals]

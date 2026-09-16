@@ -65,6 +65,14 @@ class BoardCommandTests(unittest.TestCase):
         self.assertEqual(moved.components[0].position.x, 20_000_000)
         self.assertNotEqual({terminal.position.x for terminal in placed.terminals}, {terminal.position.x for terminal in moved.terminals})
 
+    def test_rejects_component_outside_board_or_in_cutout(self) -> None:
+        definition, footprint = self.board.component_definitions[0], self.board.footprint_definitions[0]
+        outside = self.operation("place_component", {"component_id": str(uuid.uuid4()), "definition_id": str(definition.id), "footprint_id": str(footprint.id), "reference": "R1", "position": {"x": 101_000_000, "y": 10_000_000}})
+        with self.assertRaises(CommandError): apply_operations(self.board, [outside])
+        self.board.cutouts = [Polygon((Point2D(40_000_000, 30_000_000), Point2D(60_000_000, 30_000_000), Point2D(60_000_000, 50_000_000), Point2D(40_000_000, 50_000_000)))]
+        cutout = self.operation("place_component", {"component_id": str(uuid.uuid4()), "definition_id": str(definition.id), "footprint_id": str(footprint.id), "reference": "R1", "position": {"x": 50_000_000, "y": 40_000_000}})
+        with self.assertRaises(CommandError): apply_operations(self.board, [cutout])
+
     def test_deleting_component_removes_its_terminals(self) -> None:
         definition, footprint = self.board.component_definitions[0], self.board.footprint_definitions[0]; component_id = uuid.uuid4()
         placed = apply_operations(self.board, [self.operation("place_component", {"component_id": str(component_id), "definition_id": str(definition.id), "footprint_id": str(footprint.id), "reference": "R1", "position": {"x": 10_000_000, "y": 10_000_000}})])
