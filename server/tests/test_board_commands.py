@@ -61,3 +61,8 @@ class BoardCommandTests(unittest.TestCase):
         placed = apply_operations(self.board, [self.operation("place_component", {"component_id": str(component_id), "definition_id": str(definition.id), "footprint_id": str(footprint.id), "reference": "R1", "position": {"x": 10_000_000, "y": 10_000_000}})])
         locked = apply_operations(placed, [self.operation("set_component_locked", {"component_id": str(component_id), "locked": True})])
         self.assertTrue(locked.components[0].locked)
+
+    def test_deletes_unreferenced_net(self) -> None:
+        created = apply_operations(self.board, [self.operation("create_net", {"net_id": str(self.net_id), "name": "VCC"})])
+        deleted = apply_operations(created, [self.operation("delete_net", {"net_id": str(self.net_id)})])
+        self.assertEqual(deleted.nets, [])

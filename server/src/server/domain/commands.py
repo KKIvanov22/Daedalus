@@ -55,6 +55,11 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
         net = Net(_id(payload.get("net_id"), "net_id"), _name(payload.get("name"), "name"))
         if any(item.id == net.id or item.name.casefold() == net.name.casefold() for item in result.nets): raise CommandError("Net ID or name already exists")
         result.nets = [*result.nets, net]
+    elif kind == "delete_net":
+        net_id = _id(payload.get("net_id"), "net_id")
+        if not any(item.id == net_id for item in result.nets): raise CommandError("Net not found")
+        if any(item.net_id == net_id for item in result.terminals) or any(item.net_id == net_id for item in result.traces) or any(item.net_id == net_id for item in result.vias): raise CommandError("Net still has connectivity references")
+        result.nets = [item for item in result.nets if item.id != net_id]
     elif kind == "place_component":
         component_id, definition_id, footprint_id = _id(payload.get("component_id"), "component_id"), _id(payload.get("definition_id"), "definition_id"), _id(payload.get("footprint_id"), "footprint_id")
         reference, position = _name(payload.get("reference"), "reference"), _point(payload.get("position"), "position")
