@@ -12,6 +12,8 @@ from server.domain.commands import CommandError
 from server.domain.templates import MIN_BOARD_DIMENSION_NM, MAX_BOARD_DIMENSION_NM
 from server.schemas.pcb import CommitBoardRequest, CreateBoardRequest
 from server.models import ValidationRun
+from server.domain.bom import build_bom
+from server.domain.serialization import from_payload, CanonicalPayloadError
 
 router = APIRouter(tags=["pcb"])
 _NAME = re.compile(r"^[^/\\\x00]{1,255}$")
@@ -46,6 +48,15 @@ def get_board(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
     revision = service.revision_for_board(board) if board else None
     if revision is None: raise HTTPException(status.HTTP_404_NOT_FOUND, "Board not found")
     return {"board_id": str(board.board_id), "project_id": str(board.project_id), "revision_id": str(revision.revision_id), "revision": revision.revision, "board": revision.canonical_payload}
+
+@router.get("/boards/{board_id}/bom")
+def get_bom(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
+    board = PcbService(db).board_for_owner(board_id, current_user.user_id)
+    revision = PcbService(db).revision_for_board(board) if board else None
+    if revision is None: raise HTTPException(status.HTTP_404_NOT_FOUND, "Board not found")
+    try: lines = build_bom(from_payload(revision.canonical_payload))
+    except CanonicalPayloadError as error: raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "Stored board revision is invalid") from error
+    return {"board_id": str(board.board_id), "revision": revision.revision, "lines": [{"definition_id": line.definition_id, "value": line.value, "footprint_id": line.footprint_id, "quantity": line.quantity, "references": list(line.references)} for line in lines]}
 
 @router.post("/boards/{board_id}/commits", status_code=status.HTTP_201_CREATED)
 def commit_board(board_id: uuid.UUID, body: CommitBoardRequest, current_user: CurrentUser, db: DbSession):
