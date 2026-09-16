@@ -73,6 +73,9 @@ class PcbService:
     def board_for_owner(self, board_id: uuid.UUID, owner_id: uuid.UUID) -> PcbBoard | None:
         return self.db.scalar(select(PcbBoard).where(PcbBoard.board_id == board_id, PcbBoard.project.has(owner_user_id=owner_id)))
 
+    def boards_for_project(self, project_id: uuid.UUID) -> list[PcbBoard]:
+        return list(self.db.scalars(select(PcbBoard).where(PcbBoard.project_id == project_id).order_by(PcbBoard.updated_at.desc())))
+
     def revision_for_board(self, board: PcbBoard) -> PcbBoardRevision | None:
         return self.db.scalar(select(PcbBoardRevision).where(PcbBoardRevision.board_id == board.board_id, PcbBoardRevision.revision == board.current_revision))
 

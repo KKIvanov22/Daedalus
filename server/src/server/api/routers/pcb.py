@@ -42,6 +42,11 @@ def create_board(project_id: uuid.UUID, body: CreateBoardRequest, current_user: 
     board, revision, run = PcbService(db).create_board(project_id, body.name, body.width_nm, body.height_nm)
     return {"board_id": str(board.board_id), "revision_id": str(revision.revision_id), "revision": revision.revision, "validation_run_id": str(run.validation_run_id), "board": revision.canonical_payload}
 
+@router.get("/projects/{project_id}/boards")
+def list_boards(project_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
+    owned_project_or_404(project_id, current_user, db)
+    return [{"board_id": str(board.board_id), "name": board.name, "current_revision": board.current_revision, "created_at": board.created_at.isoformat(), "updated_at": board.updated_at.isoformat()} for board in PcbService(db).boards_for_project(project_id)]
+
 @router.get("/boards/{board_id}")
 def get_board(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
     service = PcbService(db); board = service.board_for_owner(board_id, current_user.user_id)
