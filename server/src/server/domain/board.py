@@ -27,7 +27,7 @@ class ViaType(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Layer:
-    id: uuid.UUID; order: int; name: str; kind: LayerKind; thickness_nm: int | None = None; enabled: bool = True
+    id: uuid.UUID; order: int; name: str; kind: LayerKind; thickness_nm: int | None = None; enabled: bool = True; material: str | None = None; copper_thickness_nm: int | None = None; dielectric_constant: float | None = None
 
 
 @dataclass(frozen=True, slots=True)

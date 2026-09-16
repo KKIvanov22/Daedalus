@@ -3,6 +3,7 @@ import uuid
 
 from server.domain.board import Board, Layer, LayerKind, PcbProject
 from server.domain.geometry import LineSegment, Point2D, Polygon, segments_intersect
+from server.domain.templates import rectangular_two_layer_board
 from server.domain.units import UnitError, to_nm
 
 
@@ -24,3 +25,9 @@ class DomainCoreTests(unittest.TestCase):
     def test_layer_taxonomy_supports_fabrication_categories(self) -> None:
         self.assertEqual(LayerKind.SOLDER_PASTE.value, "solder_paste")
         self.assertEqual(LayerKind.COURTYARD.value, "courtyard")
+
+    def test_default_template_has_explicit_physical_stackup(self) -> None:
+        board = rectangular_two_layer_board("stackup", 100_000_000, 80_000_000)
+        self.assertEqual([layer.name for layer in board.layers], ["F.Cu", "Core", "B.Cu", "Edge.Cuts"])
+        self.assertEqual(board.layers[1].material, "FR-4")
+        self.assertEqual(board.layers[1].dielectric_constant, 4.2)

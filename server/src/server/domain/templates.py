@@ -26,7 +26,7 @@ def built_in_library(layers: list[Layer]) -> tuple[list[ComponentDefinition], li
 def rectangular_two_layer_board(name: str, width_nm: int, height_nm: int) -> Board:
     if not isinstance(width_nm, int) or not isinstance(height_nm, int) or isinstance(width_nm, bool) or isinstance(height_nm, bool) or not MIN_BOARD_DIMENSION_NM <= width_nm <= MAX_BOARD_DIMENSION_NM or not MIN_BOARD_DIMENSION_NM <= height_nm <= MAX_BOARD_DIMENSION_NM:
         raise ValueError("Board dimensions must be between 1 mm and 1 m")
-    front, back, edge = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
-    layers = [Layer(front, 0, "F.Cu", LayerKind.COPPER_SIGNAL), Layer(back, 1, "B.Cu", LayerKind.COPPER_SIGNAL), Layer(edge, 2, "Edge.Cuts", LayerKind.EDGE)]
+    front, dielectric, back, edge = uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    layers = [Layer(front, 0, "F.Cu", LayerKind.COPPER_SIGNAL, 35_000, material="copper", copper_thickness_nm=35_000), Layer(dielectric, 1, "Core", LayerKind.DIELECTRIC, 1_530_000, material="FR-4", dielectric_constant=4.2), Layer(back, 2, "B.Cu", LayerKind.COPPER_SIGNAL, 35_000, material="copper", copper_thickness_nm=35_000), Layer(edge, 3, "Edge.Cuts", LayerKind.EDGE)]
     definitions, footprints = built_in_library(layers)
     return Board(uuid.uuid4(), name, Polygon((Point2D(0, 0), Point2D(width_nm, 0), Point2D(width_nm, height_nm), Point2D(0, height_nm))), layers, component_definitions=definitions, footprint_definitions=footprints)

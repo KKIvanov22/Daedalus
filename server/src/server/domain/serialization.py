@@ -51,7 +51,7 @@ def from_payload(payload: dict[str, Any]) -> Board:
     """Hydrate a strict, JSON-safe canonical payload without trusting client types."""
     try:
         payload = migrate_payload(payload)
-        layers = [Layer(_uuid(item["id"]), int(item["order"]), str(item["name"]), LayerKind(item["kind"]), item.get("thickness_nm"), bool(item.get("enabled", True))) for item in payload.get("layers", [])]
+        layers = [Layer(_uuid(item["id"]), int(item["order"]), str(item["name"]), LayerKind(item["kind"]), item.get("thickness_nm"), bool(item.get("enabled", True)), str(item["material"]) if item.get("material") is not None else None, int(item["copper_thickness_nm"]) if item.get("copper_thickness_nm") is not None else None, float(item["dielectric_constant"]) if item.get("dielectric_constant") is not None else None) for item in payload.get("layers", [])]
         nets = [Net(_uuid(item["id"]), str(item["name"]), tuple(_uuid(value) for value in item.get("terminal_ids", []))) for item in payload.get("nets", [])]
         terminals = [PadTerminal(_uuid(item["id"]), _uuid(item["component_id"]), _uuid(item["pin_id"]), _uuid(item["pad_id"]), _uuid(item["net_id"]) if item.get("net_id") else None, _point(item["position"]), tuple(_uuid(value) for value in item["layer_ids"]), int(item["radius_nm"])) for item in payload.get("terminals", [])]
         traces = [Trace(_uuid(item["id"]), _uuid(item["net_id"]), _uuid(item["layer_id"]), int(item["width_nm"]), tuple(_line(segment) for segment in item["segments"])) for item in payload.get("traces", [])]

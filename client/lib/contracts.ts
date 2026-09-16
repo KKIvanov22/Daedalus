@@ -25,7 +25,7 @@ export type TokenResponse = {
 export type AuthMode = "login" | "register";
 
 export type PointNm = { x: number; y: number };
-export type BoardLayer = { id: string; order: number; name: string; kind: string; enabled: boolean };
+export type BoardLayer = { id: string; order: number; name: string; kind: string; enabled: boolean; thickness_nm?: number | null; material?: string | null; copper_thickness_nm?: number | null; dielectric_constant?: number | null };
 export type BoardNet = { id: string; name: string; terminal_ids: string[] };
 export type BoardTrack = { id: string; net_id: string; layer_id: string; width_nm: number; segments: Array<{ start: PointNm; end: PointNm }> };
 export type BoardPolygon = { vertices: PointNm[] };

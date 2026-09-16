@@ -60,6 +60,11 @@ class StructuralRule:
         if len(ids) != len(set(ids)):
             violations.append(Violation(self.rule_id, self.category, Severity.FATAL, "duplicate_entity_id", "Board contains duplicate persistent entity IDs", (board.id,)))
         layers = {layer.id for layer in board.layers}
+        if len({layer.order for layer in board.layers}) != len(board.layers):
+            violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "duplicate_layer_order", "Board layers must have unique stackup orders", (board.id,)))
+        for layer in board.layers:
+            if layer.thickness_nm is not None and layer.thickness_nm <= 0 or layer.copper_thickness_nm is not None and layer.copper_thickness_nm <= 0 or layer.dielectric_constant is not None and layer.dielectric_constant <= 0:
+                violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_stackup_layer", "Layer physical properties must be positive", (layer.id,)))
         nets = {net.id for net in board.nets}
         definitions = {definition.id: definition for definition in board.component_definitions}
         footprints = {footprint.id: footprint for footprint in board.footprint_definitions}
