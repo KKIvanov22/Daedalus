@@ -48,6 +48,13 @@ class ConnectivityValidationTests(unittest.TestCase):
         issue = next(item for item in validate_board(board).violations if item.message_code == "trace_too_thin")
         self.assertEqual(issue.required_value_nm, 500_000)
 
+    def test_uses_net_class_clearance_for_trace_drc(self):
+        board = self.board(); left, right = Net(uuid.uuid4(), "VCC"), Net(uuid.uuid4(), "GND"); net_class = NetClass(uuid.uuid4(), "HighVoltage", 250_000, 1_000_000, 700_000, 300_000)
+        board.nets = [replace(left, class_id=net_class.id), right]; board.net_classes = [net_class]
+        board.traces = [Trace(uuid.uuid4(), left.id, self.layer.id, 200_000, (LineSegment(Point2D(1_000_000, 1_000_000), Point2D(5_000_000, 1_000_000)),)), Trace(uuid.uuid4(), right.id, self.layer.id, 200_000, (LineSegment(Point2D(1_000_000, 1_500_000), Point2D(5_000_000, 1_500_000)),))]
+        issue = next(item for item in validate_board(board).violations if item.message_code == "copper_clearance_too_small")
+        self.assertEqual(issue.required_value_nm, 1_000_000)
+
     def test_detects_copper_in_board_cutout(self):
         board = self.board(); net = Net(uuid.uuid4(), "VCC"); board.nets = [net]
         board.cutouts = [Polygon((Point2D(4_000_000, 4_000_000), Point2D(6_000_000, 4_000_000), Point2D(6_000_000, 6_000_000), Point2D(4_000_000, 6_000_000)))]

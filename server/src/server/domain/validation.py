@@ -180,8 +180,12 @@ class DrcRule:
             for second in board.traces[index + 1:]:
                 if first.layer_id != second.layer_id or first.net_id == second.net_id: continue
                 distance = min(a.distance_to_segment(b) - (first.width_nm + second.width_nm) / 2 for a in first.segments for b in second.segments)
-                if distance < board.constraints.min_clearance_nm:
-                    items.append(Violation(self.rule_id, self.category, Severity.ERROR, "copper_clearance_too_small", "Copper clearance is below the configured minimum", (first.id, second.id), max(0, int(distance)), board.constraints.min_clearance_nm))
+                first_net, second_net = board.net(first.net_id), board.net(second.net_id)
+                first_class = net_classes.get(first_net.class_id) if first_net and first_net.class_id else None
+                second_class = net_classes.get(second_net.class_id) if second_net and second_net.class_id else None
+                required_clearance = max(board.constraints.min_clearance_nm, first_class.clearance_nm if first_class else 0, second_class.clearance_nm if second_class else 0)
+                if distance < required_clearance:
+                    items.append(Violation(self.rule_id, self.category, Severity.ERROR, "copper_clearance_too_small", "Copper clearance is below the configured minimum", (first.id, second.id), max(0, int(distance)), required_clearance))
         for via in board.vias:
             if via.diameter_nm < board.constraints.min_via_diameter_nm or via.drill_nm < board.constraints.min_drill_nm or via.drill_nm >= via.diameter_nm:
                 items.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_via_size", "Via diameter/drill violates board constraints", (via.id,)))
