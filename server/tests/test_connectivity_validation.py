@@ -47,6 +47,12 @@ class ConnectivityValidationTests(unittest.TestCase):
         board.traces = [Trace(uuid.uuid4(), net.id, edge.id, 200_000, (LineSegment(Point2D(1_000_000, 1_000_000), Point2D(2_000_000, 1_000_000)),))]
         self.assertIn("invalid_trace_layer", [item.message_code for item in validate_board(board).violations])
 
+    def test_detects_via_on_non_copper_layer(self):
+        board = self.board(); net = Net(uuid.uuid4(), "VCC"); board.nets = [net]
+        edge = Layer(uuid.uuid4(), 1, "Edge.Cuts", LayerKind.EDGE); board.layers.append(edge)
+        board.vias = [Via(uuid.uuid4(), net.id, Point2D(5_000_000, 5_000_000), ViaType.THROUGH, 700_000, 300_000, self.layer.id, edge.id)]
+        self.assertIn("invalid_via_layer", [item.message_code for item in validate_board(board).violations])
+
     def test_uses_net_class_width_for_trace_drc(self):
         board = self.board(); net = Net(uuid.uuid4(), "VCC"); net_class = NetClass(uuid.uuid4(), "Power", 500_000, 250_000, 700_000, 300_000)
         board.nets = [replace(net, class_id=net_class.id)]; board.net_classes = [net_class]

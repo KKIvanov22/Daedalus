@@ -95,6 +95,8 @@ class StructuralRule:
         for via in board.vias:
             if via.net_id not in nets or via.start_layer_id not in layers or via.end_layer_id not in layers:
                 violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_via_reference", "Via references a missing layer or net", (via.id,)))
+            elif (start_layer := board.layer(via.start_layer_id)) is None or (end_layer := board.layer(via.end_layer_id)) is None or start_layer.kind not in {LayerKind.COPPER_SIGNAL, LayerKind.COPPER_PLANE} or end_layer.kind not in {LayerKind.COPPER_SIGNAL, LayerKind.COPPER_PLANE} or not start_layer.enabled or not end_layer.enabled:
+                violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_via_layer", "Via must span enabled copper layers", (via.id,)))
         for zone in board.zones:
             if zone.net_id is None and not zone.keepout:
                 violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "zone_missing_net", "Copper zone requires a net", (zone.id,)))
