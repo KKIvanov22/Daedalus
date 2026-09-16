@@ -7,7 +7,10 @@ from sqlalchemy import select
 from server.api.dependencies import CurrentUser, DbSession
 from server.api.routers.projects import owned_project_or_404
 from server.importers.kicad import KicadImportError, MAX_INPUT_BYTES
-from server.services.pcb_service import PcbService
+from server.services.pcb_service import PcbService, StaleRevisionError
+from server.domain.commands import CommandError
+from server.domain.templates import MIN_BOARD_DIMENSION_NM, MAX_BOARD_DIMENSION_NM
+from server.schemas.pcb import CommitBoardRequest, CreateBoardRequest
 from server.models import ValidationRun
 
 router = APIRouter(tags=["pcb"])
@@ -31,12 +34,30 @@ async def import_kicad(project_id: uuid.UUID, request: Request, current_user: Cu
     except KicadImportError as error: raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(error)) from error
     return {"import_id": str(revision.revision_id), "board_id": str(board.board_id), "revision": revision.revision, "validation_run_id": str(run.validation_run_id), "import_report": revision.import_report}
 
+@router.post("/projects/{project_id}/boards", status_code=status.HTTP_201_CREATED)
+def create_board(project_id: uuid.UUID, body: CreateBoardRequest, current_user: CurrentUser, db: DbSession):
+    owned_project_or_404(project_id, current_user, db)
+    board, revision, run = PcbService(db).create_board(project_id, body.name, body.width_nm, body.height_nm)
+    return {"board_id": str(board.board_id), "revision_id": str(revision.revision_id), "revision": revision.revision, "validation_run_id": str(run.validation_run_id), "board": revision.canonical_payload}
+
 @router.get("/boards/{board_id}")
 def get_board(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
     service = PcbService(db); board = service.board_for_owner(board_id, current_user.user_id)
     revision = service.revision_for_board(board) if board else None
     if revision is None: raise HTTPException(status.HTTP_404_NOT_FOUND, "Board not found")
-    return {"board_id": str(board.board_id), "project_id": str(board.project_id), "revision": revision.revision, "board": revision.canonical_payload}
+    return {"board_id": str(board.board_id), "project_id": str(board.project_id), "revision_id": str(revision.revision_id), "revision": revision.revision, "board": revision.canonical_payload}
+
+@router.post("/boards/{board_id}/commits", status_code=status.HTTP_201_CREATED)
+def commit_board(board_id: uuid.UUID, body: CommitBoardRequest, current_user: CurrentUser, db: DbSession):
+    service = PcbService(db); board = service.board_for_owner(board_id, current_user.user_id)
+    if board is None: raise HTTPException(status.HTTP_404_NOT_FOUND, "Board not found")
+    try:
+        revision, run = service.commit(board, body.base_revision_id, body.client_commit_id, [operation.model_dump(mode="json") for operation in body.operations])
+    except StaleRevisionError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, {"reason": "stale_revision", "base_revision_id": str(body.base_revision_id), "current_revision_id": str(error.current_revision_id)}) from error
+    except (CommandError, ValueError) as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(error)) from error
+    return {"board_id": str(board.board_id), "revision_id": str(revision.revision_id), "revision": revision.revision, "validation_run_id": str(run.validation_run_id), "issues": [item.payload for item in run.violations]}
 
 @router.post("/boards/{board_id}/validate", status_code=status.HTTP_202_ACCEPTED)
 def validate(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession):

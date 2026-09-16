@@ -52,7 +52,7 @@ class ComponentDefinition:
 
 @dataclass(frozen=True, slots=True)
 class ComponentInstance:
-    id: uuid.UUID; definition_id: uuid.UUID; footprint_id: uuid.UUID; reference: str; position: Point2D; rotation_degrees: int = 0; fitted: bool = True; value: str = ""
+    id: uuid.UUID; definition_id: uuid.UUID; footprint_id: uuid.UUID; reference: str; position: Point2D; rotation_degrees: int = 0; side: str = "top"; fitted: bool = True; locked: bool = False; value: str = ""; properties: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,7 +87,7 @@ class DesignConstraints:
 
 @dataclass(slots=True)
 class Board:
-    id: uuid.UUID; name: str; outline: Polygon; layers: list[Layer]; nets: list[Net] = field(default_factory=list); terminals: list[PadTerminal] = field(default_factory=list); traces: list[Trace] = field(default_factory=list); vias: list[Via] = field(default_factory=list); keepouts: list[Keepout] = field(default_factory=list); components: list[ComponentInstance] = field(default_factory=list); component_definitions: list[ComponentDefinition] = field(default_factory=list); constraints: DesignConstraints = field(default_factory=DesignConstraints); revision: int = 1
+    id: uuid.UUID; name: str; outline: Polygon; layers: list[Layer]; nets: list[Net] = field(default_factory=list); terminals: list[PadTerminal] = field(default_factory=list); traces: list[Trace] = field(default_factory=list); vias: list[Via] = field(default_factory=list); keepouts: list[Keepout] = field(default_factory=list); components: list[ComponentInstance] = field(default_factory=list); component_definitions: list[ComponentDefinition] = field(default_factory=list); footprint_definitions: list[FootprintDefinition] = field(default_factory=list); constraints: DesignConstraints = field(default_factory=DesignConstraints); schema_version: int = 1; revision: int = 1
 
     def layer(self, layer_id: uuid.UUID) -> Layer | None:
         return next((layer for layer in self.layers if layer.id == layer_id), None)

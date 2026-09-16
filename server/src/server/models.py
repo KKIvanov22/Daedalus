@@ -64,7 +64,7 @@ class PcbBoard(Base):
 class PcbBoardRevision(Base):
     """Immutable revision envelope; canonical payload is deliberately not ORM-shaped."""
     __tablename__ = "pcb_board_revisions"
-    __table_args__ = (UniqueConstraint("board_id", "revision", name="uq_pcb_board_revisions_board_revision"),)
+    __table_args__ = (UniqueConstraint("board_id", "revision", name="uq_pcb_board_revisions_board_revision"), UniqueConstraint("board_id", "client_commit_id", name="uq_pcb_board_revisions_board_client_commit"),)
     revision_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     board_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("pcb_boards.board_id", ondelete="CASCADE"), nullable=False, index=True)
     revision: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -72,9 +72,24 @@ class PcbBoardRevision(Base):
     source_filename: Mapped[str] = mapped_column(Text, nullable=False)
     canonical_payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
     import_report: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default="{}")
+    parent_revision_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("pcb_board_revisions.revision_id", ondelete="RESTRICT"), nullable=True)
+    client_commit_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     board: Mapped[PcbBoard] = relationship(back_populates="revisions")
     validation_runs: Mapped[list["ValidationRun"]] = relationship(back_populates="board_revision", cascade="all, delete-orphan")
+    operations: Mapped[list["PcbBoardRevisionOperation"]] = relationship(back_populates="board_revision", cascade="all, delete-orphan")
+
+
+class PcbBoardRevisionOperation(Base):
+    """Auditable commit input; snapshots remain the authoritative load checkpoint."""
+    __tablename__ = "pcb_board_revision_operations"
+    __table_args__ = (UniqueConstraint("board_revision_id", "sequence", name="uq_pcb_revision_operation_sequence"), UniqueConstraint("operation_id", name="uq_pcb_revision_operation_id"))
+    operation_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    board_revision_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("pcb_board_revisions.revision_id", ondelete="CASCADE"), nullable=False, index=True)
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    operation_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    board_revision: Mapped[PcbBoardRevision] = relationship(back_populates="operations")
 
 
 class ValidationRun(Base):
