@@ -99,6 +99,12 @@ class BoardCommandTests(unittest.TestCase):
         cutout = self.operation("place_component", {"component_id": str(uuid.uuid4()), "definition_id": str(definition.id), "footprint_id": str(footprint.id), "reference": "R1", "position": {"x": 50_000_000, "y": 40_000_000}})
         with self.assertRaises(CommandError): apply_operations(self.board, [cutout])
 
+    def test_rejects_component_with_pads_outside_board(self) -> None:
+        definition, footprint = self.board.component_definitions[0], self.board.footprint_definitions[0]
+        operation = self.operation("place_component", {"component_id": str(uuid.uuid4()), "definition_id": str(definition.id), "footprint_id": str(footprint.id), "reference": "R1", "position": {"x": 1_000_000, "y": 10_000_000}})
+        with self.assertRaisesRegex(CommandError, "pads"):
+            apply_operations(self.board, [operation])
+
     def test_deleting_component_removes_its_terminals(self) -> None:
         definition, footprint = self.board.component_definitions[0], self.board.footprint_definitions[0]; component_id = uuid.uuid4()
         placed = apply_operations(self.board, [self.operation("place_component", {"component_id": str(component_id), "definition_id": str(definition.id), "footprint_id": str(footprint.id), "reference": "R1", "position": {"x": 10_000_000, "y": 10_000_000}})])

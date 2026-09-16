@@ -129,6 +129,8 @@ class StructuralRule:
         for terminal in board.terminals:
             if terminal.net_id is not None and terminal.net_id not in nets:
                 violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "unresolved_net_reference", "Pad terminal references a missing net", (terminal.id,)))
+            if not board.outline.contains(terminal.position) or any(cutout.contains(terminal.position) for cutout in board.cutouts):
+                violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "pad_outside_board", "Pad terminal must lie on the board outside cutouts", (terminal.id,)))
             component = components.get(terminal.component_id)
             definition = definitions.get(component.definition_id) if component else None
             footprint = footprints.get(component.footprint_id) if component else None

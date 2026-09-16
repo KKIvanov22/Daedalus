@@ -84,6 +84,9 @@ def _validate_graphic(board: Board, graphic: Graphic) -> None:
 def _validate_component_position(board: Board, position: Point2D) -> None:
     if not board.outline.contains(position) or any(cutout.contains(position) for cutout in board.cutouts): raise CommandError("Component position must lie on the board outside cutouts")
 
+def _validate_component_terminals(board: Board, terminals: list[PadTerminal]) -> None:
+    if any(not board.outline.contains(terminal.position) or any(cutout.contains(terminal.position) for cutout in board.cutouts) for terminal in terminals): raise CommandError("Component pads must lie on the board outside cutouts")
+
 def _position(local: Point2D, origin: Point2D, rotation: int, side: str) -> Point2D:
     if rotation not in {0, 90, 180, 270} or side not in {"top", "bottom"}: raise CommandError("Component transform is invalid")
     x = -local.x if side == "bottom" else local.x; angle = radians(rotation)
@@ -170,6 +173,7 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
         _validate_component_position(result, position)
         instance = ComponentInstance(component_id, definition_id, footprint_id, reference, position, rotation, side, value=_text(payload.get("value", ""), "value"), properties=_properties(payload.get("properties", {})))
         terminals = _component_terminals(result, instance)
+        _validate_component_terminals(result, terminals)
         result.components = [*result.components, instance]; result.terminals = [*result.terminals, *terminals]
     elif kind == "move_component":
         component_id, position = _id(payload.get("component_id"), "component_id"), _point(payload.get("position"), "position")
@@ -178,12 +182,14 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
         _validate_component_position(result, position)
         updated = replace(instance, position=position); result.components = [updated if item.id == component_id else item for item in result.components]
         generated = _component_terminals(result, updated); by_pad = {item.pad_id: item for item in generated}
+        _validate_component_terminals(result, generated)
         result.terminals = [replace(item, position=by_pad[item.pad_id].position) if item.component_id == component_id else item for item in result.terminals]
     elif kind in {"rotate_component", "flip_component"}:
         component_id = _id(payload.get("component_id"), "component_id"); instance = next((item for item in result.components if item.id == component_id), None)
         if instance is None or instance.locked: raise CommandError("Component cannot be transformed")
         updated = replace(instance, rotation_degrees=_integer(payload.get("rotation_degrees"), "rotation_degrees") if kind == "rotate_component" else instance.rotation_degrees, side=("bottom" if instance.side == "top" else "top") if kind == "flip_component" else instance.side)
         generated = _component_terminals(result, updated); by_pad = {item.pad_id: item for item in generated}; result.components = [updated if item.id == component_id else item for item in result.components]; result.terminals = [replace(item, position=by_pad[item.pad_id].position) if item.component_id == component_id else item for item in result.terminals]
+        _validate_component_terminals(result, generated)
     elif kind == "delete_component":
         component_id = _id(payload.get("component_id"), "component_id")
         component = next((item for item in result.components if item.id == component_id), None)
