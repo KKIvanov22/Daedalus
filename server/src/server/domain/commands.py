@@ -7,7 +7,7 @@ from dataclasses import replace
 from math import cos, radians, sin
 from typing import Any
 
-from .board import Board, ComponentInstance, Graphic, GraphicKind, Net, PadTerminal, Trace, Via, ViaType, Zone
+from .board import Board, ComponentInstance, Graphic, GraphicKind, LayerKind, Net, PadTerminal, Trace, Via, ViaType, Zone
 from .geometry import LineSegment, Point2D, Polygon, segments_intersect
 
 
@@ -194,7 +194,8 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
         result.nets = [replace(item, terminal_ids=tuple(terminal.id for terminal in result.terminals if terminal.net_id == item.id)) for item in result.nets]
     elif kind == "add_track_segment":
         trace_id, net_id, layer_id = _id(payload.get("track_id"), "track_id"), _id(payload.get("net_id"), "net_id"), _id(payload.get("layer_id"), "layer_id")
-        if any(item.id == trace_id for item in result.traces) or not any(item.id == net_id for item in result.nets) or result.layer(layer_id) is None: raise CommandError("Invalid track references")
+        layer = result.layer(layer_id)
+        if any(item.id == trace_id for item in result.traces) or not any(item.id == net_id for item in result.nets) or layer is None or layer.kind not in {LayerKind.COPPER_SIGNAL, LayerKind.COPPER_PLANE} or not layer.enabled: raise CommandError("Track must use an enabled copper layer")
         start, end = payload.get("start"), payload.get("end")
         if not isinstance(start, dict) or not isinstance(end, dict): raise CommandError("Track endpoints are required")
         segment = LineSegment(

@@ -35,6 +35,12 @@ class ConnectivityValidationTests(unittest.TestCase):
         board.traces = [Trace(uuid.uuid4(), net.id, self.layer.id, 200_000, (LineSegment(Point2D(100_000, 1_000_000), Point2D(2_000_000, 1_000_000)),))]
         self.assertIn("copper_to_edge_clearance_too_small", [item.message_code for item in validate_board(board).violations])
 
+    def test_detects_trace_on_non_copper_layer(self):
+        board = self.board(); net = Net(uuid.uuid4(), "VCC"); board.nets = [net]
+        edge = Layer(uuid.uuid4(), 1, "Edge.Cuts", LayerKind.EDGE); board.layers.append(edge)
+        board.traces = [Trace(uuid.uuid4(), net.id, edge.id, 200_000, (LineSegment(Point2D(1_000_000, 1_000_000), Point2D(2_000_000, 1_000_000)),))]
+        self.assertIn("invalid_trace_layer", [item.message_code for item in validate_board(board).violations])
+
     def test_detects_copper_in_board_cutout(self):
         board = self.board(); net = Net(uuid.uuid4(), "VCC"); board.nets = [net]
         board.cutouts = [Polygon((Point2D(4_000_000, 4_000_000), Point2D(6_000_000, 4_000_000), Point2D(6_000_000, 6_000_000), Point2D(4_000_000, 6_000_000)))]

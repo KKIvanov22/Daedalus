@@ -36,6 +36,12 @@ class BoardCommandTests(unittest.TestCase):
         self.assertEqual(next_board.nets[0].name, "VCC")
         self.assertEqual(len(next_board.traces), 1)
 
+    def test_rejects_track_on_non_copper_layer(self) -> None:
+        net_board = apply_operations(self.board, [self.operation("create_net", {"net_id": str(self.net_id), "name": "VCC"})])
+        edge_layer = next(layer for layer in self.board.layers if layer.kind == "edge")
+        operation = self.operation("add_track_segment", {"track_id": str(uuid.uuid4()), "net_id": str(self.net_id), "layer_id": str(edge_layer.id), "width_nm": 200_000, "start": {"x": 1_000_000, "y": 1_000_000}, "end": {"x": 2_000_000, "y": 1_000_000}})
+        with self.assertRaises(CommandError): apply_operations(net_board, [operation])
+
     def test_rejects_duplicate_operation_id(self) -> None:
         operation = self.operation("create_net", {"net_id": str(self.net_id), "name": "VCC"})
         with self.assertRaises(CommandError): apply_operations(self.board, [operation, operation])

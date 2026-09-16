@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Protocol
 
-from .board import Board, GraphicKind, PadTerminal, PinElectricalType, Trace
+from .board import Board, GraphicKind, LayerKind, PadTerminal, PinElectricalType, Trace
 from .connectivity import analyze_connectivity
 from .geometry import BoundingBox, LineSegment, Polygon, segments_intersect
 
@@ -78,6 +78,8 @@ class StructuralRule:
         for trace in board.traces:
             if trace.layer_id not in layers or trace.net_id not in nets or not trace.segments:
                 violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_trace_reference", "Trace references a missing layer/net or has no geometry", (trace.id,)))
+            elif (layer := board.layer(trace.layer_id)) is None or layer.kind not in {LayerKind.COPPER_SIGNAL, LayerKind.COPPER_PLANE} or not layer.enabled:
+                violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_trace_layer", "Trace must use an enabled copper layer", (trace.id,)))
         for via in board.vias:
             if via.net_id not in nets or via.start_layer_id not in layers or via.end_layer_id not in layers:
                 violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_via_reference", "Via references a missing layer or net", (via.id,)))
