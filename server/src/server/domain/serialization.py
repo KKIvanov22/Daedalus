@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import enum
 import uuid
+from math import isfinite
 from typing import Any
 
 from .board import Board, ComponentDefinition, ComponentInstance, DesignConstraints, FootprintDefinition, Graphic, GraphicKind, Keepout, Layer, LayerKind, Net, PadDefinition, PadTerminal, PinDefinition, PinElectricalType, Trace, Via, ViaType, Zone
@@ -31,8 +32,20 @@ def _uuid(value: Any) -> uuid.UUID:
     except (TypeError, ValueError, AttributeError) as error: raise CanonicalPayloadError("Invalid UUID in canonical board") from error
 
 def _point(value: Any) -> Point2D:
-    if not isinstance(value, dict) or not isinstance(value.get("x"), int) or not isinstance(value.get("y"), int): raise CanonicalPayloadError("Invalid canonical coordinate")
+    if not isinstance(value, dict): raise CanonicalPayloadError("Invalid canonical coordinate")
+    _integer(value.get("x"), "coordinate.x"); _integer(value.get("y"), "coordinate.y")
     return Point2D(value["x"], value["y"])
+
+def _integer(value: Any, field: str) -> int:
+    if not isinstance(value, int) or isinstance(value, bool): raise CanonicalPayloadError(f"Invalid integer for {field}")
+    return value
+
+def _optional_integer(value: Any, field: str) -> int | None:
+    return None if value is None else _integer(value, field)
+
+def _finite_number(value: Any, field: str) -> float:
+    if not isinstance(value, int | float) or isinstance(value, bool) or not isfinite(value): raise CanonicalPayloadError(f"Invalid number for {field}")
+    return float(value)
 
 def _boolean(value: Any, field: str) -> bool:
     if not isinstance(value, bool): raise CanonicalPayloadError(f"Invalid boolean for {field}")
@@ -51,24 +64,24 @@ def from_payload(payload: dict[str, Any]) -> Board:
     """Hydrate a strict, JSON-safe canonical payload without trusting client types."""
     try:
         payload = migrate_payload(payload)
-        layers = [Layer(_uuid(item["id"]), int(item["order"]), str(item["name"]), LayerKind(item["kind"]), item.get("thickness_nm"), bool(item.get("enabled", True)), str(item["material"]) if item.get("material") is not None else None, int(item["copper_thickness_nm"]) if item.get("copper_thickness_nm") is not None else None, float(item["dielectric_constant"]) if item.get("dielectric_constant") is not None else None) for item in payload.get("layers", [])]
+        layers = [Layer(_uuid(item["id"]), _integer(item["order"], "layer.order"), str(item["name"]), LayerKind(item["kind"]), _optional_integer(item.get("thickness_nm"), "layer.thickness_nm"), _boolean(item.get("enabled", True), "layer.enabled"), str(item["material"]) if item.get("material") is not None else None, _optional_integer(item.get("copper_thickness_nm"), "layer.copper_thickness_nm"), _finite_number(item["dielectric_constant"], "layer.dielectric_constant") if item.get("dielectric_constant") is not None else None) for item in payload.get("layers", [])]
         nets = [Net(_uuid(item["id"]), str(item["name"]), tuple(_uuid(value) for value in item.get("terminal_ids", []))) for item in payload.get("nets", [])]
-        terminals = [PadTerminal(_uuid(item["id"]), _uuid(item["component_id"]), _uuid(item["pin_id"]), _uuid(item["pad_id"]), _uuid(item["net_id"]) if item.get("net_id") else None, _point(item["position"]), tuple(_uuid(value) for value in item["layer_ids"]), int(item["radius_nm"])) for item in payload.get("terminals", [])]
-        traces = [Trace(_uuid(item["id"]), _uuid(item["net_id"]), _uuid(item["layer_id"]), int(item["width_nm"]), tuple(_line(segment) for segment in item["segments"])) for item in payload.get("traces", [])]
-        vias = [Via(_uuid(item["id"]), _uuid(item["net_id"]), _point(item["position"]), ViaType(item["via_type"]), int(item["diameter_nm"]), int(item["drill_nm"]), _uuid(item["start_layer_id"]), _uuid(item["end_layer_id"]), bool(item.get("plated", True))) for item in payload.get("vias", [])]
+        terminals = [PadTerminal(_uuid(item["id"]), _uuid(item["component_id"]), _uuid(item["pin_id"]), _uuid(item["pad_id"]), _uuid(item["net_id"]) if item.get("net_id") else None, _point(item["position"]), tuple(_uuid(value) for value in item["layer_ids"]), _integer(item["radius_nm"], "terminal.radius_nm")) for item in payload.get("terminals", [])]
+        traces = [Trace(_uuid(item["id"]), _uuid(item["net_id"]), _uuid(item["layer_id"]), _integer(item["width_nm"], "trace.width_nm"), tuple(_line(segment) for segment in item["segments"])) for item in payload.get("traces", [])]
+        vias = [Via(_uuid(item["id"]), _uuid(item["net_id"]), _point(item["position"]), ViaType(item["via_type"]), _integer(item["diameter_nm"], "via.diameter_nm"), _integer(item["drill_nm"], "via.drill_nm"), _uuid(item["start_layer_id"]), _uuid(item["end_layer_id"]), _boolean(item.get("plated", True), "via.plated")) for item in payload.get("vias", [])]
         keepouts = [Keepout(_uuid(item["id"]), tuple(_uuid(value) for value in item["layer_ids"]), _polygon(item["geometry"])) for item in payload.get("keepouts", [])]
         cutouts = [_polygon(item) for item in payload.get("cutouts", [])]
-        zones = [Zone(_uuid(item["id"]), _uuid(item["net_id"]) if item.get("net_id") else None, tuple(_uuid(value) for value in item["layer_ids"]), _polygon(item["outline"]), tuple(_polygon(hole) for hole in item.get("holes", [])), int(item.get("clearance_nm", 150_000)), int(item.get("min_thickness_nm", 150_000)), int(item.get("priority", 0)), _boolean(item.get("keepout", False), "zone.keepout")) for item in payload.get("zones", [])]
-        graphics = [Graphic(_uuid(item["id"]), _uuid(item["layer_id"]), GraphicKind(item["kind"]), tuple(_point(point) for point in item["points"]), int(item.get("stroke_width_nm", 150_000))) for item in payload.get("graphics", [])]
-        definitions = [ComponentDefinition(_uuid(item["id"]), str(item["generic_type"]), tuple(PinDefinition(_uuid(pin["id"]), str(pin["number"]), str(pin.get("name", "")), PinElectricalType(pin.get("electrical_type", "unspecified")), bool(pin.get("required", False)), pin.get("voltage_min_mv"), pin.get("voltage_max_mv")) for pin in item.get("pins", [])), item.get("manufacturer"), item.get("mpn")) for item in payload.get("component_definitions", [])]
-        footprints = [FootprintDefinition(_uuid(item["id"]), str(item["name"]), tuple(PadDefinition(_uuid(pad["id"]), str(pad["number"]), _point(pad["local_position"]), int(pad["size_x_nm"]), int(pad["size_y_nm"]), tuple(_uuid(layer_id) for layer_id in pad["copper_layer_ids"]), pad.get("drill_nm")) for pad in item.get("pads", [])), _polygon(item["courtyard"]) if item.get("courtyard") else None) for item in payload.get("footprint_definitions", [])]
-        components = [ComponentInstance(_uuid(item["id"]), _uuid(item["definition_id"]), _uuid(item["footprint_id"]), str(item["reference"]), _point(item["position"]), int(item.get("rotation_degrees", 0)), str(item.get("side", "top")), bool(item.get("fitted", True)), bool(item.get("locked", False)), str(item.get("value", "")), {str(key): str(value) for key, value in item.get("properties", {}).items()}) for item in payload.get("components", [])]
-        constraints = DesignConstraints(**{key: int(value) for key, value in payload.get("constraints", {}).items()})
+        zones = [Zone(_uuid(item["id"]), _uuid(item["net_id"]) if item.get("net_id") else None, tuple(_uuid(value) for value in item["layer_ids"]), _polygon(item["outline"]), tuple(_polygon(hole) for hole in item.get("holes", [])), _integer(item.get("clearance_nm", 150_000), "zone.clearance_nm"), _integer(item.get("min_thickness_nm", 150_000), "zone.min_thickness_nm"), _integer(item.get("priority", 0), "zone.priority"), _boolean(item.get("keepout", False), "zone.keepout")) for item in payload.get("zones", [])]
+        graphics = [Graphic(_uuid(item["id"]), _uuid(item["layer_id"]), GraphicKind(item["kind"]), tuple(_point(point) for point in item["points"]), _integer(item.get("stroke_width_nm", 150_000), "graphic.stroke_width_nm")) for item in payload.get("graphics", [])]
+        definitions = [ComponentDefinition(_uuid(item["id"]), str(item["generic_type"]), tuple(PinDefinition(_uuid(pin["id"]), str(pin["number"]), str(pin.get("name", "")), PinElectricalType(pin.get("electrical_type", "unspecified")), _boolean(pin.get("required", False), "pin.required"), _optional_integer(pin.get("voltage_min_mv"), "pin.voltage_min_mv"), _optional_integer(pin.get("voltage_max_mv"), "pin.voltage_max_mv")) for pin in item.get("pins", [])), item.get("manufacturer"), item.get("mpn")) for item in payload.get("component_definitions", [])]
+        footprints = [FootprintDefinition(_uuid(item["id"]), str(item["name"]), tuple(PadDefinition(_uuid(pad["id"]), str(pad["number"]), _point(pad["local_position"]), _integer(pad["size_x_nm"], "pad.size_x_nm"), _integer(pad["size_y_nm"], "pad.size_y_nm"), tuple(_uuid(layer_id) for layer_id in pad["copper_layer_ids"]), _optional_integer(pad.get("drill_nm"), "pad.drill_nm")) for pad in item.get("pads", [])), _polygon(item["courtyard"]) if item.get("courtyard") else None) for item in payload.get("footprint_definitions", [])]
+        components = [ComponentInstance(_uuid(item["id"]), _uuid(item["definition_id"]), _uuid(item["footprint_id"]), str(item["reference"]), _point(item["position"]), _integer(item.get("rotation_degrees", 0), "component.rotation_degrees"), str(item.get("side", "top")), _boolean(item.get("fitted", True), "component.fitted"), _boolean(item.get("locked", False), "component.locked"), str(item.get("value", "")), {str(key): str(value) for key, value in item.get("properties", {}).items()}) for item in payload.get("components", [])]
+        constraints = DesignConstraints(**{key: _integer(value, f"constraints.{key}") for key, value in payload.get("constraints", {}).items()})
         return Board(
             id=_uuid(payload["id"]), name=str(payload["name"]), outline=_polygon(payload["outline"]), layers=layers,
             nets=nets, terminals=terminals, traces=traces, vias=vias, keepouts=keepouts, components=components,
             component_definitions=definitions, footprint_definitions=footprints, constraints=constraints,
-            schema_version=1, revision=int(payload.get("revision", 1)), cutouts=cutouts, zones=zones, graphics=graphics,
+            schema_version=1, revision=_integer(payload.get("revision", 1), "revision"), cutouts=cutouts, zones=zones, graphics=graphics,
         )
     except (KeyError, TypeError, ValueError, SchemaMigrationError) as error:
         if isinstance(error, CanonicalPayloadError): raise

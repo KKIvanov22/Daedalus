@@ -3,7 +3,7 @@ import uuid
 
 from server.domain.commands import CommandError, apply_operations
 from server.domain.geometry import Point2D, Polygon
-from server.domain.serialization import from_payload, to_payload
+from server.domain.serialization import CanonicalPayloadError, from_payload, to_payload
 from server.domain.templates import rectangular_two_layer_board
 
 
@@ -18,6 +18,14 @@ class BoardCommandTests(unittest.TestCase):
 
     def test_snapshot_round_trip_preserves_native_board(self) -> None:
         self.assertEqual(to_payload(from_payload(to_payload(self.board))), to_payload(self.board))
+
+    def test_snapshot_hydration_rejects_type_coercion(self) -> None:
+        payload = to_payload(self.board)
+        payload["layers"][0]["enabled"] = "false"
+        with self.assertRaises(CanonicalPayloadError): from_payload(payload)
+        payload = to_payload(self.board)
+        payload["outline"]["vertices"][0]["x"] = True
+        with self.assertRaises(CanonicalPayloadError): from_payload(payload)
 
     def test_operations_create_net_and_track_as_one_commit(self) -> None:
         next_board = apply_operations(self.board, [
