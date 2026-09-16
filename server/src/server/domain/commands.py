@@ -110,7 +110,9 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
         if not isinstance(position, dict) or any(item.id == via_id for item in result.vias) or not any(item.id == net_id for item in result.nets): raise CommandError("Invalid via")
         start_layer, end_layer = _id(payload.get("start_layer_id"), "start_layer_id"), _id(payload.get("end_layer_id"), "end_layer_id")
         if result.layer(start_layer) is None or result.layer(end_layer) is None: raise CommandError("Via layers not found")
-        result.vias = [*result.vias, Via(via_id, net_id, Point2D(_integer(position.get("x"), "position.x"), _integer(position.get("y"), "position.y")), ViaType(payload.get("via_type", "through")), _integer(payload.get("diameter_nm"), "diameter_nm", minimum=1), _integer(payload.get("drill_nm"), "drill_nm", minimum=1), start_layer, end_layer)]
+        via_type = ViaType(payload.get("via_type", "through"))
+        if via_type != ViaType.THROUGH: raise CommandError("Only through vias are supported by this editor")
+        result.vias = [*result.vias, Via(via_id, net_id, Point2D(_integer(position.get("x"), "position.x"), _integer(position.get("y"), "position.y")), via_type, _integer(payload.get("diameter_nm"), "diameter_nm", minimum=1), _integer(payload.get("drill_nm"), "drill_nm", minimum=1), start_layer, end_layer)]
     else: raise CommandError("Unsupported operation type")
     result.revision = board.revision
     return result

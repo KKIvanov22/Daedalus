@@ -31,6 +31,11 @@ class BoardCommandTests(unittest.TestCase):
         operation = self.operation("create_net", {"net_id": str(self.net_id), "name": "VCC"})
         with self.assertRaises(CommandError): apply_operations(self.board, [operation, operation])
 
+    def test_rejects_unsupported_blind_via(self) -> None:
+        operation = self.operation("add_via", {"via_id": str(uuid.uuid4()), "net_id": str(self.net_id), "position": {"x": 1_000_000, "y": 1_000_000}, "via_type": "blind", "diameter_nm": 600_000, "drill_nm": 300_000, "start_layer_id": str(self.layer_id), "end_layer_id": str(self.layer_id)})
+        board = apply_operations(self.board, [self.operation("create_net", {"net_id": str(self.net_id), "name": "VCC"})])
+        with self.assertRaises(CommandError): apply_operations(board, [operation])
+
     def test_places_and_transforms_trusted_library_component(self) -> None:
         definition, footprint = self.board.component_definitions[0], self.board.footprint_definitions[0]
         component_id = uuid.uuid4()
