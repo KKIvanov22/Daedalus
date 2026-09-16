@@ -14,7 +14,7 @@ def entity_id() -> uuid.UUID:
 
 
 class LayerKind(StrEnum):
-    COPPER_SIGNAL = "copper_signal"; COPPER_PLANE = "copper_plane"; DIELECTRIC = "dielectric"; SOLDER_MASK = "solder_mask"; SILKSCREEN = "silkscreen"; EDGE = "edge"; MECHANICAL = "mechanical"
+    COPPER_SIGNAL = "copper_signal"; COPPER_PLANE = "copper_plane"; DIELECTRIC = "dielectric"; SOLDER_MASK = "solder_mask"; SOLDER_PASTE = "solder_paste"; SILKSCREEN = "silkscreen"; COURTYARD = "courtyard"; FABRICATION = "fabrication"; ASSEMBLY = "assembly"; EDGE = "edge"; MECHANICAL = "mechanical"; KEEPOUT = "keepout"; USER = "user"
 
 
 class PinElectricalType(StrEnum):

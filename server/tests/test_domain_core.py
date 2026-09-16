@@ -20,3 +20,7 @@ class DomainCoreTests(unittest.TestCase):
     def test_geometry_intersection_and_polygon_validation(self) -> None:
         self.assertTrue(segments_intersect(LineSegment(Point2D(0, 0), Point2D(2, 2)), LineSegment(Point2D(0, 2), Point2D(2, 0))))
         self.assertTrue(Polygon((Point2D(0, 0), Point2D(10, 0), Point2D(10, 10), Point2D(0, 10))).contains(Point2D(5, 5)))
+
+    def test_layer_taxonomy_supports_fabrication_categories(self) -> None:
+        self.assertEqual(LayerKind.SOLDER_PASTE.value, "solder_paste")
+        self.assertEqual(LayerKind.COURTYARD.value, "courtyard")
