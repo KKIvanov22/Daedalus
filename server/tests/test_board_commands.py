@@ -100,3 +100,15 @@ class BoardCommandTests(unittest.TestCase):
     def test_rejects_copper_zone_without_a_net(self) -> None:
         operation = self.operation("add_zone", {"zone_id": str(uuid.uuid4()), "layer_ids": [str(self.layer_id)], "outline": [{"x": 10_000_000, "y": 10_000_000}, {"x": 30_000_000, "y": 10_000_000}, {"x": 30_000_000, "y": 30_000_000}, {"x": 10_000_000, "y": 30_000_000}]})
         with self.assertRaises(CommandError): apply_operations(self.board, [operation])
+
+    def test_updates_component_properties_with_bounded_text(self) -> None:
+        definition, footprint = self.board.component_definitions[0], self.board.footprint_definitions[0]; component_id = uuid.uuid4()
+        board = apply_operations(self.board, [self.operation("place_component", {"component_id": str(component_id), "definition_id": str(definition.id), "footprint_id": str(footprint.id), "reference": "R1", "position": {"x": 10_000_000, "y": 10_000_000}})])
+        updated = apply_operations(board, [self.operation("update_component_properties", {"component_id": str(component_id), "value": "10k", "properties": {"manufacturer": "Acme"}})])
+        self.assertEqual(updated.components[0].value, "10k")
+        self.assertEqual(updated.components[0].properties, {"manufacturer": "Acme"})
+
+    def test_rejects_control_characters_in_component_properties(self) -> None:
+        definition, footprint = self.board.component_definitions[0], self.board.footprint_definitions[0]
+        operation = self.operation("place_component", {"component_id": str(uuid.uuid4()), "definition_id": str(definition.id), "footprint_id": str(footprint.id), "reference": "R1", "position": {"x": 10_000_000, "y": 10_000_000}, "properties": {"manufacturer": "Acme\nInc"}})
+        with self.assertRaises(CommandError): apply_operations(self.board, [operation])

@@ -27,6 +27,19 @@ def _name(value: Any, field: str) -> str:
     if any(ord(character) < 32 for character in normalized): raise CommandError(f"{field} contains control characters")
     return normalized
 
+def _text(value: Any, field: str, *, maximum: int = 1_000) -> str:
+    if not isinstance(value, str) or len(value) > maximum or any(ord(character) < 32 for character in value): raise CommandError(f"{field} is invalid")
+    return value
+
+def _properties(value: Any) -> dict[str, str]:
+    if not isinstance(value, dict) or len(value) > 64: raise CommandError("properties must contain at most 64 entries")
+    result: dict[str, str] = {}
+    for key, item in value.items():
+        normalized_key = _name(key, "property key")
+        if len(normalized_key) > 80: raise CommandError("property key is too long")
+        result[normalized_key] = _text(item, "property value")
+    return result
+
 def _point(value: Any, field: str) -> Point2D:
     if not isinstance(value, dict): raise CommandError(f"{field} is required")
     return Point2D(_integer(value.get("x"), f"{field}.x"), _integer(value.get("y"), f"{field}.y"))
@@ -113,7 +126,7 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
         reference, position = _name(payload.get("reference"), "reference"), _point(payload.get("position"), "position")
         rotation, side = _integer(payload.get("rotation_degrees", 0), "rotation_degrees"), payload.get("side", "top")
         if not isinstance(side, str) or any(item.id == component_id or item.reference.casefold() == reference.casefold() for item in result.components): raise CommandError("Component ID or reference already exists")
-        instance = ComponentInstance(component_id, definition_id, footprint_id, reference, position, rotation, side, value=str(payload.get("value", "")))
+        instance = ComponentInstance(component_id, definition_id, footprint_id, reference, position, rotation, side, value=_text(payload.get("value", ""), "value"), properties=_properties(payload.get("properties", {})))
         terminals = _component_terminals(result, instance)
         result.components = [*result.components, instance]; result.terminals = [*result.terminals, *terminals]
     elif kind == "move_component":
@@ -141,6 +154,14 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
         if not isinstance(locked, bool): raise CommandError("locked must be boolean")
         if not any(item.id == component_id for item in result.components): raise CommandError("Component not found")
         result.components = [replace(item, locked=locked) if item.id == component_id else item for item in result.components]
+    elif kind == "update_component_properties":
+        component_id = _id(payload.get("component_id"), "component_id")
+        component = next((item for item in result.components if item.id == component_id), None)
+        if component is None: raise CommandError("Component not found")
+        if "value" not in payload and "properties" not in payload: raise CommandError("No component properties were supplied")
+        value = _text(payload["value"], "value") if "value" in payload else component.value
+        properties = _properties(payload["properties"]) if "properties" in payload else component.properties
+        result.components = [replace(item, value=value, properties=properties) if item.id == component_id else item for item in result.components]
     elif kind == "rename_net":
         net_id, name = _id(payload.get("net_id"), "net_id"), _name(payload.get("name"), "name")
         if any(item.id != net_id and item.name.casefold() == name.casefold() for item in result.nets): raise CommandError("Net name already exists")
