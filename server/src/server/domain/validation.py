@@ -85,6 +85,10 @@ class DrcRule:
                 if not board.outline.contains(segment.start) or not board.outline.contains(segment.end):
                     items.append(Violation(self.rule_id, self.category, Severity.ERROR, "copper_outside_board", "Trace extends outside the board outline", (trace.id,)))
                     break
+                edge_distance = min(segment.distance_to_segment(edge) for edge in board.outline.edges()) - trace.width_nm / 2
+                if edge_distance < board.constraints.copper_to_edge_nm:
+                    items.append(Violation(self.rule_id, self.category, Severity.ERROR, "copper_to_edge_clearance_too_small", "Trace is too close to the board edge", (trace.id,), max(0, int(edge_distance)), board.constraints.copper_to_edge_nm))
+                    break
         for index, first in enumerate(board.traces):
             for second in board.traces[index + 1:]:
                 if first.layer_id != second.layer_id or first.net_id == second.net_id: continue
@@ -95,6 +99,10 @@ class DrcRule:
             if via.diameter_nm < board.constraints.min_via_diameter_nm or via.drill_nm < board.constraints.min_drill_nm or via.drill_nm >= via.diameter_nm:
                 items.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_via_size", "Via diameter/drill violates board constraints", (via.id,)))
             if not board.outline.contains(via.position): items.append(Violation(self.rule_id, self.category, Severity.ERROR, "via_outside_board", "Via lies outside board outline", (via.id,)))
+            else:
+                edge_distance = min(edge.distance_to_point(via.position) for edge in board.outline.edges()) - via.diameter_nm / 2
+                if edge_distance < board.constraints.copper_to_edge_nm:
+                    items.append(Violation(self.rule_id, self.category, Severity.ERROR, "copper_to_edge_clearance_too_small", "Via is too close to the board edge", (via.id,), max(0, int(edge_distance)), board.constraints.copper_to_edge_nm))
         for keepout in board.keepouts:
             for trace in board.traces:
                 if trace.layer_id in keepout.layer_ids and any(keepout.geometry.contains(point) for segment in trace.segments for point in (segment.start, segment.end)):
