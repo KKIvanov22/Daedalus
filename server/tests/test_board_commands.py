@@ -42,6 +42,16 @@ class BoardCommandTests(unittest.TestCase):
         operation = self.operation("add_track_segment", {"track_id": str(uuid.uuid4()), "net_id": str(self.net_id), "layer_id": str(edge_layer.id), "width_nm": 200_000, "start": {"x": 1_000_000, "y": 1_000_000}, "end": {"x": 2_000_000, "y": 1_000_000}})
         with self.assertRaises(CommandError): apply_operations(net_board, [operation])
 
+    def test_rejects_non_manhattan_or_45_degree_track_segment(self) -> None:
+        operation = self.operation("add_track_segment", {"track_id": str(uuid.uuid4()), "net_id": str(self.net_id), "layer_id": str(self.layer_id), "width_nm": 200_000, "start": {"x": 1_000_000, "y": 1_000_000}, "end": {"x": 2_000_000, "y": 1_500_000}})
+        with self.assertRaisesRegex(CommandError, "45 degrees"):
+            apply_operations(self.board, [self.operation("create_net", {"net_id": str(self.net_id), "name": "VCC"}), operation])
+
+    def test_accepts_45_degree_track_segment(self) -> None:
+        operation = self.operation("add_track_segment", {"track_id": str(uuid.uuid4()), "net_id": str(self.net_id), "layer_id": str(self.layer_id), "width_nm": 200_000, "start": {"x": 1_000_000, "y": 1_000_000}, "end": {"x": 2_000_000, "y": 2_000_000}})
+        board = apply_operations(self.board, [self.operation("create_net", {"net_id": str(self.net_id), "name": "VCC"}), operation])
+        self.assertEqual(board.traces[0].segments[0].end, Point2D(2_000_000, 2_000_000))
+
     def test_rejects_duplicate_operation_id(self) -> None:
         operation = self.operation("create_net", {"net_id": str(self.net_id), "name": "VCC"})
         with self.assertRaises(CommandError): apply_operations(self.board, [operation, operation])

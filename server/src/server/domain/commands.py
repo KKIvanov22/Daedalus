@@ -44,6 +44,10 @@ def _point(value: Any, field: str) -> Point2D:
     if not isinstance(value, dict): raise CommandError(f"{field} is required")
     return Point2D(_integer(value.get("x"), f"{field}.x"), _integer(value.get("y"), f"{field}.y"))
 
+def _validate_route_segment(segment: LineSegment) -> None:
+    delta_x, delta_y = abs(segment.end.x - segment.start.x), abs(segment.end.y - segment.start.y)
+    if (delta_x == 0 and delta_y == 0) or (delta_x and delta_y and delta_x != delta_y): raise CommandError("Track segments must be horizontal, vertical, or 45 degrees")
+
 def _polygon(value: Any, field: str) -> Polygon:
     if not isinstance(value, list): raise CommandError(f"{field} must be an array")
     try: return Polygon(tuple(_point(point, f"{field}[{index}]") for index, point in enumerate(value)))
@@ -222,6 +226,7 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
             Point2D(_integer(start.get("x"), "start.x"), _integer(start.get("y"), "start.y")),
             Point2D(_integer(end.get("x"), "end.x"), _integer(end.get("y"), "end.y")),
         )
+        _validate_route_segment(segment)
         result.traces = [*result.traces, Trace(trace_id, net_id, layer_id, _integer(payload.get("width_nm"), "width_nm", minimum=1), (segment,))]
     elif kind == "add_via":
         via_id, net_id = _id(payload.get("via_id"), "via_id"), _id(payload.get("net_id"), "net_id")
