@@ -112,6 +112,8 @@ class DrcRule:
         for via in board.vias:
             if via.diameter_nm < board.constraints.min_via_diameter_nm or via.drill_nm < board.constraints.min_drill_nm or via.drill_nm >= via.diameter_nm:
                 items.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_via_size", "Via diameter/drill violates board constraints", (via.id,)))
+            elif (via.diameter_nm - via.drill_nm) // 2 < board.constraints.min_annular_ring_nm:
+                items.append(Violation(self.rule_id, self.category, Severity.ERROR, "annular_ring_too_small", "Via annular ring is below the configured minimum", (via.id,), (via.diameter_nm - via.drill_nm) // 2, board.constraints.min_annular_ring_nm))
             if not board.outline.contains(via.position): items.append(Violation(self.rule_id, self.category, Severity.ERROR, "via_outside_board", "Via lies outside board outline", (via.id,)))
             else:
                 edge_distance = min(edge.distance_to_point(via.position) for edge in board.outline.edges()) - via.diameter_nm / 2

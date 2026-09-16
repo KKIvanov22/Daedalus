@@ -2,7 +2,7 @@ import unittest
 import uuid
 from dataclasses import replace
 
-from server.domain.board import Board, Layer, LayerKind, Net, PadTerminal, Trace
+from server.domain.board import Board, Layer, LayerKind, Net, PadTerminal, Trace, Via, ViaType
 from server.domain.connectivity import analyze_connectivity
 from server.domain.geometry import LineSegment, Point2D, Polygon
 from server.domain.validation import validate_board
@@ -47,3 +47,8 @@ class ConnectivityValidationTests(unittest.TestCase):
         native = apply_operations(native, [{"operation_id": str(uuid.uuid4()), "type": "place_component", "payload": {"component_id": str(uuid.uuid4()), "definition_id": str(definition.id), "footprint_id": str(footprint.id), "reference": "R1", "position": {"x": 2_000_000, "y": 2_000_000}}}])
         native.components.append(replace(native.components[0], id=uuid.uuid4()))
         self.assertIn("duplicate_component_reference", [item.message_code for item in validate_board(native).violations])
+
+    def test_detects_insufficient_via_annular_ring(self):
+        board = self.board(); net = Net(uuid.uuid4(), "VCC"); board.nets = [net]
+        board.vias = [Via(uuid.uuid4(), net.id, Point2D(5_000_000, 5_000_000), ViaType.THROUGH, 500_000, 350_000, self.layer.id, self.layer.id)]
+        self.assertIn("annular_ring_too_small", [item.message_code for item in validate_board(board).violations])
