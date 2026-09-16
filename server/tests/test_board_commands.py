@@ -30,3 +30,12 @@ class BoardCommandTests(unittest.TestCase):
     def test_rejects_duplicate_operation_id(self) -> None:
         operation = self.operation("create_net", {"net_id": str(self.net_id), "name": "VCC"})
         with self.assertRaises(CommandError): apply_operations(self.board, [operation, operation])
+
+    def test_places_and_transforms_trusted_library_component(self) -> None:
+        definition, footprint = self.board.component_definitions[0], self.board.footprint_definitions[0]
+        component_id = uuid.uuid4()
+        placed = apply_operations(self.board, [self.operation("place_component", {"component_id": str(component_id), "definition_id": str(definition.id), "footprint_id": str(footprint.id), "reference": "R1", "position": {"x": 10_000_000, "y": 10_000_000}})])
+        self.assertEqual(len(placed.components), 1); self.assertEqual(len(placed.terminals), 2)
+        moved = apply_operations(placed, [self.operation("move_component", {"component_id": str(component_id), "position": {"x": 20_000_000, "y": 10_000_000}})])
+        self.assertEqual(moved.components[0].position.x, 20_000_000)
+        self.assertNotEqual({terminal.position.x for terminal in placed.terminals}, {terminal.position.x for terminal in moved.terminals})

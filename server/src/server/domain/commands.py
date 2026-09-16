@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import replace
+from math import cos, radians, sin
 from typing import Any
 
-from .board import Board, Net, Trace, Via, ViaType
+from .board import Board, ComponentInstance, Net, PadTerminal, Trace, Via, ViaType
 from .geometry import LineSegment, Point2D
 
 
@@ -24,6 +25,26 @@ def _name(value: Any, field: str) -> str:
     if not isinstance(value, str) or not (1 <= len(value.strip()) <= 160): raise CommandError(f"{field} must be 1-160 characters")
     return value.strip()
 
+def _point(value: Any, field: str) -> Point2D:
+    if not isinstance(value, dict): raise CommandError(f"{field} is required")
+    return Point2D(_integer(value.get("x"), f"{field}.x"), _integer(value.get("y"), f"{field}.y"))
+
+def _position(local: Point2D, origin: Point2D, rotation: int, side: str) -> Point2D:
+    if rotation not in {0, 90, 180, 270} or side not in {"top", "bottom"}: raise CommandError("Component transform is invalid")
+    x = -local.x if side == "bottom" else local.x; angle = radians(rotation)
+    return Point2D(origin.x + round(x * cos(angle) - local.y * sin(angle)), origin.y + round(x * sin(angle) + local.y * cos(angle)))
+
+def _component_terminals(board: Board, instance: ComponentInstance) -> list[PadTerminal]:
+    definition = next((item for item in board.component_definitions if item.id == instance.definition_id), None)
+    footprint = next((item for item in board.footprint_definitions if item.id == instance.footprint_id), None)
+    if definition is None or footprint is None: raise CommandError("Component library dependency is missing")
+    pins = {item.number: item for item in definition.pins}; terminal_list: list[PadTerminal] = []
+    for pad in footprint.pads:
+        pin = pins.get(pad.number)
+        if pin is None: raise CommandError("Footprint pad does not map to a component terminal")
+        terminal_list.append(PadTerminal(uuid.uuid4(), instance.id, pin.id, pad.id, None, _position(pad.local_position, instance.position, instance.rotation_degrees, instance.side), pad.copper_layer_ids, max(pad.size_x_nm, pad.size_y_nm) // 2))
+    return terminal_list
+
 def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
     """Apply one validated operation without mutating the committed input board."""
     if not isinstance(operation, dict) or operation.get("operation_version", 1) != 1: raise CommandError("Unsupported operation")
@@ -34,6 +55,26 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
         net = Net(_id(payload.get("net_id"), "net_id"), _name(payload.get("name"), "name"))
         if any(item.id == net.id or item.name.casefold() == net.name.casefold() for item in result.nets): raise CommandError("Net ID or name already exists")
         result.nets = [*result.nets, net]
+    elif kind == "place_component":
+        component_id, definition_id, footprint_id = _id(payload.get("component_id"), "component_id"), _id(payload.get("definition_id"), "definition_id"), _id(payload.get("footprint_id"), "footprint_id")
+        reference, position = _name(payload.get("reference"), "reference"), _point(payload.get("position"), "position")
+        rotation, side = _integer(payload.get("rotation_degrees", 0), "rotation_degrees"), payload.get("side", "top")
+        if not isinstance(side, str) or any(item.id == component_id or item.reference.casefold() == reference.casefold() for item in result.components): raise CommandError("Component ID or reference already exists")
+        instance = ComponentInstance(component_id, definition_id, footprint_id, reference, position, rotation, side, value=str(payload.get("value", "")))
+        terminals = _component_terminals(result, instance)
+        result.components = [*result.components, instance]; result.terminals = [*result.terminals, *terminals]
+    elif kind == "move_component":
+        component_id, position = _id(payload.get("component_id"), "component_id"), _point(payload.get("position"), "position")
+        instance = next((item for item in result.components if item.id == component_id), None)
+        if instance is None or instance.locked: raise CommandError("Component cannot be moved")
+        updated = replace(instance, position=position); result.components = [updated if item.id == component_id else item for item in result.components]
+        generated = _component_terminals(result, updated); by_pad = {item.pad_id: item for item in generated}
+        result.terminals = [replace(item, position=by_pad[item.pad_id].position) if item.component_id == component_id else item for item in result.terminals]
+    elif kind in {"rotate_component", "flip_component"}:
+        component_id = _id(payload.get("component_id"), "component_id"); instance = next((item for item in result.components if item.id == component_id), None)
+        if instance is None or instance.locked: raise CommandError("Component cannot be transformed")
+        updated = replace(instance, rotation_degrees=_integer(payload.get("rotation_degrees"), "rotation_degrees") if kind == "rotate_component" else instance.rotation_degrees, side=("bottom" if instance.side == "top" else "top") if kind == "flip_component" else instance.side)
+        generated = _component_terminals(result, updated); by_pad = {item.pad_id: item for item in generated}; result.components = [updated if item.id == component_id else item for item in result.components]; result.terminals = [replace(item, position=by_pad[item.pad_id].position) if item.component_id == component_id else item for item in result.terminals]
     elif kind == "rename_net":
         net_id, name = _id(payload.get("net_id"), "net_id"), _name(payload.get("name"), "name")
         if any(item.id != net_id and item.name.casefold() == name.casefold() for item in result.nets): raise CommandError("Net name already exists")
