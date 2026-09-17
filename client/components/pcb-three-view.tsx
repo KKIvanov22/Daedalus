@@ -9,6 +9,14 @@ const NM_PER_MM = 1_000_000;
 const TOP_COPPER_Z = 0.055;
 const BOTTOM_COPPER_Z = -1.655;
 
+function boardShaderMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { base: { value: new THREE.Color("#173b31") } },
+    vertexShader: "varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}",
+    fragmentShader: "uniform vec3 base; varying vec2 vUv; void main(){float weave=sin(vUv.x*420.0)*sin(vUv.y*420.0)*0.035; gl_FragColor=vec4(base+weave,1.0);}",
+  });
+}
+
 function lineGeometry(
   start: PointNm,
   end: PointNm,
@@ -91,7 +99,7 @@ export function PcbThreeView({ board }: { board: CanonicalBoard }) {
     const shape = boardShape(board, minX, minY);
     const substrate = new THREE.Mesh(
       new THREE.ExtrudeGeometry(shape, { depth: 1.6, bevelEnabled: false }),
-      new THREE.MeshStandardMaterial({ color: "#173b31", roughness: 0.82 }),
+      boardShaderMaterial(),
     );
     substrate.position.z = -1.6;
     scene.add(substrate);
