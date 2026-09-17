@@ -34,3 +34,10 @@ class KicadImporterTests(unittest.TestCase):
         self.assertEqual(board.components[0].reference, "R1")
         self.assertEqual(len(board.terminals), 2)
         self.assertFalse(any("Legacy KiCad" in warning for warning in report.fidelity_warnings))
+
+    def test_imports_footprint_rotation_into_component_and_pad_positions(self):
+        rotated = PCB.replace(b'(at 5 5)', b'(at 5 5 90)')
+        board, _ = import_kicad_pcb(rotated)
+        self.assertEqual(board.components[0].rotation_degrees, 90)
+        self.assertEqual(board.terminals[0].position.x, 5_000_000)
+        self.assertEqual(board.terminals[0].position.y, 4_000_000)

@@ -88,7 +88,7 @@ def _validate_component_terminals(board: Board, terminals: list[PadTerminal]) ->
     if any(not board.outline.contains(terminal.position) or any(cutout.contains(terminal.position) for cutout in board.cutouts) for terminal in terminals): raise CommandError("Component pads must lie on the board outside cutouts")
 
 def _position(local: Point2D, origin: Point2D, rotation: int, side: str) -> Point2D:
-    if rotation not in {0, 90, 180, 270} or side not in {"top", "bottom"}: raise CommandError("Component transform is invalid")
+    if not 0 <= rotation < 360 or side not in {"top", "bottom"}: raise CommandError("Component transform is invalid")
     x = -local.x if side == "bottom" else local.x; angle = radians(rotation)
     return Point2D(origin.x + round(x * cos(angle) - local.y * sin(angle)), origin.y + round(x * sin(angle) + local.y * cos(angle)))
 

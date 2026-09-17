@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 import uuid
+from math import cos, radians, sin
 from dataclasses import dataclass
 from typing import Iterator
 
@@ -84,6 +85,12 @@ def _id(namespace: uuid.UUID, *parts: str) -> uuid.UUID:
     return uuid.uuid5(namespace, "/".join(parts))
 
 
+def _footprint_position(local: Point2D, origin: Point2D, rotation_degrees: int, side: str) -> Point2D:
+    x = -local.x if side == "bottom" else local.x
+    angle = radians(rotation_degrees)
+    return Point2D(origin.x + round(x * cos(angle) - local.y * sin(angle)), origin.y + round(x * sin(angle) + local.y * cos(angle)))
+
+
 def _layer_kind(name: str, kind: str) -> LayerKind:
     if name == "Edge.Cuts": return LayerKind.EDGE
     if "Cu" in name: return LayerKind.COPPER_PLANE if kind == "power" else LayerKind.COPPER_SIGNAL
@@ -159,8 +166,11 @@ def _footprints(tree: list[object], namespace: uuid.UUID, layers: dict[str, uuid
     footprint_nodes = _entries(tree, "footprint") + _entries(tree, "module")
     for index, item in enumerate(footprint_nodes):
         name = str(item[1]) if len(item) > 1 else "unknown"; at = _one(item, "at") or ["at", "0", "0"]
-        try: position = _point(at)
-        except KicadImportError: continue
+        try:
+            position = _point(at); rotation = int(round(float(str(at[3])))) % 360 if len(at) > 3 else 0
+        except (KicadImportError, ValueError): continue
+        footprint_layer = _one(item, "layer")
+        side = "bottom" if footprint_layer and len(footprint_layer) > 1 and str(footprint_layer[1]) == "B.Cu" else "top"
         reference = next((str(prop[2]) for prop in _entries(item, "property") if len(prop) > 2 and prop[1] == "Reference"), None)
         if reference is None:
             reference = next((str(text[2]) for text in _entries(item, "fp_text") if len(text) > 2 and text[1] == "reference"), f"REF{index + 1}")
@@ -177,6 +187,6 @@ def _footprints(tree: list[object], namespace: uuid.UUID, layers: dict[str, uuid
             pin_id, pad_id = _id(namespace, "pin", str(index), number), _id(namespace, "pad", str(index), number)
             pins.append(PinDefinition(pin_id, number, electrical_type=PinElectricalType.PASSIVE)); pads.append(PadDefinition(pad_id, number, local, sx, sy, copper))
             net_entry = _one(pad, "net"); net = nets.get(str(net_entry[1])) if net_entry and len(net_entry) > 1 else None
-            terminals.append(PadTerminal(_id(namespace, "terminal", str(index), str(pad_index)), component_id, pin_id, pad_id, net.id if net else None, Point2D(position.x + local.x, position.y + local.y), copper, min(sx, sy) // 2))
-        definitions.append(ComponentDefinition(definition_id, name, tuple(pins))); footprints.append(FootprintDefinition(footprint_id, name, tuple(pads))); components.append(ComponentInstance(component_id, definition_id, footprint_id, reference, position))
+            terminals.append(PadTerminal(_id(namespace, "terminal", str(index), str(pad_index)), component_id, pin_id, pad_id, net.id if net else None, _footprint_position(local, position, rotation, side), copper, min(sx, sy) // 2))
+        definitions.append(ComponentDefinition(definition_id, name, tuple(pins))); footprints.append(FootprintDefinition(footprint_id, name, tuple(pads))); components.append(ComponentInstance(component_id, definition_id, footprint_id, reference, position, rotation, side))
     return components, definitions, footprints, terminals

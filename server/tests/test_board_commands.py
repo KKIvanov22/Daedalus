@@ -91,6 +91,13 @@ class BoardCommandTests(unittest.TestCase):
         self.assertEqual(moved.components[0].position.x, 20_000_000)
         self.assertNotEqual({terminal.position.x for terminal in placed.terminals}, {terminal.position.x for terminal in moved.terminals})
 
+    def test_moves_component_with_non_orthogonal_import_rotation(self) -> None:
+        definition, footprint = self.board.component_definitions[0], self.board.footprint_definitions[0]
+        component_id = uuid.uuid4()
+        placed = apply_operations(self.board, [self.operation("place_component", {"component_id": str(component_id), "definition_id": str(definition.id), "footprint_id": str(footprint.id), "reference": "R45", "position": {"x": 10_000_000, "y": 10_000_000}, "rotation_degrees": 45})])
+        moved = apply_operations(placed, [self.operation("move_component", {"component_id": str(component_id), "position": {"x": 20_000_000, "y": 10_000_000}})])
+        self.assertEqual(moved.components[0].position.x, 20_000_000)
+
     def test_adds_immutable_catalog_entry_before_placement(self) -> None:
         definition_id, footprint_id, pin_id, pad_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
         entry = self.operation("add_catalog_library_entry", {"component_definition": {"id": str(definition_id), "generic_type": "connector", "pins": [{"id": str(pin_id), "number": "1", "electrical_type": "passive"}]}, "footprint_definition": {"id": str(footprint_id), "name": "Connector-1", "pads": [{"id": str(pad_id), "number": "1", "local_position": {"x": 0, "y": 0}, "size_x_nm": 1_000_000, "size_y_nm": 1_000_000, "copper_layer_ids": [str(self.layer_id)]}]}})
