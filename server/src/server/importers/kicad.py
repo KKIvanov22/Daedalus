@@ -9,7 +9,7 @@ from math import cos, radians, sin
 from dataclasses import dataclass
 from typing import Iterator
 
-from server.domain.board import Board, ComponentDefinition, ComponentInstance, Layer, LayerKind, Net, PadTerminal, PadDefinition, FootprintDefinition, PinDefinition, PinElectricalType, Trace, Via, ViaType
+from server.domain.board import Board, ComponentDefinition, ComponentInstance, Graphic, GraphicKind, Layer, LayerKind, Net, PadTerminal, PadDefinition, FootprintDefinition, PinDefinition, PinElectricalType, Trace, Via, ViaType
 from server.domain.geometry import LineSegment, Point2D, Polygon
 from server.domain.units import UnitError, to_nm
 
@@ -140,7 +140,8 @@ def import_kicad_pcb(payload: bytes, *, source_name: str = "board.kicad_pcb") ->
     for terminal in terminals:
         if terminal.net_id: membership[terminal.net_id].append(terminal.id)
     nets = [Net(net.id, net.name, tuple(membership[net.id])) for net in nets]
-    board = Board(_id(namespace, "board"), source_name, outline, layers, nets, terminals, traces, vias, components=components, component_definitions=definitions, footprint_definitions=footprints, cutouts=cutouts)
+    graphics = [Graphic(_id(namespace, "graphic", str(index)), layer_name_to_id[str(layer[1])], GraphicKind.LINE, (_point(start), _point(end)), to_nm(str((_one(item, "stroke") or [None, None, [None, "0.15"]])[2][1])) if _one(item, "stroke") else 150_000) for index, item in enumerate(_entries(tree, "gr_line")) if (start := _one(item, "start")) and (end := _one(item, "end")) and (layer := _one(item, "layer")) and len(layer) > 1 and "Silk" in str(layer[1]) and str(layer[1]) in layer_name_to_id]
+    board = Board(_id(namespace, "board"), source_name, outline, layers, nets, terminals, traces, vias, components=components, component_definitions=definitions, footprint_definitions=footprints, cutouts=cutouts, graphics=graphics)
     report = ImportReport("kicad_pcb", ("Zones, arcs, cutouts, and non-copper fabrication data are retained only in the source package in MVP.",), len(components), len(nets), len(traces), len(vias))
     return board, report
 
