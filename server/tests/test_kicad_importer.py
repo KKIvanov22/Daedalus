@@ -46,3 +46,9 @@ class KicadImporterTests(unittest.TestCase):
         board, _ = import_kicad_pcb(PCB.replace(b'(gr_rect (start 0 0)', b'(gr_rect (start 3 3) (end 4 4) (stroke (width 0.05) (type default)) (fill none) (layer "Edge.Cuts"))\n (gr_rect (start 0 0)'))
         self.assertEqual(len(board.cutouts), 1)
         self.assertEqual(board.cutouts[0].vertices[0].x, 3_000_000)
+
+    def test_imports_silkscreen_line_with_kicad_stroke_syntax(self):
+        board, _ = import_kicad_pcb(PCB.replace(b'(gr_rect (start 0 0)', b'(gr_line (start 1 2) (end 3 4) (stroke (width 0.1) (type default)) (layer "B.SilkS"))\n (gr_rect (start 0 0)'))
+        self.assertEqual(len(board.graphics), 1)
+        self.assertEqual(board.graphics[0].stroke_width_nm, 100_000)
+        self.assertEqual(board.layers[[layer.id for layer in board.layers].index(board.graphics[0].layer_id)].name, "B.SilkS")

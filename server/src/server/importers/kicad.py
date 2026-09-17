@@ -99,6 +99,35 @@ def _layer_kind(name: str, kind: str) -> LayerKind:
     return LayerKind.MECHANICAL
 
 
+def _stroke_width(item: list[object]) -> int:
+    """Return a safe default when optional KiCad stroke data is malformed."""
+    stroke = _one(item, "stroke")
+    width = _one(stroke, "width") if stroke else None
+    if not width or len(width) < 2:
+        return 150_000
+    try:
+        return to_nm(str(width[1]))
+    except UnitError:
+        return 150_000
+
+
+def _silkscreen_graphics(tree: list[object], namespace: uuid.UUID, layers: dict[str, uuid.UUID]) -> list[Graphic]:
+    graphics: list[Graphic] = []
+    for index, item in enumerate(_entries(tree, "gr_line")):
+        start, end, layer = _one(item, "start"), _one(item, "end"), _one(item, "layer")
+        if not start or not end or not layer or len(layer) < 2:
+            continue
+        layer_name = str(layer[1])
+        if "Silk" not in layer_name or layer_name not in layers:
+            continue
+        try:
+            points = (_point(start), _point(end))
+        except KicadImportError:
+            continue
+        graphics.append(Graphic(_id(namespace, "graphic", str(index)), layers[layer_name], GraphicKind.LINE, points, _stroke_width(item)))
+    return graphics
+
+
 def import_kicad_pcb(payload: bytes, *, source_name: str = "board.kicad_pcb") -> tuple[Board, ImportReport]:
     if not payload or len(payload) > MAX_INPUT_BYTES: raise KicadImportError("KiCad board input is empty or exceeds the 25 MiB import limit")
     try: text = payload.decode("utf-8")
@@ -140,9 +169,9 @@ def import_kicad_pcb(payload: bytes, *, source_name: str = "board.kicad_pcb") ->
     for terminal in terminals:
         if terminal.net_id: membership[terminal.net_id].append(terminal.id)
     nets = [Net(net.id, net.name, tuple(membership[net.id])) for net in nets]
-    graphics = [Graphic(_id(namespace, "graphic", str(index)), layer_name_to_id[str(layer[1])], GraphicKind.LINE, (_point(start), _point(end)), to_nm(str((_one(item, "stroke") or [None, None, [None, "0.15"]])[2][1])) if _one(item, "stroke") else 150_000) for index, item in enumerate(_entries(tree, "gr_line")) if (start := _one(item, "start")) and (end := _one(item, "end")) and (layer := _one(item, "layer")) and len(layer) > 1 and "Silk" in str(layer[1]) and str(layer[1]) in layer_name_to_id]
+    graphics = _silkscreen_graphics(tree, namespace, layer_name_to_id)
     board = Board(_id(namespace, "board"), source_name, outline, layers, nets, terminals, traces, vias, components=components, component_definitions=definitions, footprint_definitions=footprints, cutouts=cutouts, graphics=graphics)
-    report = ImportReport("kicad_pcb", ("Zones, arcs, cutouts, and non-copper fabrication data are retained only in the source package in MVP.",), len(components), len(nets), len(traces), len(vias))
+    report = ImportReport("kicad_pcb", ("Zones, arcs, and unsupported fabrication geometry are retained only in the source package in MVP.",), len(components), len(nets), len(traces), len(vias))
     return board, report
 
 
