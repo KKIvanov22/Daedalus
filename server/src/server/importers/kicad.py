@@ -135,6 +135,16 @@ def _silkscreen_graphics(tree: list[object], namespace: uuid.UUID, layers: dict[
         except KicadImportError:
             continue
         graphics.append(Graphic(_id(namespace, "graphic", str(index)), layers[layer_name], GraphicKind.LINE, points, _stroke_width(item)))
+    for index, item in enumerate(_entries(tree, "gr_rect")):
+        start, end, layer = _one(item, "start"), _one(item, "end"), _one(item, "layer")
+        if not start or not end or not layer or len(layer) < 2 or "Silk" not in str(layer[1]) or str(layer[1]) not in layers:
+            continue
+        try:
+            first, second = _point(start), _point(end)
+        except KicadImportError:
+            continue
+        points = (first, Point2D(second.x, first.y), second, Point2D(first.x, second.y))
+        graphics.append(Graphic(_id(namespace, "graphic_rect", str(index)), layers[str(layer[1])], GraphicKind.POLYGON, points, _stroke_width(item)))
     return graphics
 
 
