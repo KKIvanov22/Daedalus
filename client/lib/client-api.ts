@@ -30,7 +30,7 @@ export const clientApi = {
   board: (boardId: string) => request<BoardEnvelope>(`/api/boards/${boardId}`),
   commitBoard: (boardId: string, baseRevisionId: string, operations: PcbOperation[]) => request<{ revision_id: string; revision: number; issues: unknown[] }>(`/api/boards/${boardId}/commits`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ base_revision_id: baseRevisionId, client_commit_id: crypto.randomUUID(), operations }) }),
   validateBoard: (boardId: string) => request<{ validation_run_id: string; status: string; revision: number }>(`/api/boards/${boardId}/validation`, { method: "POST" }),
-  validationRun: (runId: string) => request<{ violations: Array<{ human_message: string; severity: string; message_code: string }> }>(`/api/validation-runs/${runId}`),
+  validationRun: (runId: string) => request<{ violations: Array<{ human_message: string; severity: string; message_code: string; entity_ids?: string[]; location?: [number, number] | null }> }>(`/api/validation-runs/${runId}`),
   importKicad: async (projectId: string, file: File) => {
     let response: Response;
     try { response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/imports`, { method: "POST", credentials: "same-origin", headers: { "X-Source-Filename": file.name }, body: file }); } catch { throw new ClientApiError("Unable to reach the application. Please check your connection.", 503); }
