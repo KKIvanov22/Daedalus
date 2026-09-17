@@ -19,6 +19,8 @@ class KicadImporterTests(unittest.TestCase):
     def test_imports_basic_pcb_with_fidelity_report(self):
         board, report = import_kicad_pcb(PCB)
         self.assertEqual((len(board.layers), len(board.nets), len(board.components), len(board.traces)), (4, 3, 1, 1))
+        self.assertEqual(len(board.footprint_definitions), 1)
+        self.assertEqual(board.components[0].footprint_id, board.footprint_definitions[0].id)
         self.assertEqual(report.source_format, "kicad_pcb")
         self.assertFalse(any(item.message_code == "malformed_outline" for item in validate_board(board).violations))
 

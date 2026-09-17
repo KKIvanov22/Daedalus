@@ -128,12 +128,12 @@ def import_kicad_pcb(payload: bytes, *, source_name: str = "board.kicad_pcb") ->
         try: vias.append(Via(_id(namespace, "via", str(index)), net_by_number[str(net[1])].id, _point(at), ViaType.THROUGH, to_nm(str(size[1])), to_nm(str(drill[1])), start, end))
         except (IndexError, UnitError, KicadImportError): continue
     outline = _outline(tree)
-    components, definitions, terminals = _footprints(tree, namespace, layer_name_to_id, net_by_number)
+    components, definitions, footprints, terminals = _footprints(tree, namespace, layer_name_to_id, net_by_number)
     membership = {net.id: [] for net in nets}
     for terminal in terminals:
         if terminal.net_id: membership[terminal.net_id].append(terminal.id)
     nets = [Net(net.id, net.name, tuple(membership[net.id])) for net in nets]
-    board = Board(_id(namespace, "board"), source_name, outline, layers, nets, terminals, traces, vias, components=components, component_definitions=definitions)
+    board = Board(_id(namespace, "board"), source_name, outline, layers, nets, terminals, traces, vias, components=components, component_definitions=definitions, footprint_definitions=footprints)
     report = ImportReport("kicad_pcb", ("Zones, arcs, cutouts, and non-copper fabrication data are retained only in the source package in MVP.",), len(components), len(nets), len(traces), len(vias))
     return board, report
 
@@ -152,8 +152,8 @@ def _outline(tree: list[object]) -> Polygon:
     raise KicadImportError("A simple Edge.Cuts board outline is required for MVP import")
 
 
-def _footprints(tree: list[object], namespace: uuid.UUID, layers: dict[str, uuid.UUID], nets: dict[str, Net]) -> tuple[list[ComponentInstance], list[ComponentDefinition], list[PadTerminal]]:
-    components: list[ComponentInstance] = []; definitions: list[ComponentDefinition] = []; terminals: list[PadTerminal] = []
+def _footprints(tree: list[object], namespace: uuid.UUID, layers: dict[str, uuid.UUID], nets: dict[str, Net]) -> tuple[list[ComponentInstance], list[ComponentDefinition], list[FootprintDefinition], list[PadTerminal]]:
+    components: list[ComponentInstance] = []; definitions: list[ComponentDefinition] = []; footprints: list[FootprintDefinition] = []; terminals: list[PadTerminal] = []
     # KiCad called footprint instances ``module`` through v5.  They are not
     # obsolete design data: normalize both spellings through one path.
     footprint_nodes = _entries(tree, "footprint") + _entries(tree, "module")
@@ -178,5 +178,5 @@ def _footprints(tree: list[object], namespace: uuid.UUID, layers: dict[str, uuid
             pins.append(PinDefinition(pin_id, number, electrical_type=PinElectricalType.PASSIVE)); pads.append(PadDefinition(pad_id, number, local, sx, sy, copper))
             net_entry = _one(pad, "net"); net = nets.get(str(net_entry[1])) if net_entry and len(net_entry) > 1 else None
             terminals.append(PadTerminal(_id(namespace, "terminal", str(index), str(pad_index)), component_id, pin_id, pad_id, net.id if net else None, Point2D(position.x + local.x, position.y + local.y), copper, min(sx, sy) // 2))
-        definitions.append(ComponentDefinition(definition_id, name, tuple(pins))); components.append(ComponentInstance(component_id, definition_id, footprint_id, reference, position))
-    return components, definitions, terminals
+        definitions.append(ComponentDefinition(definition_id, name, tuple(pins))); footprints.append(FootprintDefinition(footprint_id, name, tuple(pads))); components.append(ComponentInstance(component_id, definition_id, footprint_id, reference, position))
+    return components, definitions, footprints, terminals
