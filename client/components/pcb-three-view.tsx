@@ -190,12 +190,10 @@ export function PcbThreeView({ board }: { board: CanonicalBoard }) {
       scene.add(barrel);
     }
     for (const graphic of board.graphics ?? []) {
-      if (
-        board.layers.find((layer) => layer.id === graphic.layer_id)?.kind !==
-          "silkscreen" ||
-        graphic.points.length < 2
-      )
+      const layer = board.layers.find((item) => item.id === graphic.layer_id);
+      if (layer?.kind !== "silkscreen" || graphic.points.length < 2)
         continue;
+      const z = layer.name.startsWith("B.") ? -1.675 : 0.075;
       for (let index = 1; index < graphic.points.length; index += 1)
         scene.add(
           new THREE.Line(
@@ -204,7 +202,7 @@ export function PcbThreeView({ board }: { board: CanonicalBoard }) {
               graphic.points[index],
               minX,
               minY,
-              0.075,
+              z,
             ),
             silkMaterial,
           ),
@@ -233,9 +231,10 @@ export function PcbThreeView({ board }: { board: CanonicalBoard }) {
       mesh.position.set(
         (component.position.x - minX) / NM_PER_MM,
         (component.position.y - minY) / NM_PER_MM,
-        size[2] / 2,
+        component.side === "bottom" ? -1.6 - size[2] / 2 : size[2] / 2,
       );
       mesh.rotation.z = (component.rotation_degrees * Math.PI) / 180;
+      if (component.side === "bottom") mesh.rotation.y = Math.PI;
       scene.add(mesh);
     }
     const resize = () => {
