@@ -1,11 +1,30 @@
 "use client";
 
-import { FormEvent, PointerEvent, WheelEvent, useCallback, useEffect, useRef, useState } from "react";
+import {
+  FormEvent,
+  PointerEvent,
+  WheelEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { useRouter } from "next/navigation";
 
 import { clientApi, ClientApiError } from "@/lib/client-api";
-import type { BoardEnvelope, CanonicalBoard, PcbOperation, PointNm, ProjectComponentDefinitionVersion, ProjectFootprintDefinitionVersion } from "@/lib/contracts";
-import { clearBoardDraft, loadBoardDraft, saveBoardDraft } from "@/lib/pcb-draft";
+import type {
+  BoardEnvelope,
+  CanonicalBoard,
+  PcbOperation,
+  PointNm,
+  ProjectComponentDefinitionVersion,
+  ProjectFootprintDefinitionVersion,
+} from "@/lib/contracts";
+import {
+  clearBoardDraft,
+  loadBoardDraft,
+  saveBoardDraft,
+} from "@/lib/pcb-draft";
 import { PcbThreeView } from "@/components/pcb-three-view";
 
 type Tool = "select" | "route" | "place" | "via" | "measure";
@@ -13,80 +32,2123 @@ type HistoryItem = { board: CanonicalBoard; operations: PcbOperation[] };
 type PanOffset = { x: number; y: number };
 type ViewMode = "2d" | "2_5d";
 type SelectionBox = { start: PointNm; end: PointNm };
-type ValidationIssue = { human_message: string; severity: string; message_code: string; entity_ids?: string[]; location?: [number, number] | null };
+type ValidationIssue = {
+  human_message: string;
+  severity: string;
+  message_code: string;
+  entity_ids?: string[];
+  location?: [number, number] | null;
+};
 const NM_PER_MM = 1_000_000;
 
-function uuid() { return crypto.randomUUID(); }
-function boardSize(board: CanonicalBoard) { const xs = board.outline.vertices.map((point) => point.x); const ys = board.outline.vertices.map((point) => point.y); return { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) }; }
-function routeSegments(start: PointNm, end: PointNm) { const deltaX = end.x - start.x, deltaY = end.y - start.y, horizontal = Math.abs(deltaX), vertical = Math.abs(deltaY); if (horizontal === 0 || vertical === 0 || horizontal === vertical) return [{ start, end }]; const corner = horizontal > vertical ? { x: start.x + Math.sign(deltaX) * vertical, y: end.y } : { x: end.x, y: start.y + Math.sign(deltaY) * horizontal }; return [{ start, end: corner }, { start: corner, end }]; }
-function ratsnestSegments(board: CanonicalBoard) { const segments: Array<{ start: PointNm; end: PointNm }> = []; for (const net of board.nets) { const terminals = board.terminals.filter((terminal) => terminal.net_id === net.id); if (terminals.length < 2) continue; const points = terminals.map((terminal) => terminal.position); for (const trace of board.traces.filter((item) => item.net_id === net.id)) for (const segment of trace.segments) points.push(segment.start, segment.end); for (const via of board.vias.filter((item) => item.net_id === net.id)) points.push(via.position); const parent = points.map((_, index) => index); const root = (index: number): number => parent[index] === index ? index : (parent[index] = root(parent[index])); const join = (first: number, second: number) => { const firstRoot = root(first), secondRoot = root(second); if (firstRoot !== secondRoot) parent[secondRoot] = firstRoot; }; const byPoint = new Map<string, number>(); points.forEach((point, index) => { const key = `${point.x}:${point.y}`, existing = byPoint.get(key); if (existing === undefined) byPoint.set(key, index); else join(existing, index); }); for (const trace of board.traces.filter((item) => item.net_id === net.id)) for (const segment of trace.segments) { const start = points.findIndex((point) => point.x === segment.start.x && point.y === segment.start.y), end = points.findIndex((point) => point.x === segment.end.x && point.y === segment.end.y); if (start >= 0 && end >= 0) join(start, end); } const representatives = new Map<number, PointNm>(); terminals.forEach((terminal, index) => representatives.set(root(index), terminal.position)); const islands = [...representatives.values()]; for (let index = 1; index < islands.length; index += 1) segments.push({ start: islands[0], end: islands[index] }); } return segments; }
+function uuid() {
+  return crypto.randomUUID();
+}
+function boardSize(board: CanonicalBoard) {
+  const xs = board.outline.vertices.map((point) => point.x);
+  const ys = board.outline.vertices.map((point) => point.y);
+  return {
+    minX: Math.min(...xs),
+    minY: Math.min(...ys),
+    maxX: Math.max(...xs),
+    maxY: Math.max(...ys),
+  };
+}
+function routeSegments(start: PointNm, end: PointNm) {
+  const deltaX = end.x - start.x,
+    deltaY = end.y - start.y,
+    horizontal = Math.abs(deltaX),
+    vertical = Math.abs(deltaY);
+  if (horizontal === 0 || vertical === 0 || horizontal === vertical)
+    return [{ start, end }];
+  const corner =
+    horizontal > vertical
+      ? { x: start.x + Math.sign(deltaX) * vertical, y: end.y }
+      : { x: end.x, y: start.y + Math.sign(deltaY) * horizontal };
+  return [
+    { start, end: corner },
+    { start: corner, end },
+  ];
+}
+function ratsnestSegments(board: CanonicalBoard) {
+  const segments: Array<{ start: PointNm; end: PointNm }> = [];
+  for (const net of board.nets) {
+    const terminals = board.terminals.filter(
+      (terminal) => terminal.net_id === net.id,
+    );
+    if (terminals.length < 2) continue;
+    const points = terminals.map((terminal) => terminal.position);
+    for (const trace of board.traces.filter((item) => item.net_id === net.id))
+      for (const segment of trace.segments)
+        points.push(segment.start, segment.end);
+    for (const via of board.vias.filter((item) => item.net_id === net.id))
+      points.push(via.position);
+    const parent = points.map((_, index) => index);
+    const root = (index: number): number =>
+      parent[index] === index ? index : (parent[index] = root(parent[index]));
+    const join = (first: number, second: number) => {
+      const firstRoot = root(first),
+        secondRoot = root(second);
+      if (firstRoot !== secondRoot) parent[secondRoot] = firstRoot;
+    };
+    const byPoint = new Map<string, number>();
+    points.forEach((point, index) => {
+      const key = `${point.x}:${point.y}`,
+        existing = byPoint.get(key);
+      if (existing === undefined) byPoint.set(key, index);
+      else join(existing, index);
+    });
+    for (const trace of board.traces.filter((item) => item.net_id === net.id))
+      for (const segment of trace.segments) {
+        const start = points.findIndex(
+            (point) =>
+              point.x === segment.start.x && point.y === segment.start.y,
+          ),
+          end = points.findIndex(
+            (point) => point.x === segment.end.x && point.y === segment.end.y,
+          );
+        if (start >= 0 && end >= 0) join(start, end);
+      }
+    const representatives = new Map<number, PointNm>();
+    terminals.forEach((terminal, index) =>
+      representatives.set(root(index), terminal.position),
+    );
+    const islands = [...representatives.values()];
+    for (let index = 1; index < islands.length; index += 1)
+      segments.push({ start: islands[0], end: islands[index] });
+  }
+  return segments;
+}
 
-function draw(canvas: HTMLCanvasElement, board: CanonicalBoard, zoom: number, pan: PanOffset, routeStart: PointNm | null, activeNetId: string | null, selectedComponentIds: ReadonlySet<string>, selectionBox: SelectionBox | null, measurement: SelectionBox | null, issues: readonly ValidationIssue[], viewMode: ViewMode, hiddenLayerIds: ReadonlySet<string>) {
-  const rect = canvas.getBoundingClientRect(); const dpr = window.devicePixelRatio || 1;
-  canvas.width = Math.max(1, Math.floor(rect.width * dpr)); canvas.height = Math.max(1, Math.floor(rect.height * dpr));
-  const context = canvas.getContext("2d"); if (!context) return;
-  context.scale(dpr, dpr); context.fillStyle = "#101817"; context.fillRect(0, 0, rect.width, rect.height);
-  const bounds = boardSize(board); const scale = Math.min(rect.width / Math.max(1, bounds.maxX - bounds.minX), rect.height / Math.max(1, bounds.maxY - bounds.minY)) * .8 * zoom;
-  const originX = (rect.width - (bounds.maxX - bounds.minX) * scale) / 2 - bounds.minX * scale + pan.x; const originY = (rect.height - (bounds.maxY - bounds.minY) * scale) / 2 - bounds.minY * scale + pan.y;
-  const point = (value: PointNm) => ({ x: originX + value.x * scale, y: originY + value.y * scale });
-  const gridNm = 1_000_000; context.strokeStyle = "#213431"; context.lineWidth = 1;
-  for (let x = Math.ceil(bounds.minX / gridNm) * gridNm; x <= bounds.maxX; x += gridNm) { const p = point({ x, y: 0 }); context.beginPath(); context.moveTo(p.x, 0); context.lineTo(p.x, rect.height); context.stroke(); }
-  for (let y = Math.ceil(bounds.minY / gridNm) * gridNm; y <= bounds.maxY; y += gridNm) { const p = point({ x: 0, y }); context.beginPath(); context.moveTo(0, p.y); context.lineTo(rect.width, p.y); context.stroke(); }
-  const polygonPath = (vertices: PointNm[]) => { context.beginPath(); vertices.forEach((vertex, index) => { const p = point(vertex); if (index === 0) context.moveTo(p.x, p.y); else context.lineTo(p.x, p.y); }); context.closePath(); };
-  if (viewMode === "2_5d") { const depth = { x: 14, y: 12 }; polygonPath(board.outline.vertices); context.save(); context.translate(depth.x, depth.y); context.fillStyle = "#0b211d"; context.fill(); context.restore(); for (let index = 0; index < board.outline.vertices.length; index += 1) { const start = point(board.outline.vertices[index]); const end = point(board.outline.vertices[(index + 1) % board.outline.vertices.length]); context.beginPath(); context.moveTo(start.x, start.y); context.lineTo(end.x, end.y); context.lineTo(end.x + depth.x, end.y + depth.y); context.lineTo(start.x + depth.x, start.y + depth.y); context.closePath(); context.fillStyle = index % 2 ? "#0d2923" : "#12352d"; context.fill(); } }
-  polygonPath(board.outline.vertices); context.fillStyle = "#183c32"; context.fill(); context.strokeStyle = "#8be3b1"; context.lineWidth = 2; context.stroke();
-  for (const zone of board.zones ?? []) { polygonPath(zone.outline.vertices); context.fillStyle = zone.keepout ? "rgba(255, 102, 79, .13)" : "rgba(255, 209, 102, .12)"; context.fill(); context.strokeStyle = zone.keepout ? "#ee664f" : "#ffd166"; context.setLineDash([5, 4]); context.lineWidth = 1.5; context.stroke(); context.setLineDash([]); for (const hole of zone.holes) { polygonPath(hole.vertices); context.fillStyle = "#183c32"; context.fill(); } }
-  for (const cutout of board.cutouts ?? []) { polygonPath(cutout.vertices); context.fillStyle = "#101817"; context.fill(); context.strokeStyle = "#8be3b1"; context.lineWidth = 2; context.stroke(); }
-  context.save(); context.strokeStyle = "rgba(148, 163, 184, .72)"; context.lineWidth = 1; context.setLineDash([4, 4]); for (const segment of ratsnestSegments(board)) { const start = point(segment.start), end = point(segment.end); context.beginPath(); context.moveTo(start.x, start.y); context.lineTo(end.x, end.y); context.stroke(); } context.restore();
-  for (const track of board.traces) { if (hiddenLayerIds.has(track.layer_id)) continue; context.strokeStyle = track.net_id === activeNetId ? "#ffd166" : "#ee664f"; context.lineWidth = Math.max(2, track.width_nm * scale); context.lineCap = "round"; for (const segment of track.segments) { const start = point(segment.start), end = point(segment.end); context.beginPath(); context.moveTo(start.x, start.y); context.lineTo(end.x, end.y); context.stroke(); } }
-  for (const via of board.vias) { const p = point(via.position); context.fillStyle = via.net_id === activeNetId ? "#ffd166" : "#ee664f"; context.beginPath(); context.arc(p.x, p.y, Math.max(3, via.diameter_nm * scale / 2), 0, Math.PI * 2); context.fill(); }
-  for (const component of board.components) { const p = point(component.position); const genericType = board.component_definitions.find((definition) => definition.id === component.definition_id)?.generic_type ?? "generic"; const dimensions = genericType === "resistor" ? { width: 24, height: 10, elevation: 8, color: "#d69e52" } : genericType === "capacitor" ? { width: 16, height: 14, elevation: 12, color: "#cbd5e1" } : genericType === "led" ? { width: 16, height: 16, elevation: 15, color: "#ef4444" } : { width: 20, height: 14, elevation: 10, color: "#dfe9e4" }; context.save(); context.translate(p.x, p.y); context.rotate(component.rotation_degrees * Math.PI / 180); if (viewMode === "2_5d") { const offsetX = dimensions.elevation * .55, offsetY = dimensions.elevation * .45; context.beginPath(); context.moveTo(-dimensions.width / 2, dimensions.height / 2); context.lineTo(dimensions.width / 2, dimensions.height / 2); context.lineTo(dimensions.width / 2 + offsetX, dimensions.height / 2 + offsetY); context.lineTo(-dimensions.width / 2 + offsetX, dimensions.height / 2 + offsetY); context.closePath(); context.fillStyle = "#39434b"; context.fill(); context.beginPath(); context.moveTo(dimensions.width / 2, -dimensions.height / 2); context.lineTo(dimensions.width / 2, dimensions.height / 2); context.lineTo(dimensions.width / 2 + offsetX, dimensions.height / 2 + offsetY); context.lineTo(dimensions.width / 2 + offsetX, -dimensions.height / 2 + offsetY); context.closePath(); context.fillStyle = "#4b5563"; context.fill(); context.translate(offsetX, offsetY); } context.fillStyle = dimensions.color; context.fillRect(-dimensions.width / 2, -dimensions.height / 2, dimensions.width, dimensions.height); if (selectedComponentIds.has(component.id)) { context.strokeStyle = "#ffd166"; context.lineWidth = 2; context.strokeRect(-dimensions.width / 2 - 3, -dimensions.height / 2 - 3, dimensions.width + 6, dimensions.height + 6); } context.fillStyle = "#10231c"; context.font = "9px ui-monospace"; context.textAlign = "center"; context.fillText(component.reference, 0, 3); context.restore(); }
-  const entityPositions = new Map<string, PointNm>(); for (const component of board.components) entityPositions.set(component.id, component.position); for (const terminal of board.terminals) entityPositions.set(terminal.id, terminal.position); for (const via of board.vias) entityPositions.set(via.id, via.position); for (const trace of board.traces) entityPositions.set(trace.id, trace.segments[0]?.start ?? { x: 0, y: 0 }); for (const issue of issues) { const position = issue.location ? { x: issue.location[0], y: issue.location[1] } : issue.entity_ids?.map((id) => entityPositions.get(id)).find((item): item is PointNm => Boolean(item)); if (!position) continue; const marker = point(position); context.save(); context.fillStyle = issue.severity === "warning" ? "#ffd166" : "#ef4444"; context.beginPath(); context.moveTo(marker.x, marker.y - 6); context.lineTo(marker.x + 6, marker.y); context.lineTo(marker.x, marker.y + 6); context.lineTo(marker.x - 6, marker.y); context.closePath(); context.fill(); context.restore(); }
-  if (measurement) { const start = point(measurement.start), end = point(measurement.end), distance = Math.hypot(measurement.end.x - measurement.start.x, measurement.end.y - measurement.start.y) / NM_PER_MM; context.save(); context.strokeStyle = "#8be3b1"; context.lineWidth = 2; context.setLineDash([6, 3]); context.beginPath(); context.moveTo(start.x, start.y); context.lineTo(end.x, end.y); context.stroke(); context.setLineDash([]); context.fillStyle = "#e9f4ee"; context.font = "12px ui-monospace"; context.fillText(`${distance.toFixed(3)} mm`, (start.x + end.x) / 2 + 6, (start.y + end.y) / 2 - 6); context.restore(); }
-  if (selectionBox) { const start = point(selectionBox.start), end = point(selectionBox.end); context.save(); context.fillStyle = "rgba(139, 227, 177, .12)"; context.strokeStyle = "#8be3b1"; context.lineWidth = 1; context.setLineDash([4, 3]); context.fillRect(Math.min(start.x, end.x), Math.min(start.y, end.y), Math.abs(end.x - start.x), Math.abs(end.y - start.y)); context.strokeRect(Math.min(start.x, end.x), Math.min(start.y, end.y), Math.abs(end.x - start.x), Math.abs(end.y - start.y)); context.restore(); }
-  for (const graphic of board.graphics ?? []) { const layer = board.layers.find((item) => item.id === graphic.layer_id); if (hiddenLayerIds.has(graphic.layer_id)) continue; polygonPath(graphic.points); context.strokeStyle = layer?.kind === "silkscreen" ? "#f8fafc" : "#8be3b1"; context.lineWidth = Math.max(1, graphic.stroke_width_nm * scale); context.stroke(); }
-  if (routeStart) { const p = point(routeStart); context.fillStyle = "#fff"; context.beginPath(); context.arc(p.x, p.y, 5, 0, Math.PI * 2); context.fill(); }
+function draw(
+  canvas: HTMLCanvasElement,
+  board: CanonicalBoard,
+  zoom: number,
+  pan: PanOffset,
+  routeStart: PointNm | null,
+  activeNetId: string | null,
+  selectedComponentIds: ReadonlySet<string>,
+  selectionBox: SelectionBox | null,
+  measurement: SelectionBox | null,
+  issues: readonly ValidationIssue[],
+  viewMode: ViewMode,
+  hiddenLayerIds: ReadonlySet<string>,
+) {
+  const rect = canvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+  canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+  const context = canvas.getContext("2d");
+  if (!context) return;
+  context.scale(dpr, dpr);
+  context.fillStyle = "#101817";
+  context.fillRect(0, 0, rect.width, rect.height);
+  const bounds = boardSize(board);
+  const scale =
+    Math.min(
+      rect.width / Math.max(1, bounds.maxX - bounds.minX),
+      rect.height / Math.max(1, bounds.maxY - bounds.minY),
+    ) *
+    0.8 *
+    zoom;
+  const originX =
+    (rect.width - (bounds.maxX - bounds.minX) * scale) / 2 -
+    bounds.minX * scale +
+    pan.x;
+  const originY =
+    (rect.height - (bounds.maxY - bounds.minY) * scale) / 2 -
+    bounds.minY * scale +
+    pan.y;
+  const point = (value: PointNm) => ({
+    x: originX + value.x * scale,
+    y: originY + value.y * scale,
+  });
+  const gridNm = 1_000_000;
+  context.strokeStyle = "#213431";
+  context.lineWidth = 1;
+  for (
+    let x = Math.ceil(bounds.minX / gridNm) * gridNm;
+    x <= bounds.maxX;
+    x += gridNm
+  ) {
+    const p = point({ x, y: 0 });
+    context.beginPath();
+    context.moveTo(p.x, 0);
+    context.lineTo(p.x, rect.height);
+    context.stroke();
+  }
+  for (
+    let y = Math.ceil(bounds.minY / gridNm) * gridNm;
+    y <= bounds.maxY;
+    y += gridNm
+  ) {
+    const p = point({ x: 0, y });
+    context.beginPath();
+    context.moveTo(0, p.y);
+    context.lineTo(rect.width, p.y);
+    context.stroke();
+  }
+  const polygonPath = (vertices: PointNm[]) => {
+    context.beginPath();
+    vertices.forEach((vertex, index) => {
+      const p = point(vertex);
+      if (index === 0) context.moveTo(p.x, p.y);
+      else context.lineTo(p.x, p.y);
+    });
+    context.closePath();
+  };
+  if (viewMode === "2_5d") {
+    const depth = { x: 14, y: 12 };
+    polygonPath(board.outline.vertices);
+    context.save();
+    context.translate(depth.x, depth.y);
+    context.fillStyle = "#0b211d";
+    context.fill();
+    context.restore();
+    for (let index = 0; index < board.outline.vertices.length; index += 1) {
+      const start = point(board.outline.vertices[index]);
+      const end = point(
+        board.outline.vertices[(index + 1) % board.outline.vertices.length],
+      );
+      context.beginPath();
+      context.moveTo(start.x, start.y);
+      context.lineTo(end.x, end.y);
+      context.lineTo(end.x + depth.x, end.y + depth.y);
+      context.lineTo(start.x + depth.x, start.y + depth.y);
+      context.closePath();
+      context.fillStyle = index % 2 ? "#0d2923" : "#12352d";
+      context.fill();
+    }
+  }
+  polygonPath(board.outline.vertices);
+  context.fillStyle = "#183c32";
+  context.fill();
+  context.strokeStyle = "#8be3b1";
+  context.lineWidth = 2;
+  context.stroke();
+  for (const zone of board.zones ?? []) {
+    polygonPath(zone.outline.vertices);
+    context.fillStyle = zone.keepout
+      ? "rgba(255, 102, 79, .13)"
+      : "rgba(255, 209, 102, .12)";
+    context.fill();
+    context.strokeStyle = zone.keepout ? "#ee664f" : "#ffd166";
+    context.setLineDash([5, 4]);
+    context.lineWidth = 1.5;
+    context.stroke();
+    context.setLineDash([]);
+    for (const hole of zone.holes) {
+      polygonPath(hole.vertices);
+      context.fillStyle = "#183c32";
+      context.fill();
+    }
+  }
+  for (const cutout of board.cutouts ?? []) {
+    polygonPath(cutout.vertices);
+    context.fillStyle = "#101817";
+    context.fill();
+    context.strokeStyle = "#8be3b1";
+    context.lineWidth = 2;
+    context.stroke();
+  }
+  context.save();
+  context.strokeStyle = "rgba(148, 163, 184, .72)";
+  context.lineWidth = 1;
+  context.setLineDash([4, 4]);
+  for (const segment of ratsnestSegments(board)) {
+    const start = point(segment.start),
+      end = point(segment.end);
+    context.beginPath();
+    context.moveTo(start.x, start.y);
+    context.lineTo(end.x, end.y);
+    context.stroke();
+  }
+  context.restore();
+  for (const track of board.traces) {
+    if (hiddenLayerIds.has(track.layer_id)) continue;
+    context.strokeStyle = track.net_id === activeNetId ? "#ffd166" : "#ee664f";
+    context.lineWidth = Math.max(2, track.width_nm * scale);
+    context.lineCap = "round";
+    for (const segment of track.segments) {
+      const start = point(segment.start),
+        end = point(segment.end);
+      context.beginPath();
+      context.moveTo(start.x, start.y);
+      context.lineTo(end.x, end.y);
+      context.stroke();
+    }
+  }
+  for (const via of board.vias) {
+    const p = point(via.position);
+    context.fillStyle = via.net_id === activeNetId ? "#ffd166" : "#ee664f";
+    context.beginPath();
+    context.arc(
+      p.x,
+      p.y,
+      Math.max(3, (via.diameter_nm * scale) / 2),
+      0,
+      Math.PI * 2,
+    );
+    context.fill();
+  }
+  for (const component of board.components) {
+    const p = point(component.position);
+    const genericType =
+      board.component_definitions.find(
+        (definition) => definition.id === component.definition_id,
+      )?.generic_type ?? "generic";
+    const dimensions =
+      genericType === "resistor"
+        ? { width: 24, height: 10, elevation: 8, color: "#d69e52" }
+        : genericType === "capacitor"
+          ? { width: 16, height: 14, elevation: 12, color: "#cbd5e1" }
+          : genericType === "led"
+            ? { width: 16, height: 16, elevation: 15, color: "#ef4444" }
+            : { width: 20, height: 14, elevation: 10, color: "#dfe9e4" };
+    context.save();
+    context.translate(p.x, p.y);
+    context.rotate((component.rotation_degrees * Math.PI) / 180);
+    if (viewMode === "2_5d") {
+      const offsetX = dimensions.elevation * 0.55,
+        offsetY = dimensions.elevation * 0.45;
+      context.beginPath();
+      context.moveTo(-dimensions.width / 2, dimensions.height / 2);
+      context.lineTo(dimensions.width / 2, dimensions.height / 2);
+      context.lineTo(
+        dimensions.width / 2 + offsetX,
+        dimensions.height / 2 + offsetY,
+      );
+      context.lineTo(
+        -dimensions.width / 2 + offsetX,
+        dimensions.height / 2 + offsetY,
+      );
+      context.closePath();
+      context.fillStyle = "#39434b";
+      context.fill();
+      context.beginPath();
+      context.moveTo(dimensions.width / 2, -dimensions.height / 2);
+      context.lineTo(dimensions.width / 2, dimensions.height / 2);
+      context.lineTo(
+        dimensions.width / 2 + offsetX,
+        dimensions.height / 2 + offsetY,
+      );
+      context.lineTo(
+        dimensions.width / 2 + offsetX,
+        -dimensions.height / 2 + offsetY,
+      );
+      context.closePath();
+      context.fillStyle = "#4b5563";
+      context.fill();
+      context.translate(offsetX, offsetY);
+    }
+    context.fillStyle = dimensions.color;
+    context.fillRect(
+      -dimensions.width / 2,
+      -dimensions.height / 2,
+      dimensions.width,
+      dimensions.height,
+    );
+    if (selectedComponentIds.has(component.id)) {
+      context.strokeStyle = "#ffd166";
+      context.lineWidth = 2;
+      context.strokeRect(
+        -dimensions.width / 2 - 3,
+        -dimensions.height / 2 - 3,
+        dimensions.width + 6,
+        dimensions.height + 6,
+      );
+    }
+    context.fillStyle = "#10231c";
+    context.font = "9px ui-monospace";
+    context.textAlign = "center";
+    context.fillText(component.reference, 0, 3);
+    context.restore();
+  }
+  const entityPositions = new Map<string, PointNm>();
+  for (const component of board.components)
+    entityPositions.set(component.id, component.position);
+  for (const terminal of board.terminals)
+    entityPositions.set(terminal.id, terminal.position);
+  for (const via of board.vias) entityPositions.set(via.id, via.position);
+  for (const trace of board.traces)
+    entityPositions.set(trace.id, trace.segments[0]?.start ?? { x: 0, y: 0 });
+  for (const issue of issues) {
+    const position = issue.location
+      ? { x: issue.location[0], y: issue.location[1] }
+      : issue.entity_ids
+          ?.map((id) => entityPositions.get(id))
+          .find((item): item is PointNm => Boolean(item));
+    if (!position) continue;
+    const marker = point(position);
+    context.save();
+    context.fillStyle = issue.severity === "warning" ? "#ffd166" : "#ef4444";
+    context.beginPath();
+    context.moveTo(marker.x, marker.y - 6);
+    context.lineTo(marker.x + 6, marker.y);
+    context.lineTo(marker.x, marker.y + 6);
+    context.lineTo(marker.x - 6, marker.y);
+    context.closePath();
+    context.fill();
+    context.restore();
+  }
+  if (measurement) {
+    const start = point(measurement.start),
+      end = point(measurement.end),
+      distance =
+        Math.hypot(
+          measurement.end.x - measurement.start.x,
+          measurement.end.y - measurement.start.y,
+        ) / NM_PER_MM;
+    context.save();
+    context.strokeStyle = "#8be3b1";
+    context.lineWidth = 2;
+    context.setLineDash([6, 3]);
+    context.beginPath();
+    context.moveTo(start.x, start.y);
+    context.lineTo(end.x, end.y);
+    context.stroke();
+    context.setLineDash([]);
+    context.fillStyle = "#e9f4ee";
+    context.font = "12px ui-monospace";
+    context.fillText(
+      `${distance.toFixed(3)} mm`,
+      (start.x + end.x) / 2 + 6,
+      (start.y + end.y) / 2 - 6,
+    );
+    context.restore();
+  }
+  if (selectionBox) {
+    const start = point(selectionBox.start),
+      end = point(selectionBox.end);
+    context.save();
+    context.fillStyle = "rgba(139, 227, 177, .12)";
+    context.strokeStyle = "#8be3b1";
+    context.lineWidth = 1;
+    context.setLineDash([4, 3]);
+    context.fillRect(
+      Math.min(start.x, end.x),
+      Math.min(start.y, end.y),
+      Math.abs(end.x - start.x),
+      Math.abs(end.y - start.y),
+    );
+    context.strokeRect(
+      Math.min(start.x, end.x),
+      Math.min(start.y, end.y),
+      Math.abs(end.x - start.x),
+      Math.abs(end.y - start.y),
+    );
+    context.restore();
+  }
+  for (const graphic of board.graphics ?? []) {
+    const layer = board.layers.find((item) => item.id === graphic.layer_id);
+    if (hiddenLayerIds.has(graphic.layer_id)) continue;
+    polygonPath(graphic.points);
+    context.strokeStyle = layer?.kind === "silkscreen" ? "#f8fafc" : "#8be3b1";
+    context.lineWidth = Math.max(1, graphic.stroke_width_nm * scale);
+    context.stroke();
+  }
+  if (routeStart) {
+    const p = point(routeStart);
+    context.fillStyle = "#fff";
+    context.beginPath();
+    context.arc(p.x, p.y, 5, 0, Math.PI * 2);
+    context.fill();
+  }
 }
 
 export function NewBoardScreen({ projectId }: { projectId: string }) {
-  const router = useRouter(); const [name, setName] = useState("Main board"); const [width, setWidth] = useState("100"); const [height, setHeight] = useState("80"); const [error, setError] = useState(""); const [saving, setSaving] = useState(false);
-  async function submit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); setSaving(true); setError(""); try { const widthNm = Math.round(Number(width) * NM_PER_MM), heightNm = Math.round(Number(height) * NM_PER_MM); if (!Number.isSafeInteger(widthNm) || !Number.isSafeInteger(heightNm)) throw new Error("Dimensions must be whole-number millimetres."); const board = await clientApi.createBoard(projectId, { name, width_nm: widthNm, height_nm: heightNm }); router.replace(`/projects/${projectId}/boards/${board.board_id}`); } catch (cause) { setError(cause instanceof ClientApiError || cause instanceof Error ? cause.message : "Unable to create board."); } finally { setSaving(false); } }
-  return <main className="pcb-setup"><form className="pcb-setup-card" onSubmit={submit}><p className="eyebrow">New native design</p><h1>Start with a real board.</h1><p>A two-layer rectangular stackup is created as a versioned canonical document.</p><label className="field"><span>Board name</span><input value={name} onChange={(event) => setName(event.target.value)} maxLength={160} required autoFocus /></label><div className="form-row"><label className="field"><span>Width <em>mm</em></span><input inputMode="decimal" value={width} onChange={(event) => setWidth(event.target.value)} required /></label><label className="field"><span>Height <em>mm</em></span><input inputMode="decimal" value={height} onChange={(event) => setHeight(event.target.value)} required /></label></div><div className="form-status" aria-live="polite">{error ? <p className="form-error">{error}</p> : null}</div><button className="button button-primary" disabled={saving} type="submit">{saving ? "Creating…" : "Create board"}</button></form></main>;
+  const router = useRouter();
+  const [name, setName] = useState("Main board");
+  const [width, setWidth] = useState("100");
+  const [height, setHeight] = useState("80");
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    try {
+      const widthNm = Math.round(Number(width) * NM_PER_MM),
+        heightNm = Math.round(Number(height) * NM_PER_MM);
+      if (!Number.isSafeInteger(widthNm) || !Number.isSafeInteger(heightNm))
+        throw new Error("Dimensions must be whole-number millimetres.");
+      const board = await clientApi.createBoard(projectId, {
+        name,
+        width_nm: widthNm,
+        height_nm: heightNm,
+      });
+      router.replace(`/projects/${projectId}/boards/${board.board_id}`);
+    } catch (cause) {
+      setError(
+        cause instanceof ClientApiError || cause instanceof Error
+          ? cause.message
+          : "Unable to create board.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <main className="pcb-setup">
+      <form className="pcb-setup-card" onSubmit={submit}>
+        <p className="eyebrow">New native design</p>
+        <h1>Start with a real board.</h1>
+        <p>
+          A two-layer rectangular stackup is created as a versioned canonical
+          document.
+        </p>
+        <label className="field">
+          <span>Board name</span>
+          <input
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            maxLength={160}
+            required
+            autoFocus
+          />
+        </label>
+        <div className="form-row">
+          <label className="field">
+            <span>
+              Width <em>mm</em>
+            </span>
+            <input
+              inputMode="decimal"
+              value={width}
+              onChange={(event) => setWidth(event.target.value)}
+              required
+            />
+          </label>
+          <label className="field">
+            <span>
+              Height <em>mm</em>
+            </span>
+            <input
+              inputMode="decimal"
+              value={height}
+              onChange={(event) => setHeight(event.target.value)}
+              required
+            />
+          </label>
+        </div>
+        <div className="form-status" aria-live="polite">
+          {error ? <p className="form-error">{error}</p> : null}
+        </div>
+        <button
+          className="button button-primary"
+          disabled={saving}
+          type="submit"
+        >
+          {saving ? "Creating…" : "Create board"}
+        </button>
+      </form>
+    </main>
+  );
 }
 
-export function PcbEditor({ projectId, boardId }: { projectId: string; boardId: string }) {
-  const router = useRouter(); const canvasRef = useRef<HTMLCanvasElement>(null); const routeStart = useRef<PointNm | null>(null); const measureStart = useRef<PointNm | null>(null); const selectionDrag = useRef<PointNm | null>(null); const panDrag = useRef<{ clientX: number; clientY: number; pan: PanOffset } | null>(null);
-  const [envelope, setEnvelope] = useState<BoardEnvelope | null>(null); const [outlineVerticesText, setOutlineVerticesText] = useState(""); const [tool, setTool] = useState<Tool>("select"); const [componentType, setComponentType] = useState("resistor"); const [placeFromCatalog, setPlaceFromCatalog] = useState(false); const [catalogComponents, setCatalogComponents] = useState<ProjectComponentDefinitionVersion[]>([]); const [catalogFootprints, setCatalogFootprints] = useState<ProjectFootprintDefinitionVersion[]>([]); const [catalogComponentVersionId, setCatalogComponentVersionId] = useState(""); const [catalogFootprintVersionId, setCatalogFootprintVersionId] = useState(""); const [routeWidthMm, setRouteWidthMm] = useState("0.25"); const [viaDiameterMm, setViaDiameterMm] = useState("0.6"); const [viaDrillMm, setViaDrillMm] = useState("0.3"); const [viewMode, setViewMode] = useState<ViewMode>("2d"); const [zoom, setZoom] = useState(1); const [pan, setPan] = useState<PanOffset>({ x: 0, y: 0 }); const [activeNetId, setActiveNetId] = useState<string | null>(null); const [hiddenLayerIds, setHiddenLayerIds] = useState<Set<string>>(() => new Set()); const [activeCopperLayerId, setActiveCopperLayerId] = useState<string | null>(null); const [selectedComponentId, setSelectedComponentId] = useState<string | null>(null); const [selectedComponentIds, setSelectedComponentIds] = useState<Set<string>>(() => new Set()); const [selectionBox, setSelectionBox] = useState<SelectionBox | null>(null); const [measurement, setMeasurement] = useState<SelectionBox | null>(null); const [pending, setPending] = useState<PcbOperation[]>([]); const [undo, setUndo] = useState<HistoryItem[]>([]); const [redo, setRedo] = useState<HistoryItem[]>([]); const [routeAnchor, setRouteAnchor] = useState<PointNm | null>(null); const [error, setError] = useState(""); const [saving, setSaving] = useState(false); const [newNet, setNewNet] = useState(""); const [issues, setIssues] = useState<ValidationIssue[]>([]);
-  useEffect(() => { let live = true; void Promise.all([clientApi.board(boardId), clientApi.componentDefinitions(projectId), clientApi.footprintDefinitions(projectId)]).then(async ([value, components, footprints]) => { let draft = null; try { draft = await loadBoardDraft(boardId); } catch { /* Draft storage is best-effort and never blocks editing. */ } if (live) { const restored = draft?.baseRevisionId === value.revision_id ? { ...value, board: draft.board } : value; setEnvelope(restored); setCatalogComponents(components); setCatalogFootprints(footprints); setCatalogComponentVersionId(components[0]?.component_definition_version_id ?? ""); setCatalogFootprintVersionId(footprints[0]?.footprint_definition_version_id ?? ""); setPlaceFromCatalog(components.length > 0 && footprints.length > 0); setPending(draft?.baseRevisionId === value.revision_id ? draft.operations : []); setActiveNetId(restored.board.nets[0]?.id ?? null); setActiveCopperLayerId(restored.board.layers.find((layer) => layer.enabled && layer.kind.startsWith("copper"))?.id ?? null); setOutlineVerticesText(JSON.stringify(restored.board.outline.vertices, null, 2)); } }).catch((cause) => { if (live) { if (cause instanceof ClientApiError && cause.status === 401) router.replace("/auth"); else setError(cause instanceof Error ? cause.message : "Unable to load board."); } }); return () => { live = false; }; }, [boardId, projectId, router]);
-  useEffect(() => { if (!envelope || pending.length === 0) return; const timer = window.setTimeout(() => { void saveBoardDraft(boardId, { baseRevisionId: envelope.revision_id, board: envelope.board, operations: pending, savedAt: Date.now() }).catch(() => undefined); }, 700); return () => window.clearTimeout(timer); }, [boardId, envelope, pending]);
-  useEffect(() => { const canvas = canvasRef.current; if (!canvas || !envelope) return; const render = () => draw(canvas, envelope.board, zoom, pan, routeAnchor, activeNetId, selectedComponentIds, selectionBox, measurement, issues, viewMode, hiddenLayerIds); const observer = new ResizeObserver(render); observer.observe(canvas); render(); return () => observer.disconnect(); }, [envelope, zoom, pan, routeAnchor, activeNetId, selectedComponentIds, selectionBox, measurement, issues, viewMode, hiddenLayerIds]);
-  useEffect(() => { const move = (event: globalThis.PointerEvent) => { const drag = panDrag.current; if (drag) setPan({ x: drag.pan.x + event.clientX - drag.clientX, y: drag.pan.y + event.clientY - drag.clientY }); }; const end = () => { panDrag.current = null; }; window.addEventListener("pointermove", move); window.addEventListener("pointerup", end); return () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", end); }; }, []);
-  useEffect(() => { const cancelTransientTool = (event: globalThis.KeyboardEvent) => { if (event.key !== "Escape") return; if (routeStart.current) { routeStart.current = null; setRouteAnchor(null); setError("Route cancelled."); } else if (measureStart.current || measurement) { measureStart.current = null; setMeasurement(null); setError("Measurement cleared."); } }; window.addEventListener("keydown", cancelTransientTool); return () => window.removeEventListener("keydown", cancelTransientTool); }, [measurement]);
-  useEffect(() => { const canvas = canvasRef.current; if (!canvas || !envelope) return; const start = (event: globalThis.PointerEvent) => { if (event.button !== 1 && !event.altKey) return; event.preventDefault(); event.stopPropagation(); panDrag.current = { clientX: event.clientX, clientY: event.clientY, pan }; }; canvas.addEventListener("pointerdown", start, { capture: true }); return () => canvas.removeEventListener("pointerdown", start, { capture: true }); }, [envelope, pan]);
-  const enqueue = useCallback((operation: PcbOperation | PcbOperation[], nextBoard: CanonicalBoard) => { if (!envelope) return; const operations = Array.isArray(operation) ? operation : [operation]; setUndo((items) => [...items, { board: envelope.board, operations: pending }]); setRedo([]); setPending((items) => [...items, ...operations]); setEnvelope((current) => current ? { ...current, board: nextBoard } : current); }, [envelope, pending]);
-  function addNet() { if (!envelope || !newNet.trim()) return; const id = uuid(), name = newNet.trim(); if (envelope.board.nets.some((net) => net.name.toLowerCase() === name.toLowerCase())) { setError("A net with that name already exists."); return; } const operation: PcbOperation = { operation_id: uuid(), operation_version: 1, type: "create_net", payload: { net_id: id, name } }; enqueue(operation, { ...envelope.board, nets: [...envelope.board.nets, { id, name, terminal_ids: [] }] }); setActiveNetId(id); setNewNet(""); setError(""); }
-  function renameActiveNet(event: FormEvent<HTMLFormElement>) { event.preventDefault(); if (!envelope || !activeNetId) return; const net = envelope.board.nets.find((item) => item.id === activeNetId), name = String(new FormData(event.currentTarget).get("net_name") ?? "").trim(); if (!net || !name) return; if (envelope.board.nets.some((item) => item.id !== net.id && item.name.toLowerCase() === name.toLowerCase())) { setError("A net with that name already exists."); return; } enqueue({ operation_id: uuid(), operation_version: 1, type: "rename_net", payload: { net_id: net.id, name } }, { ...envelope.board, nets: envelope.board.nets.map((item) => item.id === net.id ? { ...item, name } : item) }); setError(`Renamed net to ${name}.`); }
-  function assignActiveNetClass(classId: string) { if (!envelope || !activeNetId) return; const assignedClassId = classId || null; enqueue({ operation_id: uuid(), operation_version: 1, type: "assign_net_class", payload: { net_id: activeNetId, class_id: assignedClassId } }, { ...envelope.board, nets: envelope.board.nets.map((net) => net.id === activeNetId ? { ...net, class_id: assignedClassId } : net) }); }
-  function createNetClass(event: FormEvent<HTMLFormElement>) { event.preventDefault(); if (!envelope) return; const form = new FormData(event.currentTarget), name = String(form.get("name") ?? "").trim(), track_width_nm = Math.round(Number(form.get("track_width_mm")) * NM_PER_MM), clearance_nm = Math.round(Number(form.get("clearance_mm")) * NM_PER_MM), via_diameter_nm = Math.round(Number(form.get("via_diameter_mm")) * NM_PER_MM), via_drill_nm = Math.round(Number(form.get("via_drill_mm")) * NM_PER_MM); if (!name || name.length > 160 || envelope.board.net_classes?.some((item) => item.name.toLowerCase() === name.toLowerCase())) { setError("Provide a unique net-class name."); return; } if (![track_width_nm, clearance_nm, via_diameter_nm, via_drill_nm].every(Number.isSafeInteger) || track_width_nm < 1 || clearance_nm < 1 || via_drill_nm < 1 || via_drill_nm >= via_diameter_nm || via_diameter_nm > 100_000_000) { setError("Use positive values, a drill smaller than diameter, and a diameter at most 100 mm."); return; } const id = uuid(), netClass = { id, name, track_width_nm, clearance_nm, via_diameter_nm, via_drill_nm }; enqueue({ operation_id: uuid(), operation_version: 1, type: "create_net_class", payload: { net_class_id: id, name, track_width_nm, clearance_nm, via_diameter_nm, via_drill_nm } }, { ...envelope.board, net_classes: [...(envelope.board.net_classes ?? []), netClass] }); event.currentTarget.reset(); setError(`Created ${name}.`); }
-  function deleteNetClass(netClassId: string) { if (!envelope) return; const netClass = envelope.board.net_classes?.find((item) => item.id === netClassId); if (!netClass) return; if (envelope.board.nets.some((net) => net.class_id === netClassId)) { setError(`${netClass.name} is still assigned to a net.`); return; } enqueue({ operation_id: uuid(), operation_version: 1, type: "delete_net_class", payload: { net_class_id: netClassId } }, { ...envelope.board, net_classes: (envelope.board.net_classes ?? []).filter((item) => item.id !== netClassId) }); setError(`Deleted ${netClass.name}.`); }
-  function deleteActiveNet() { if (!envelope || !activeNetId) return; const net = envelope.board.nets.find((item) => item.id === activeNetId); if (!net) return; if (envelope.board.terminals.some((item) => item.net_id === net.id) || envelope.board.traces.some((item) => item.net_id === net.id) || envelope.board.vias.some((item) => item.net_id === net.id)) { setError(`${net.name} still has connectivity references.`); return; } enqueue({ operation_id: uuid(), operation_version: 1, type: "delete_net", payload: { net_id: net.id } }, { ...envelope.board, nets: envelope.board.nets.filter((item) => item.id !== net.id) }); setActiveNetId(envelope.board.nets.find((item) => item.id !== net.id)?.id ?? null); setError(`Deleted ${net.name}.`); }
-  function assignTerminalNet(terminalId: string, netId: string) { if (!envelope) return; const assignedNetId = netId || null; const terminals = envelope.board.terminals.map((item) => item.id === terminalId ? { ...item, net_id: assignedNetId } : item); enqueue({ operation_id: uuid(), operation_version: 1, type: "assign_pad_to_net", payload: { terminal_id: terminalId, net_id: assignedNetId } }, { ...envelope.board, terminals, nets: envelope.board.nets.map((net) => ({ ...net, terminal_ids: terminals.filter((terminal) => terminal.net_id === net.id).map((terminal) => terminal.id) })) }); }
-  function canvasPoint(event: PointerEvent<HTMLCanvasElement>) { if (!envelope || !canvasRef.current) return null; const rect = canvasRef.current.getBoundingClientRect(), bounds = boardSize(envelope.board), scale = Math.min(rect.width / Math.max(1, bounds.maxX - bounds.minX), rect.height / Math.max(1, bounds.maxY - bounds.minY)) * .8 * zoom, originX = (rect.width - (bounds.maxX - bounds.minX) * scale) / 2 - bounds.minX * scale + pan.x, originY = (rect.height - (bounds.maxY - bounds.minY) * scale) / 2 - bounds.minY * scale + pan.y; const x = Math.round(((event.clientX - rect.left - originX) / scale) / 100_000) * 100_000, y = Math.round(((event.clientY - rect.top - originY) / scale) / 100_000) * 100_000, point = { x, y }; if (event.type === "pointerdown" && tool === "place" && placeFromCatalog && queueCatalogPlacement(point)) return null; return point; }
-  function queueCatalogPlacement(position: PointNm) { if (!envelope) return false; const component = catalogComponents.find((item) => item.component_definition_version_id === catalogComponentVersionId), footprint = catalogFootprints.find((item) => item.footprint_definition_version_id === catalogFootprintVersionId); if (!component || !footprint) { setError("Choose both a project component and a footprint version."); return true; } const definitionId = component.component_definition_version_id, footprintId = footprint.footprint_definition_version_id, alreadyAvailable = envelope.board.component_definitions.some((item) => item.id === definitionId) && envelope.board.footprint_definitions.some((item) => item.id === footprintId), prefix = component.payload.generic_type.replace(/[^A-Za-z]/g, "").slice(0, 1).toUpperCase() || "U", reference = `${prefix}${envelope.board.components.filter((item) => item.reference.startsWith(prefix)).length + 1}`, componentId = uuid(); const operations: PcbOperation[] = [...(alreadyAvailable ? [] : [{ operation_id: uuid(), operation_version: 1 as const, type: "add_catalog_library_entry" as const, payload: { component_definition_version_id: definitionId, footprint_definition_version_id: footprintId } }]), { operation_id: uuid(), operation_version: 1 as const, type: "place_component" as const, payload: { component_id: componentId, definition_id: definitionId, footprint_id: footprintId, reference, position, rotation_degrees: 0, side: "top", value: component.name } }]; const board = { ...envelope.board, component_definitions: alreadyAvailable ? envelope.board.component_definitions : [...envelope.board.component_definitions, { id: definitionId, generic_type: component.payload.generic_type }], footprint_definitions: alreadyAvailable ? envelope.board.footprint_definitions : [...envelope.board.footprint_definitions, { id: footprintId, name: footprint.payload.name }], components: [...envelope.board.components, { id: componentId, definition_id: definitionId, footprint_id: footprintId, reference, position, rotation_degrees: 0, side: "top", locked: false, value: component.name, properties: {} }] }; enqueue(operations, board); setError(`Queued ${component.name} v${component.version} as ${reference}.`); return true; }
-  function queueOutline() { if (!envelope) return; try { const raw = JSON.parse(outlineVerticesText); if (!Array.isArray(raw) || raw.length < 3 || raw.length > 1_000) throw new Error("Use an array of 3 to 1,000 vertices."); const vertices = raw.map((point, index) => { if (!point || typeof point !== "object" || !Number.isSafeInteger(point.x) || !Number.isSafeInteger(point.y)) throw new Error(`Vertex ${index + 1} must use integer nanometre x and y coordinates.`); return { x: point.x, y: point.y }; }); const operation: PcbOperation = { operation_id: uuid(), operation_version: 1, type: "edit_board_outline", payload: { vertices, cutouts: envelope.board.cutouts ?? [] } }; enqueue(operation, { ...envelope.board, outline: { vertices } }); setError("Board outline queued for validation and save."); } catch (cause) { setError(cause instanceof Error ? cause.message : "The outline is invalid."); } }
-  function pointerDown(event: PointerEvent<HTMLCanvasElement>) { event.currentTarget.focus(); event.currentTarget.setPointerCapture(event.pointerId); if (!envelope) return; const point = canvasPoint(event); if (!point) return; if (tool === "measure") { if (!measureStart.current) { measureStart.current = point; setMeasurement(null); setError("Measurement: choose the end point."); } else { const start = measureStart.current; measureStart.current = null; setMeasurement({ start, end: point }); setError(`Measured ${(Math.hypot(point.x - start.x, point.y - start.y) / NM_PER_MM).toFixed(3)} mm.`); } return; } if (tool === "select") { const selected = envelope.board.components.find((item) => item.id === selectedComponentId); if (event.shiftKey && selected) { if (selected.locked) { setError(`${selected.reference} is locked.`); return; } const operation: PcbOperation = { operation_id: uuid(), operation_version: 1, type: "move_component", payload: { component_id: selected.id, position: point } }; enqueue(operation, { ...envelope.board, components: envelope.board.components.map((item) => item.id === selected.id ? { ...item, position: point } : item) }); setError(`Moved ${selected.reference}.`); return; } const closest = envelope.board.components.reduce<{ id: string; distance: number } | null>((best, component) => { const distance = Math.hypot(component.position.x - point.x, component.position.y - point.y); return distance <= 1_500_000 && (!best || distance < best.distance) ? { id: component.id, distance } : best; }, null); if (closest) { setSelectedComponentId(closest.id); setSelectedComponentIds(new Set([closest.id])); setError(`Selected ${envelope.board.components.find((item) => item.id === closest.id)?.reference ?? "component"}. Shift+click to move.`); return; } selectionDrag.current = point; setSelectionBox({ start: point, end: point }); setSelectedComponentId(null); setSelectedComponentIds(new Set()); setError("Drag to box-select components."); return; } if (tool === "place") { const definition = envelope.board.component_definitions.find((item) => item.generic_type === componentType); const footprint = envelope.board.footprint_definitions.find((item) => item.name.startsWith(`${componentType}_`)); const defaults: Record<string, { prefix: string; value: string }> = { resistor: { prefix: "R", value: "1k" }, capacitor: { prefix: "C", value: "100nF" }, led: { prefix: "D", value: "LED" } }; const defaultValue = defaults[componentType] ?? { prefix: "U", value: componentType }; if (!definition || !footprint) { setError(`The trusted ${componentType} library entry is unavailable.`); return; } const sequence = envelope.board.components.filter((item) => item.reference.startsWith(defaultValue.prefix)).length + 1, componentId = uuid(), reference = `${defaultValue.prefix}${sequence}`; const operation: PcbOperation = { operation_id: uuid(), operation_version: 1, type: "place_component", payload: { component_id: componentId, definition_id: definition.id, footprint_id: footprint.id, reference, position: point, rotation_degrees: 0, side: "top", value: defaultValue.value } }; enqueue(operation, { ...envelope.board, components: [...envelope.board.components, { id: componentId, definition_id: definition.id, footprint_id: footprint.id, reference, position: point, rotation_degrees: 0, side: "top", locked: false, value: defaultValue.value, properties: {} }] }); return; } if (!activeNetId) { setError("Create or select a net before routing."); return; } const copper = envelope.board.layers.filter((item) => item.enabled && item.kind.startsWith("copper")); if (tool === "via") { if (copper.length < 2) { setError("A via requires at least two copper layers."); return; } const diameter_nm = Math.round(Number(viaDiameterMm) * NM_PER_MM), drill_nm = Math.round(Number(viaDrillMm) * NM_PER_MM); if (!Number.isSafeInteger(diameter_nm) || !Number.isSafeInteger(drill_nm) || drill_nm < 1 || diameter_nm < drill_nm || diameter_nm > 100_000_000) { setError("Via drill must be positive, no larger than diameter, and diameter at most 100 mm."); return; } const viaId = uuid(), operation: PcbOperation = { operation_id: uuid(), operation_version: 1, type: "add_via", payload: { via_id: viaId, net_id: activeNetId, position: point, via_type: "through", diameter_nm, drill_nm, start_layer_id: copper[0].id, end_layer_id: copper.at(-1)?.id } }; enqueue(operation, { ...envelope.board, vias: [...envelope.board.vias, { id: viaId, net_id: activeNetId, position: point, diameter_nm }] }); return; } if (!routeStart.current) { routeStart.current = point; setRouteAnchor(point); return; } const start = routeStart.current; routeStart.current = null; setRouteAnchor(null); const layer = copper.find((item) => item.id === activeCopperLayerId) ?? copper[0]; if (!layer) { setError("No enabled copper layer is available."); return; } const width_nm = Math.round(Number(routeWidthMm) * NM_PER_MM); if (!Number.isSafeInteger(width_nm) || width_nm < 1 || width_nm > 100_000_000) { setError("Route width must be between 0.000001 and 100 mm."); return; } const segments = routeSegments(start, point), operations = segments.map((segment) => { const trackId = uuid(); return { operation_id: uuid(), operation_version: 1 as const, type: "add_track_segment" as const, payload: { track_id: trackId, net_id: activeNetId, layer_id: layer.id, width_nm, ...segment } }; }), traces = segments.map((segment, index) => ({ id: String(operations[index].payload.track_id), net_id: activeNetId, layer_id: layer.id, width_nm, segments: [segment] })); enqueue(operations, { ...envelope.board, traces: [...envelope.board.traces, ...traces] }); }
-  function pointerMove(event: PointerEvent<HTMLCanvasElement>) { const point = canvasPoint(event); if (!point) return; if (tool === "measure" && measureStart.current) { setMeasurement({ start: measureStart.current, end: point }); return; } if (selectionDrag.current && tool === "select") setSelectionBox({ start: selectionDrag.current, end: point }); }
-  function pointerUp(event: PointerEvent<HTMLCanvasElement>) { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); if (!selectionDrag.current || !envelope || tool !== "select") return; const start = selectionDrag.current, end = canvasPoint(event); selectionDrag.current = null; setSelectionBox(null); if (!end) return; const minX = Math.min(start.x, end.x), maxX = Math.max(start.x, end.x), minY = Math.min(start.y, end.y), maxY = Math.max(start.y, end.y); if (maxX - minX < 200_000 && maxY - minY < 200_000) return; const ids = envelope.board.components.filter((component) => component.position.x >= minX && component.position.x <= maxX && component.position.y >= minY && component.position.y <= maxY).map((component) => component.id); setSelectedComponentIds(new Set(ids)); setSelectedComponentId(ids[0] ?? null); setError(ids.length ? `Selected ${ids.length} component${ids.length === 1 ? "" : "s"}.` : "No components in selection."); }
-  const keyDown = useCallback((event: globalThis.KeyboardEvent) => { const target = event.target; if (target instanceof HTMLElement && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return; if (event.key === "3" && !event.metaKey && !event.ctrlKey && !event.altKey) { event.preventDefault(); setViewMode((mode) => mode === "2d" ? "2_5d" : "2d"); return; } if (!envelope || event.metaKey || event.ctrlKey || event.altKey) return; if (event.key === "[" || event.key === "]") { const copper = envelope.board.layers.filter((layer) => layer.enabled && layer.kind.startsWith("copper")); if (!copper.length) return; event.preventDefault(); const currentIndex = Math.max(0, copper.findIndex((layer) => layer.id === activeCopperLayerId)), offset = event.key === "]" ? 1 : -1, layer = copper[(currentIndex + offset + copper.length) % copper.length]; setActiveCopperLayerId(layer.id); setError(`Active routing layer: ${layer.name}.`); return; } if (tool !== "select") return; const selectedIds = selectedComponentIds.size ? selectedComponentIds : selectedComponentId ? new Set([selectedComponentId]) : new Set<string>(); if (!selectedIds.size) return; const components = envelope.board.components.filter((component) => selectedIds.has(component.id)), key = event.key.toLowerCase(); if (!["r", "f", "l", "delete", "backspace"].includes(key) || !components.length) return; event.preventDefault(); if (key !== "l" && components.some((component) => component.locked)) { setError("Unlock every selected component before transforming or deleting it."); return; } if (key === "r") { const operations = components.map((component) => ({ operation_id: uuid(), operation_version: 1 as const, type: "rotate_component" as const, payload: { component_id: component.id, rotation_degrees: (component.rotation_degrees + 90) % 360 } })); enqueue(operations, { ...envelope.board, components: envelope.board.components.map((component) => selectedIds.has(component.id) ? { ...component, rotation_degrees: (component.rotation_degrees + 90) % 360 } : component) }); } else if (key === "f") { const operations = components.map((component) => ({ operation_id: uuid(), operation_version: 1 as const, type: "flip_component" as const, payload: { component_id: component.id } })); enqueue(operations, { ...envelope.board, components: envelope.board.components.map((component) => selectedIds.has(component.id) ? { ...component, side: component.side === "top" ? "bottom" : "top" } : component) }); } else if (key === "l") { const operations = components.map((component) => ({ operation_id: uuid(), operation_version: 1 as const, type: "set_component_locked" as const, payload: { component_id: component.id, locked: !component.locked } })); enqueue(operations, { ...envelope.board, components: envelope.board.components.map((component) => selectedIds.has(component.id) ? { ...component, locked: !component.locked } : component) }); } else { const operations = components.map((component) => ({ operation_id: uuid(), operation_version: 1 as const, type: "delete_component" as const, payload: { component_id: component.id } })); enqueue(operations, { ...envelope.board, components: envelope.board.components.filter((component) => !selectedIds.has(component.id)) }); setSelectedComponentId(null); setSelectedComponentIds(new Set()); } }, [envelope, activeCopperLayerId, tool, selectedComponentId, selectedComponentIds, enqueue]);
-  useEffect(() => { window.addEventListener("keydown", keyDown); return () => window.removeEventListener("keydown", keyDown); }, [keyDown]);
-  function updateComponentProperties(event: FormEvent<HTMLFormElement>) { event.preventDefault(); if (!envelope || !selectedComponentId) return; const component = envelope.board.components.find((item) => item.id === selectedComponentId); if (!component) return; const values = new FormData(event.currentTarget), value = String(values.get("value") ?? ""), manufacturer = String(values.get("manufacturer") ?? "").trim(), properties = { ...component.properties }; if (manufacturer) properties.manufacturer = manufacturer; else delete properties.manufacturer; const operation: PcbOperation = { operation_id: uuid(), operation_version: 1, type: "update_component_properties", payload: { component_id: component.id, value, properties } }; enqueue(operation, { ...envelope.board, components: envelope.board.components.map((item) => item.id === component.id ? { ...item, value, properties } : item) }); setError(`Updated ${component.reference}.`); }
-  function focusIssue(issue: ValidationIssue) { if (!envelope) return; const componentId = issue.entity_ids?.find((id) => envelope.board.components.some((component) => component.id === id)) ?? envelope.board.terminals.find((terminal) => issue.entity_ids?.includes(terminal.id))?.component_id; if (!componentId) return; setSelectedComponentId(componentId); setSelectedComponentIds(new Set([componentId])); setTool("select"); }
-  function undoEdit() { const item = undo.at(-1); if (!item || !envelope) return; setRedo((items) => [...items, { board: envelope.board, operations: pending }]); setEnvelope({ ...envelope, board: item.board }); setPending(item.operations); setUndo((items) => items.slice(0, -1)); }
-  function redoEdit() { const item = redo.at(-1); if (!item || !envelope) return; setUndo((items) => [...items, { board: envelope.board, operations: pending }]); setEnvelope({ ...envelope, board: item.board }); setPending(item.operations); setRedo((items) => items.slice(0, -1)); }
-  async function save() { if (!envelope || pending.length === 0) return; setSaving(true); setError(""); try { const result = await clientApi.commitBoard(boardId, envelope.revision_id, pending); setEnvelope((current) => current ? { ...current, revision_id: result.revision_id, revision: result.revision, board: { ...current.board, revision: result.revision } } : current); setPending([]); setUndo([]); setRedo([]); void clearBoardDraft(boardId).catch(() => undefined); } catch (cause) { setError(cause instanceof ClientApiError && cause.status === 409 ? "This board changed elsewhere. Reload it before saving." : cause instanceof Error ? cause.message : "Unable to save board."); } finally { setSaving(false); } }
-  async function validate() { try { const run = await clientApi.validateBoard(boardId); const result = await clientApi.validationRun(run.validation_run_id); setIssues(result.violations); setError(result.violations.length ? `${result.violations.length} validation issue(s) found.` : "Validation passed."); } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to validate board."); } }
-  function wheel(event: WheelEvent<HTMLCanvasElement>) { event.preventDefault(); setZoom((value) => Math.min(5, Math.max(.25, value * (event.deltaY < 0 ? 1.1 : .9)))); }
-  if (!envelope) return <main className="pcb-loading"><p>{error || "Loading board…"}</p></main>;
-  const activeLayer = envelope.board.layers.find((layer) => layer.id === activeCopperLayerId); const activeNet = envelope.board.nets.find((net) => net.id === activeNetId) ?? null; const selectedComponent = envelope.board.components.find((component) => component.id === selectedComponentId) ?? null;
-  return <main className="pcb-editor"><header className="pcb-toolbar"><button className="brand" type="button" onClick={() => router.push("/")}>Daedalus</button><strong>{envelope.board.name}</strong><div className="pcb-toolbar-actions"><button className={tool === "select" ? "pcb-tool active" : "pcb-tool"} onClick={() => setTool("select")}>Select</button><button className={tool === "place" ? "pcb-tool active" : "pcb-tool"} onClick={() => setTool("place")}>Place</button><label className="pcb-component-select"><span>Part</span><select value={componentType} onChange={(event) => setComponentType(event.target.value)}>{envelope.board.component_definitions.map((definition) => <option key={definition.id} value={definition.generic_type}>{definition.generic_type}</option>)}</select></label><button className={tool === "route" ? "pcb-tool active" : "pcb-tool"} onClick={() => setTool("route")}>Route</button><label className="pcb-route-width"><span>mm</span><input aria-label="Route width in millimetres" inputMode="decimal" value={routeWidthMm} onChange={(event) => setRouteWidthMm(event.target.value)} /></label><button className={tool === "via" ? "pcb-tool active" : "pcb-tool"} onClick={() => setTool("via")}>Via</button><button className={tool === "measure" ? "pcb-tool active" : "pcb-tool"} onClick={() => { measureStart.current = null; setMeasurement(null); setTool("measure"); }}>Measure</button><label className="pcb-via-dimensions"><span>Ø</span><input aria-label="Via diameter in millimetres" inputMode="decimal" value={viaDiameterMm} onChange={(event) => setViaDiameterMm(event.target.value)} /><span>drill</span><input aria-label="Via drill in millimetres" inputMode="decimal" value={viaDrillMm} onChange={(event) => setViaDrillMm(event.target.value)} /></label><button className={viewMode === "2_5d" ? "pcb-tool active" : "pcb-tool"} aria-pressed={viewMode === "2_5d"} onClick={() => setViewMode((mode) => mode === "2d" ? "2_5d" : "2d")}>{viewMode === "2d" ? "3D view" : "2D view"}</button><button className="pcb-tool" onClick={undoEdit} disabled={undo.length === 0}>Undo</button><button className="pcb-tool" onClick={redoEdit} disabled={redo.length === 0}>Redo</button><button className="pcb-tool" onClick={() => void validate()}>Validate</button><button className="button button-primary" onClick={() => void save()} disabled={saving || pending.length === 0}>{saving ? "Saving…" : pending.length ? `Save ${pending.length}` : "Saved"}</button></div></header><aside className="pcb-sidebar"><h2>Connectivity</h2><div className="pcb-net-create"><input value={newNet} onChange={(event) => setNewNet(event.target.value)} placeholder="Net name" maxLength={160} onKeyDown={(event) => { if (event.key === "Enter") addNet(); }} /><button className="pcb-tool" onClick={addNet}>Add</button></div><div className="pcb-net-list">{envelope.board.nets.map((net) => <button key={net.id} className={activeNetId === net.id ? "pcb-net active" : "pcb-net"} onClick={() => setActiveNetId(net.id)}>{net.name}</button>)}</div>{activeNet ? <form className="pcb-net-edit" key={activeNet.id} onSubmit={renameActiveNet}><input name="net_name" defaultValue={activeNet.name} maxLength={160} aria-label="Active net name" /><button className="pcb-tool" type="submit">Rename</button><button className="pcb-tool" type="button" onClick={deleteActiveNet}>Delete</button><label className="field"><span>Rule class</span><select value={activeNet.class_id ?? ""} onChange={(event) => assignActiveNetClass(event.target.value)}><option value="">Default</option>{(envelope.board.net_classes ?? []).map((netClass) => <option key={netClass.id} value={netClass.id}>{netClass.name}</option>)}</select></label></form> : null}<h2>Rules</h2><form className="pcb-net-class-form" onSubmit={createNetClass}><label className="field"><span>Class name</span><input name="name" maxLength={160} required /></label><div><label className="field"><span>Track <em>mm</em></span><input name="track_width_mm" inputMode="decimal" defaultValue="0.25" required /></label><label className="field"><span>Clearance <em>mm</em></span><input name="clearance_mm" inputMode="decimal" defaultValue="0.15" required /></label></div><div><label className="field"><span>Via Ø <em>mm</em></span><input name="via_diameter_mm" inputMode="decimal" defaultValue="0.6" required /></label><label className="field"><span>Drill <em>mm</em></span><input name="via_drill_mm" inputMode="decimal" defaultValue="0.3" required /></label></div><button className="pcb-tool" type="submit">Add rule class</button></form><div className="pcb-net-class-list">{(envelope.board.net_classes ?? []).map((netClass) => <div key={netClass.id}><span>{netClass.name} · {(netClass.track_width_nm / NM_PER_MM).toFixed(3)} mm</span><button className="pcb-layer-visibility" type="button" onClick={() => deleteNetClass(netClass.id)}>Delete</button></div>)}</div><h2>Layers</h2>{envelope.board.layers.map((layer) => <div className="pcb-layer-row" key={layer.id}>{layer.enabled && layer.kind.startsWith("copper") ? <button className={activeCopperLayerId === layer.id ? "pcb-layer pcb-layer-button active" : "pcb-layer pcb-layer-button"} aria-pressed={activeCopperLayerId === layer.id} onClick={() => { setActiveCopperLayerId(layer.id); setError(`Active routing layer: ${layer.name}.`); }}><span />{layer.name}</button> : <p className="pcb-layer"><span />{layer.name}</p>}<button className="pcb-layer-visibility" type="button" aria-pressed={!hiddenLayerIds.has(layer.id)} aria-label={`${hiddenLayerIds.has(layer.id) ? "Show" : "Hide"} ${layer.name}`} onClick={() => setHiddenLayerIds((items) => { const next = new Set(items); if (next.has(layer.id)) next.delete(layer.id); else next.add(layer.id); return next; })}>{hiddenLayerIds.has(layer.id) ? "Show" : "Hide"}</button></div>)}</aside><section className="pcb-canvas-wrap">{viewMode === "2_5d" ? <PcbThreeView board={envelope.board} /> : <canvas ref={canvasRef} className="pcb-canvas" onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onWheel={wheel} aria-label="PCB editor canvas" role="application" />}<p className="pcb-status" aria-live="polite">{error || `${tool === "route" ? "Route: click start and end points" : tool === "place" ? `Place ${componentType}: click a position` : tool === "via" ? "Place via: click a position" : tool === "measure" ? "Measure: click two points" : "Select tool"} · ${activeLayer ? `Layer ${activeLayer.name} · ` : ""}Grid 0.1 mm · Zoom ${Math.round(zoom * 100)}%`}</p></section><aside className="pcb-properties"><h2>Board</h2><dl><dt>Revision</dt><dd>{envelope.revision}</dd><dt>Tracks</dt><dd>{envelope.board.traces.length}</dd><dt>Vias</dt><dd>{envelope.board.vias.length}</dd><dt>Components</dt><dd>{envelope.board.components.length}</dd></dl><h2>Geometry</h2><div className="pcb-geometry"><label className="field"><span>Outline vertices <em>integer nm JSON</em></span><textarea aria-label="Board outline vertices in nanometres" value={outlineVerticesText} onChange={(event) => setOutlineVerticesText(event.target.value)} spellCheck={false} /></label><button className="pcb-tool" type="button" onClick={queueOutline}>Queue outline</button></div><h2>Component</h2>{selectedComponent ? <form className="pcb-property-form" key={selectedComponent.id} onSubmit={updateComponentProperties}><p>{selectedComponent.reference}</p><label className="field"><span>Value</span><input name="value" defaultValue={selectedComponent.value} maxLength={1000} /></label><label className="field"><span>Manufacturer <em>Optional</em></span><input name="manufacturer" defaultValue={selectedComponent.properties.manufacturer ?? ""} maxLength={1000} /></label><button className="pcb-tool" type="submit">Queue properties</button><div className="pcb-terminal-list">{envelope.board.terminals.filter((terminal) => terminal.component_id === selectedComponent.id).map((terminal, index) => <label key={terminal.id} className="field"><span>Pad {index + 1} net</span><select value={terminal.net_id ?? ""} onChange={(event) => assignTerminalNet(terminal.id, event.target.value)}><option value="">Unassigned</option>{envelope.board.nets.map((net) => <option key={net.id} value={net.id}>{net.name}</option>)}</select></label>)}</div></form> : <p>Select a component to edit its properties.</p>}<h2>Validation</h2>{issues.length ? <ul className="pcb-issues">{issues.map((issue, index) => <li key={`${issue.severity}-${issue.message_code}-${index}`}><button type="button" onClick={() => focusIssue(issue)}>{issue.severity}: {issue.human_message}</button></li>)}</ul> : <p>Run validation to inspect the authoritative results.</p>}<p>All changes remain local until saved as an immutable revision.</p></aside></main>;
+export function PcbEditor({
+  projectId,
+  boardId,
+}: {
+  projectId: string;
+  boardId: string;
+}) {
+  const router = useRouter();
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const routeStart = useRef<PointNm | null>(null);
+  const measureStart = useRef<PointNm | null>(null);
+  const selectionDrag = useRef<PointNm | null>(null);
+  const panDrag = useRef<{
+    clientX: number;
+    clientY: number;
+    pan: PanOffset;
+  } | null>(null);
+  const [envelope, setEnvelope] = useState<BoardEnvelope | null>(null);
+  const [outlineVerticesText, setOutlineVerticesText] = useState("");
+  const [tool, setTool] = useState<Tool>("select");
+  const [componentType, setComponentType] = useState("resistor");
+  const [placeFromCatalog, setPlaceFromCatalog] = useState(false);
+  const [catalogComponents, setCatalogComponents] = useState<
+    ProjectComponentDefinitionVersion[]
+  >([]);
+  const [catalogFootprints, setCatalogFootprints] = useState<
+    ProjectFootprintDefinitionVersion[]
+  >([]);
+  const [catalogComponentVersionId, setCatalogComponentVersionId] =
+    useState("");
+  const [catalogFootprintVersionId, setCatalogFootprintVersionId] =
+    useState("");
+  const [routeWidthMm, setRouteWidthMm] = useState("0.25");
+  const [viaDiameterMm, setViaDiameterMm] = useState("0.6");
+  const [viaDrillMm, setViaDrillMm] = useState("0.3");
+  const [viewMode, setViewMode] = useState<ViewMode>("2d");
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState<PanOffset>({ x: 0, y: 0 });
+  const [activeNetId, setActiveNetId] = useState<string | null>(null);
+  const [hiddenLayerIds, setHiddenLayerIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [activeCopperLayerId, setActiveCopperLayerId] = useState<string | null>(
+    null,
+  );
+  const [selectedComponentId, setSelectedComponentId] = useState<string | null>(
+    null,
+  );
+  const [selectedComponentIds, setSelectedComponentIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [selectionBox, setSelectionBox] = useState<SelectionBox | null>(null);
+  const [measurement, setMeasurement] = useState<SelectionBox | null>(null);
+  const [pending, setPending] = useState<PcbOperation[]>([]);
+  const [undo, setUndo] = useState<HistoryItem[]>([]);
+  const [redo, setRedo] = useState<HistoryItem[]>([]);
+  const [routeAnchor, setRouteAnchor] = useState<PointNm | null>(null);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [newNet, setNewNet] = useState("");
+  const [issues, setIssues] = useState<ValidationIssue[]>([]);
+  useEffect(() => {
+    let live = true;
+    void Promise.all([
+      clientApi.board(boardId),
+      clientApi.componentDefinitions(projectId),
+      clientApi.footprintDefinitions(projectId),
+    ])
+      .then(async ([value, components, footprints]) => {
+        let draft = null;
+        try {
+          draft = await loadBoardDraft(boardId);
+        } catch {
+          /* Draft storage is best-effort and never blocks editing. */
+        }
+        if (live) {
+          const restored =
+            draft?.baseRevisionId === value.revision_id
+              ? { ...value, board: draft.board }
+              : value;
+          setEnvelope(restored);
+          setCatalogComponents(components);
+          setCatalogFootprints(footprints);
+          setCatalogComponentVersionId(
+            components[0]?.component_definition_version_id ?? "",
+          );
+          setCatalogFootprintVersionId(
+            footprints[0]?.footprint_definition_version_id ?? "",
+          );
+          setPlaceFromCatalog(components.length > 0 && footprints.length > 0);
+          setPending(
+            draft?.baseRevisionId === value.revision_id ? draft.operations : [],
+          );
+          setActiveNetId(restored.board.nets[0]?.id ?? null);
+          setActiveCopperLayerId(
+            restored.board.layers.find(
+              (layer) => layer.enabled && layer.kind.startsWith("copper"),
+            )?.id ?? null,
+          );
+          setOutlineVerticesText(
+            JSON.stringify(restored.board.outline.vertices, null, 2),
+          );
+        }
+      })
+      .catch((cause) => {
+        if (live) {
+          if (cause instanceof ClientApiError && cause.status === 401)
+            router.replace("/auth");
+          else
+            setError(
+              cause instanceof Error ? cause.message : "Unable to load board.",
+            );
+        }
+      });
+    return () => {
+      live = false;
+    };
+  }, [boardId, projectId, router]);
+  useEffect(() => {
+    if (!envelope || pending.length === 0) return;
+    const timer = window.setTimeout(() => {
+      void saveBoardDraft(boardId, {
+        baseRevisionId: envelope.revision_id,
+        board: envelope.board,
+        operations: pending,
+        savedAt: Date.now(),
+      }).catch(() => undefined);
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [boardId, envelope, pending]);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !envelope) return;
+    const render = () =>
+      draw(
+        canvas,
+        envelope.board,
+        zoom,
+        pan,
+        routeAnchor,
+        activeNetId,
+        selectedComponentIds,
+        selectionBox,
+        measurement,
+        issues,
+        viewMode,
+        hiddenLayerIds,
+      );
+    const observer = new ResizeObserver(render);
+    observer.observe(canvas);
+    render();
+    return () => observer.disconnect();
+  }, [
+    envelope,
+    zoom,
+    pan,
+    routeAnchor,
+    activeNetId,
+    selectedComponentIds,
+    selectionBox,
+    measurement,
+    issues,
+    viewMode,
+    hiddenLayerIds,
+  ]);
+  useEffect(() => {
+    const move = (event: globalThis.PointerEvent) => {
+      const drag = panDrag.current;
+      if (drag)
+        setPan({
+          x: drag.pan.x + event.clientX - drag.clientX,
+          y: drag.pan.y + event.clientY - drag.clientY,
+        });
+    };
+    const end = () => {
+      panDrag.current = null;
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+    };
+  }, []);
+  useEffect(() => {
+    const cancelTransientTool = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (routeStart.current) {
+        routeStart.current = null;
+        setRouteAnchor(null);
+        setError("Route cancelled.");
+      } else if (measureStart.current || measurement) {
+        measureStart.current = null;
+        setMeasurement(null);
+        setError("Measurement cleared.");
+      }
+    };
+    window.addEventListener("keydown", cancelTransientTool);
+    return () => window.removeEventListener("keydown", cancelTransientTool);
+  }, [measurement]);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !envelope) return;
+    const start = (event: globalThis.PointerEvent) => {
+      if (event.button !== 1 && !event.altKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+      panDrag.current = { clientX: event.clientX, clientY: event.clientY, pan };
+    };
+    canvas.addEventListener("pointerdown", start, { capture: true });
+    return () =>
+      canvas.removeEventListener("pointerdown", start, { capture: true });
+  }, [envelope, pan]);
+  const enqueue = useCallback(
+    (operation: PcbOperation | PcbOperation[], nextBoard: CanonicalBoard) => {
+      if (!envelope) return;
+      const operations = Array.isArray(operation) ? operation : [operation];
+      setUndo((items) => [
+        ...items,
+        { board: envelope.board, operations: pending },
+      ]);
+      setRedo([]);
+      setPending((items) => [...items, ...operations]);
+      setEnvelope((current) =>
+        current ? { ...current, board: nextBoard } : current,
+      );
+    },
+    [envelope, pending],
+  );
+  function addNet() {
+    if (!envelope || !newNet.trim()) return;
+    const id = uuid(),
+      name = newNet.trim();
+    if (
+      envelope.board.nets.some(
+        (net) => net.name.toLowerCase() === name.toLowerCase(),
+      )
+    ) {
+      setError("A net with that name already exists.");
+      return;
+    }
+    const operation: PcbOperation = {
+      operation_id: uuid(),
+      operation_version: 1,
+      type: "create_net",
+      payload: { net_id: id, name },
+    };
+    enqueue(operation, {
+      ...envelope.board,
+      nets: [...envelope.board.nets, { id, name, terminal_ids: [] }],
+    });
+    setActiveNetId(id);
+    setNewNet("");
+    setError("");
+  }
+  function renameActiveNet(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!envelope || !activeNetId) return;
+    const net = envelope.board.nets.find((item) => item.id === activeNetId),
+      name = String(
+        new FormData(event.currentTarget).get("net_name") ?? "",
+      ).trim();
+    if (!net || !name) return;
+    if (
+      envelope.board.nets.some(
+        (item) =>
+          item.id !== net.id && item.name.toLowerCase() === name.toLowerCase(),
+      )
+    ) {
+      setError("A net with that name already exists.");
+      return;
+    }
+    enqueue(
+      {
+        operation_id: uuid(),
+        operation_version: 1,
+        type: "rename_net",
+        payload: { net_id: net.id, name },
+      },
+      {
+        ...envelope.board,
+        nets: envelope.board.nets.map((item) =>
+          item.id === net.id ? { ...item, name } : item,
+        ),
+      },
+    );
+    setError(`Renamed net to ${name}.`);
+  }
+  function assignActiveNetClass(classId: string) {
+    if (!envelope || !activeNetId) return;
+    const assignedClassId = classId || null;
+    enqueue(
+      {
+        operation_id: uuid(),
+        operation_version: 1,
+        type: "assign_net_class",
+        payload: { net_id: activeNetId, class_id: assignedClassId },
+      },
+      {
+        ...envelope.board,
+        nets: envelope.board.nets.map((net) =>
+          net.id === activeNetId ? { ...net, class_id: assignedClassId } : net,
+        ),
+      },
+    );
+  }
+  function createNetClass(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!envelope) return;
+    const form = new FormData(event.currentTarget),
+      name = String(form.get("name") ?? "").trim(),
+      track_width_nm = Math.round(
+        Number(form.get("track_width_mm")) * NM_PER_MM,
+      ),
+      clearance_nm = Math.round(Number(form.get("clearance_mm")) * NM_PER_MM),
+      via_diameter_nm = Math.round(
+        Number(form.get("via_diameter_mm")) * NM_PER_MM,
+      ),
+      via_drill_nm = Math.round(Number(form.get("via_drill_mm")) * NM_PER_MM);
+    if (
+      !name ||
+      name.length > 160 ||
+      envelope.board.net_classes?.some(
+        (item) => item.name.toLowerCase() === name.toLowerCase(),
+      )
+    ) {
+      setError("Provide a unique net-class name.");
+      return;
+    }
+    if (
+      ![track_width_nm, clearance_nm, via_diameter_nm, via_drill_nm].every(
+        Number.isSafeInteger,
+      ) ||
+      track_width_nm < 1 ||
+      clearance_nm < 1 ||
+      via_drill_nm < 1 ||
+      via_drill_nm >= via_diameter_nm ||
+      via_diameter_nm > 100_000_000
+    ) {
+      setError(
+        "Use positive values, a drill smaller than diameter, and a diameter at most 100 mm.",
+      );
+      return;
+    }
+    const id = uuid(),
+      netClass = {
+        id,
+        name,
+        track_width_nm,
+        clearance_nm,
+        via_diameter_nm,
+        via_drill_nm,
+      };
+    enqueue(
+      {
+        operation_id: uuid(),
+        operation_version: 1,
+        type: "create_net_class",
+        payload: {
+          net_class_id: id,
+          name,
+          track_width_nm,
+          clearance_nm,
+          via_diameter_nm,
+          via_drill_nm,
+        },
+      },
+      {
+        ...envelope.board,
+        net_classes: [...(envelope.board.net_classes ?? []), netClass],
+      },
+    );
+    event.currentTarget.reset();
+    setError(`Created ${name}.`);
+  }
+  function deleteNetClass(netClassId: string) {
+    if (!envelope) return;
+    const netClass = envelope.board.net_classes?.find(
+      (item) => item.id === netClassId,
+    );
+    if (!netClass) return;
+    if (envelope.board.nets.some((net) => net.class_id === netClassId)) {
+      setError(`${netClass.name} is still assigned to a net.`);
+      return;
+    }
+    enqueue(
+      {
+        operation_id: uuid(),
+        operation_version: 1,
+        type: "delete_net_class",
+        payload: { net_class_id: netClassId },
+      },
+      {
+        ...envelope.board,
+        net_classes: (envelope.board.net_classes ?? []).filter(
+          (item) => item.id !== netClassId,
+        ),
+      },
+    );
+    setError(`Deleted ${netClass.name}.`);
+  }
+  function deleteActiveNet() {
+    if (!envelope || !activeNetId) return;
+    const net = envelope.board.nets.find((item) => item.id === activeNetId);
+    if (!net) return;
+    if (
+      envelope.board.terminals.some((item) => item.net_id === net.id) ||
+      envelope.board.traces.some((item) => item.net_id === net.id) ||
+      envelope.board.vias.some((item) => item.net_id === net.id)
+    ) {
+      setError(`${net.name} still has connectivity references.`);
+      return;
+    }
+    enqueue(
+      {
+        operation_id: uuid(),
+        operation_version: 1,
+        type: "delete_net",
+        payload: { net_id: net.id },
+      },
+      {
+        ...envelope.board,
+        nets: envelope.board.nets.filter((item) => item.id !== net.id),
+      },
+    );
+    setActiveNetId(
+      envelope.board.nets.find((item) => item.id !== net.id)?.id ?? null,
+    );
+    setError(`Deleted ${net.name}.`);
+  }
+  function assignTerminalNet(terminalId: string, netId: string) {
+    if (!envelope) return;
+    const assignedNetId = netId || null;
+    const terminals = envelope.board.terminals.map((item) =>
+      item.id === terminalId ? { ...item, net_id: assignedNetId } : item,
+    );
+    enqueue(
+      {
+        operation_id: uuid(),
+        operation_version: 1,
+        type: "assign_pad_to_net",
+        payload: { terminal_id: terminalId, net_id: assignedNetId },
+      },
+      {
+        ...envelope.board,
+        terminals,
+        nets: envelope.board.nets.map((net) => ({
+          ...net,
+          terminal_ids: terminals
+            .filter((terminal) => terminal.net_id === net.id)
+            .map((terminal) => terminal.id),
+        })),
+      },
+    );
+  }
+  function canvasPoint(event: PointerEvent<HTMLCanvasElement>) {
+    if (!envelope || !canvasRef.current) return null;
+    const rect = canvasRef.current.getBoundingClientRect(),
+      bounds = boardSize(envelope.board),
+      scale =
+        Math.min(
+          rect.width / Math.max(1, bounds.maxX - bounds.minX),
+          rect.height / Math.max(1, bounds.maxY - bounds.minY),
+        ) *
+        0.8 *
+        zoom,
+      originX =
+        (rect.width - (bounds.maxX - bounds.minX) * scale) / 2 -
+        bounds.minX * scale +
+        pan.x,
+      originY =
+        (rect.height - (bounds.maxY - bounds.minY) * scale) / 2 -
+        bounds.minY * scale +
+        pan.y;
+    const x =
+        Math.round((event.clientX - rect.left - originX) / scale / 100_000) *
+        100_000,
+      y =
+        Math.round((event.clientY - rect.top - originY) / scale / 100_000) *
+        100_000,
+      point = { x, y };
+    if (
+      event.type === "pointerdown" &&
+      tool === "place" &&
+      placeFromCatalog &&
+      queueCatalogPlacement(point)
+    )
+      return null;
+    return point;
+  }
+  function queueCatalogPlacement(position: PointNm) {
+    if (!envelope) return false;
+    const component = catalogComponents.find(
+        (item) =>
+          item.component_definition_version_id === catalogComponentVersionId,
+      ),
+      footprint = catalogFootprints.find(
+        (item) =>
+          item.footprint_definition_version_id === catalogFootprintVersionId,
+      );
+    if (!component || !footprint) {
+      setError("Choose both a project component and a footprint version.");
+      return true;
+    }
+    const definitionId = component.component_definition_version_id,
+      footprintId = footprint.footprint_definition_version_id,
+      alreadyAvailable =
+        envelope.board.component_definitions.some(
+          (item) => item.id === definitionId,
+        ) &&
+        envelope.board.footprint_definitions.some(
+          (item) => item.id === footprintId,
+        ),
+      prefix =
+        component.payload.generic_type
+          .replace(/[^A-Za-z]/g, "")
+          .slice(0, 1)
+          .toUpperCase() || "U",
+      reference = `${prefix}${envelope.board.components.filter((item) => item.reference.startsWith(prefix)).length + 1}`,
+      componentId = uuid();
+    const operations: PcbOperation[] = [
+      ...(alreadyAvailable
+        ? []
+        : [
+            {
+              operation_id: uuid(),
+              operation_version: 1 as const,
+              type: "add_catalog_library_entry" as const,
+              payload: {
+                component_definition_version_id: definitionId,
+                footprint_definition_version_id: footprintId,
+              },
+            },
+          ]),
+      {
+        operation_id: uuid(),
+        operation_version: 1 as const,
+        type: "place_component" as const,
+        payload: {
+          component_id: componentId,
+          definition_id: definitionId,
+          footprint_id: footprintId,
+          reference,
+          position,
+          rotation_degrees: 0,
+          side: "top",
+          value: component.name,
+        },
+      },
+    ];
+    const board = {
+      ...envelope.board,
+      component_definitions: alreadyAvailable
+        ? envelope.board.component_definitions
+        : [
+            ...envelope.board.component_definitions,
+            { id: definitionId, generic_type: component.payload.generic_type },
+          ],
+      footprint_definitions: alreadyAvailable
+        ? envelope.board.footprint_definitions
+        : [
+            ...envelope.board.footprint_definitions,
+            { id: footprintId, name: footprint.payload.name },
+          ],
+      components: [
+        ...envelope.board.components,
+        {
+          id: componentId,
+          definition_id: definitionId,
+          footprint_id: footprintId,
+          reference,
+          position,
+          rotation_degrees: 0,
+          side: "top",
+          locked: false,
+          value: component.name,
+          properties: {},
+        },
+      ],
+    };
+    enqueue(operations, board);
+    setError(`Queued ${component.name} v${component.version} as ${reference}.`);
+    return true;
+  }
+  function queueOutline() {
+    if (!envelope) return;
+    try {
+      const raw = JSON.parse(outlineVerticesText);
+      if (!Array.isArray(raw) || raw.length < 3 || raw.length > 1_000)
+        throw new Error("Use an array of 3 to 1,000 vertices.");
+      const vertices = raw.map((point, index) => {
+        if (
+          !point ||
+          typeof point !== "object" ||
+          !Number.isSafeInteger(point.x) ||
+          !Number.isSafeInteger(point.y)
+        )
+          throw new Error(
+            `Vertex ${index + 1} must use integer nanometre x and y coordinates.`,
+          );
+        return { x: point.x, y: point.y };
+      });
+      const operation: PcbOperation = {
+        operation_id: uuid(),
+        operation_version: 1,
+        type: "edit_board_outline",
+        payload: { vertices, cutouts: envelope.board.cutouts ?? [] },
+      };
+      enqueue(operation, { ...envelope.board, outline: { vertices } });
+      setError("Board outline queued for validation and save.");
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "The outline is invalid.",
+      );
+    }
+  }
+  function pointerDown(event: PointerEvent<HTMLCanvasElement>) {
+    event.currentTarget.focus();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    if (!envelope) return;
+    const point = canvasPoint(event);
+    if (!point) return;
+    if (tool === "measure") {
+      if (!measureStart.current) {
+        measureStart.current = point;
+        setMeasurement(null);
+        setError("Measurement: choose the end point.");
+      } else {
+        const start = measureStart.current;
+        measureStart.current = null;
+        setMeasurement({ start, end: point });
+        setError(
+          `Measured ${(Math.hypot(point.x - start.x, point.y - start.y) / NM_PER_MM).toFixed(3)} mm.`,
+        );
+      }
+      return;
+    }
+    if (tool === "select") {
+      const selected = envelope.board.components.find(
+        (item) => item.id === selectedComponentId,
+      );
+      if (event.shiftKey && selected) {
+        if (selected.locked) {
+          setError(`${selected.reference} is locked.`);
+          return;
+        }
+        const operation: PcbOperation = {
+          operation_id: uuid(),
+          operation_version: 1,
+          type: "move_component",
+          payload: { component_id: selected.id, position: point },
+        };
+        enqueue(operation, {
+          ...envelope.board,
+          components: envelope.board.components.map((item) =>
+            item.id === selected.id ? { ...item, position: point } : item,
+          ),
+        });
+        setError(`Moved ${selected.reference}.`);
+        return;
+      }
+      const closest = envelope.board.components.reduce<{
+        id: string;
+        distance: number;
+      } | null>((best, component) => {
+        const distance = Math.hypot(
+          component.position.x - point.x,
+          component.position.y - point.y,
+        );
+        return distance <= 1_500_000 && (!best || distance < best.distance)
+          ? { id: component.id, distance }
+          : best;
+      }, null);
+      if (closest) {
+        setSelectedComponentId(closest.id);
+        setSelectedComponentIds(new Set([closest.id]));
+        setError(
+          `Selected ${envelope.board.components.find((item) => item.id === closest.id)?.reference ?? "component"}. Shift+click to move.`,
+        );
+        return;
+      }
+      selectionDrag.current = point;
+      setSelectionBox({ start: point, end: point });
+      setSelectedComponentId(null);
+      setSelectedComponentIds(new Set());
+      setError("Drag to box-select components.");
+      return;
+    }
+    if (tool === "place") {
+      const definition = envelope.board.component_definitions.find(
+        (item) => item.generic_type === componentType,
+      );
+      const footprint = envelope.board.footprint_definitions.find((item) =>
+        item.name.startsWith(`${componentType}_`),
+      );
+      const defaults: Record<string, { prefix: string; value: string }> = {
+        resistor: { prefix: "R", value: "1k" },
+        capacitor: { prefix: "C", value: "100nF" },
+        led: { prefix: "D", value: "LED" },
+      };
+      const defaultValue = defaults[componentType] ?? {
+        prefix: "U",
+        value: componentType,
+      };
+      if (!definition || !footprint) {
+        setError(`The trusted ${componentType} library entry is unavailable.`);
+        return;
+      }
+      const sequence =
+          envelope.board.components.filter((item) =>
+            item.reference.startsWith(defaultValue.prefix),
+          ).length + 1,
+        componentId = uuid(),
+        reference = `${defaultValue.prefix}${sequence}`;
+      const operation: PcbOperation = {
+        operation_id: uuid(),
+        operation_version: 1,
+        type: "place_component",
+        payload: {
+          component_id: componentId,
+          definition_id: definition.id,
+          footprint_id: footprint.id,
+          reference,
+          position: point,
+          rotation_degrees: 0,
+          side: "top",
+          value: defaultValue.value,
+        },
+      };
+      enqueue(operation, {
+        ...envelope.board,
+        components: [
+          ...envelope.board.components,
+          {
+            id: componentId,
+            definition_id: definition.id,
+            footprint_id: footprint.id,
+            reference,
+            position: point,
+            rotation_degrees: 0,
+            side: "top",
+            locked: false,
+            value: defaultValue.value,
+            properties: {},
+          },
+        ],
+      });
+      return;
+    }
+    if (!activeNetId) {
+      setError("Create or select a net before routing.");
+      return;
+    }
+    const copper = envelope.board.layers.filter(
+      (item) => item.enabled && item.kind.startsWith("copper"),
+    );
+    if (tool === "via") {
+      if (copper.length < 2) {
+        setError("A via requires at least two copper layers.");
+        return;
+      }
+      const diameter_nm = Math.round(Number(viaDiameterMm) * NM_PER_MM),
+        drill_nm = Math.round(Number(viaDrillMm) * NM_PER_MM);
+      if (
+        !Number.isSafeInteger(diameter_nm) ||
+        !Number.isSafeInteger(drill_nm) ||
+        drill_nm < 1 ||
+        diameter_nm < drill_nm ||
+        diameter_nm > 100_000_000
+      ) {
+        setError(
+          "Via drill must be positive, no larger than diameter, and diameter at most 100 mm.",
+        );
+        return;
+      }
+      const viaId = uuid(),
+        operation: PcbOperation = {
+          operation_id: uuid(),
+          operation_version: 1,
+          type: "add_via",
+          payload: {
+            via_id: viaId,
+            net_id: activeNetId,
+            position: point,
+            via_type: "through",
+            diameter_nm,
+            drill_nm,
+            start_layer_id: copper[0].id,
+            end_layer_id: copper.at(-1)?.id,
+          },
+        };
+      enqueue(operation, {
+        ...envelope.board,
+        vias: [
+          ...envelope.board.vias,
+          { id: viaId, net_id: activeNetId, position: point, diameter_nm },
+        ],
+      });
+      return;
+    }
+    if (!routeStart.current) {
+      routeStart.current = point;
+      setRouteAnchor(point);
+      return;
+    }
+    const start = routeStart.current;
+    routeStart.current = null;
+    setRouteAnchor(null);
+    const layer =
+      copper.find((item) => item.id === activeCopperLayerId) ?? copper[0];
+    if (!layer) {
+      setError("No enabled copper layer is available.");
+      return;
+    }
+    const width_nm = Math.round(Number(routeWidthMm) * NM_PER_MM);
+    if (
+      !Number.isSafeInteger(width_nm) ||
+      width_nm < 1 ||
+      width_nm > 100_000_000
+    ) {
+      setError("Route width must be between 0.000001 and 100 mm.");
+      return;
+    }
+    const segments = routeSegments(start, point),
+      operations = segments.map((segment) => {
+        const trackId = uuid();
+        return {
+          operation_id: uuid(),
+          operation_version: 1 as const,
+          type: "add_track_segment" as const,
+          payload: {
+            track_id: trackId,
+            net_id: activeNetId,
+            layer_id: layer.id,
+            width_nm,
+            ...segment,
+          },
+        };
+      }),
+      traces = segments.map((segment, index) => ({
+        id: String(operations[index].payload.track_id),
+        net_id: activeNetId,
+        layer_id: layer.id,
+        width_nm,
+        segments: [segment],
+      }));
+    enqueue(operations, {
+      ...envelope.board,
+      traces: [...envelope.board.traces, ...traces],
+    });
+  }
+  function pointerMove(event: PointerEvent<HTMLCanvasElement>) {
+    const point = canvasPoint(event);
+    if (!point) return;
+    if (tool === "measure" && measureStart.current) {
+      setMeasurement({ start: measureStart.current, end: point });
+      return;
+    }
+    if (selectionDrag.current && tool === "select")
+      setSelectionBox({ start: selectionDrag.current, end: point });
+  }
+  function pointerUp(event: PointerEvent<HTMLCanvasElement>) {
+    if (event.currentTarget.hasPointerCapture(event.pointerId))
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    if (!selectionDrag.current || !envelope || tool !== "select") return;
+    const start = selectionDrag.current,
+      end = canvasPoint(event);
+    selectionDrag.current = null;
+    setSelectionBox(null);
+    if (!end) return;
+    const minX = Math.min(start.x, end.x),
+      maxX = Math.max(start.x, end.x),
+      minY = Math.min(start.y, end.y),
+      maxY = Math.max(start.y, end.y);
+    if (maxX - minX < 200_000 && maxY - minY < 200_000) return;
+    const ids = envelope.board.components
+      .filter(
+        (component) =>
+          component.position.x >= minX &&
+          component.position.x <= maxX &&
+          component.position.y >= minY &&
+          component.position.y <= maxY,
+      )
+      .map((component) => component.id);
+    setSelectedComponentIds(new Set(ids));
+    setSelectedComponentId(ids[0] ?? null);
+    setError(
+      ids.length
+        ? `Selected ${ids.length} component${ids.length === 1 ? "" : "s"}.`
+        : "No components in selection.",
+    );
+  }
+  const keyDown = useCallback(
+    (event: globalThis.KeyboardEvent) => {
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      )
+        return;
+      if (
+        event.key === "3" &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey
+      ) {
+        event.preventDefault();
+        setViewMode((mode) => (mode === "2d" ? "2_5d" : "2d"));
+        return;
+      }
+      if (!envelope || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key === "[" || event.key === "]") {
+        const copper = envelope.board.layers.filter(
+          (layer) => layer.enabled && layer.kind.startsWith("copper"),
+        );
+        if (!copper.length) return;
+        event.preventDefault();
+        const currentIndex = Math.max(
+            0,
+            copper.findIndex((layer) => layer.id === activeCopperLayerId),
+          ),
+          offset = event.key === "]" ? 1 : -1,
+          layer =
+            copper[(currentIndex + offset + copper.length) % copper.length];
+        setActiveCopperLayerId(layer.id);
+        setError(`Active routing layer: ${layer.name}.`);
+        return;
+      }
+      if (tool !== "select") return;
+      const selectedIds = selectedComponentIds.size
+        ? selectedComponentIds
+        : selectedComponentId
+          ? new Set([selectedComponentId])
+          : new Set<string>();
+      if (!selectedIds.size) return;
+      const components = envelope.board.components.filter((component) =>
+          selectedIds.has(component.id),
+        ),
+        key = event.key.toLowerCase();
+      if (
+        !["r", "f", "l", "delete", "backspace"].includes(key) ||
+        !components.length
+      )
+        return;
+      event.preventDefault();
+      if (key !== "l" && components.some((component) => component.locked)) {
+        setError(
+          "Unlock every selected component before transforming or deleting it.",
+        );
+        return;
+      }
+      if (key === "r") {
+        const operations = components.map((component) => ({
+          operation_id: uuid(),
+          operation_version: 1 as const,
+          type: "rotate_component" as const,
+          payload: {
+            component_id: component.id,
+            rotation_degrees: (component.rotation_degrees + 90) % 360,
+          },
+        }));
+        enqueue(operations, {
+          ...envelope.board,
+          components: envelope.board.components.map((component) =>
+            selectedIds.has(component.id)
+              ? {
+                  ...component,
+                  rotation_degrees: (component.rotation_degrees + 90) % 360,
+                }
+              : component,
+          ),
+        });
+      } else if (key === "f") {
+        const operations = components.map((component) => ({
+          operation_id: uuid(),
+          operation_version: 1 as const,
+          type: "flip_component" as const,
+          payload: { component_id: component.id },
+        }));
+        enqueue(operations, {
+          ...envelope.board,
+          components: envelope.board.components.map((component) =>
+            selectedIds.has(component.id)
+              ? {
+                  ...component,
+                  side: component.side === "top" ? "bottom" : "top",
+                }
+              : component,
+          ),
+        });
+      } else if (key === "l") {
+        const operations = components.map((component) => ({
+          operation_id: uuid(),
+          operation_version: 1 as const,
+          type: "set_component_locked" as const,
+          payload: { component_id: component.id, locked: !component.locked },
+        }));
+        enqueue(operations, {
+          ...envelope.board,
+          components: envelope.board.components.map((component) =>
+            selectedIds.has(component.id)
+              ? { ...component, locked: !component.locked }
+              : component,
+          ),
+        });
+      } else {
+        const operations = components.map((component) => ({
+          operation_id: uuid(),
+          operation_version: 1 as const,
+          type: "delete_component" as const,
+          payload: { component_id: component.id },
+        }));
+        enqueue(operations, {
+          ...envelope.board,
+          components: envelope.board.components.filter(
+            (component) => !selectedIds.has(component.id),
+          ),
+        });
+        setSelectedComponentId(null);
+        setSelectedComponentIds(new Set());
+      }
+    },
+    [
+      envelope,
+      activeCopperLayerId,
+      tool,
+      selectedComponentId,
+      selectedComponentIds,
+      enqueue,
+    ],
+  );
+  useEffect(() => {
+    window.addEventListener("keydown", keyDown);
+    return () => window.removeEventListener("keydown", keyDown);
+  }, [keyDown]);
+  function updateComponentProperties(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!envelope || !selectedComponentId) return;
+    const component = envelope.board.components.find(
+      (item) => item.id === selectedComponentId,
+    );
+    if (!component) return;
+    const values = new FormData(event.currentTarget),
+      value = String(values.get("value") ?? ""),
+      manufacturer = String(values.get("manufacturer") ?? "").trim(),
+      properties = { ...component.properties };
+    if (manufacturer) properties.manufacturer = manufacturer;
+    else delete properties.manufacturer;
+    const operation: PcbOperation = {
+      operation_id: uuid(),
+      operation_version: 1,
+      type: "update_component_properties",
+      payload: { component_id: component.id, value, properties },
+    };
+    enqueue(operation, {
+      ...envelope.board,
+      components: envelope.board.components.map((item) =>
+        item.id === component.id ? { ...item, value, properties } : item,
+      ),
+    });
+    setError(`Updated ${component.reference}.`);
+  }
+  function focusIssue(issue: ValidationIssue) {
+    if (!envelope) return;
+    const componentId =
+      issue.entity_ids?.find((id) =>
+        envelope.board.components.some((component) => component.id === id),
+      ) ??
+      envelope.board.terminals.find((terminal) =>
+        issue.entity_ids?.includes(terminal.id),
+      )?.component_id;
+    if (!componentId) return;
+    setSelectedComponentId(componentId);
+    setSelectedComponentIds(new Set([componentId]));
+    setTool("select");
+  }
+  function undoEdit() {
+    const item = undo.at(-1);
+    if (!item || !envelope) return;
+    setRedo((items) => [
+      ...items,
+      { board: envelope.board, operations: pending },
+    ]);
+    setEnvelope({ ...envelope, board: item.board });
+    setPending(item.operations);
+    setUndo((items) => items.slice(0, -1));
+  }
+  function redoEdit() {
+    const item = redo.at(-1);
+    if (!item || !envelope) return;
+    setUndo((items) => [
+      ...items,
+      { board: envelope.board, operations: pending },
+    ]);
+    setEnvelope({ ...envelope, board: item.board });
+    setPending(item.operations);
+    setRedo((items) => items.slice(0, -1));
+  }
+  async function save() {
+    if (!envelope || pending.length === 0) return;
+    setSaving(true);
+    setError("");
+    try {
+      const result = await clientApi.commitBoard(
+        boardId,
+        envelope.revision_id,
+        pending,
+      );
+      setEnvelope((current) =>
+        current
+          ? {
+              ...current,
+              revision_id: result.revision_id,
+              revision: result.revision,
+              board: { ...current.board, revision: result.revision },
+            }
+          : current,
+      );
+      setPending([]);
+      setUndo([]);
+      setRedo([]);
+      void clearBoardDraft(boardId).catch(() => undefined);
+    } catch (cause) {
+      setError(
+        cause instanceof ClientApiError && cause.status === 409
+          ? "This board changed elsewhere. Reload it before saving."
+          : cause instanceof Error
+            ? cause.message
+            : "Unable to save board.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+  async function validate() {
+    try {
+      const run = await clientApi.validateBoard(boardId);
+      const result = await clientApi.validationRun(run.validation_run_id);
+      setIssues(result.violations);
+      setError(
+        result.violations.length
+          ? `${result.violations.length} validation issue(s) found.`
+          : "Validation passed.",
+      );
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "Unable to validate board.",
+      );
+    }
+  }
+  function wheel(event: WheelEvent<HTMLCanvasElement>) {
+    event.preventDefault();
+    setZoom((value) =>
+      Math.min(5, Math.max(0.25, value * (event.deltaY < 0 ? 1.1 : 0.9))),
+    );
+  }
+  if (!envelope)
+    return (
+      <main className="pcb-loading">
+        <p>{error || "Loading board…"}</p>
+      </main>
+    );
+  const activeLayer = envelope.board.layers.find(
+    (layer) => layer.id === activeCopperLayerId,
+  );
+  const activeNet =
+    envelope.board.nets.find((net) => net.id === activeNetId) ?? null;
+  const selectedComponent =
+    envelope.board.components.find(
+      (component) => component.id === selectedComponentId,
+    ) ?? null;
+  return (
+    <main className="pcb-editor">
+      <header className="pcb-toolbar">
+        <button
+          className="brand"
+          type="button"
+          onClick={() => router.push("/")}
+        >
+          Daedalus
+        </button>
+        <strong>{envelope.board.name}</strong>
+        <div className="pcb-toolbar-actions">
+          <button
+            className={tool === "select" ? "pcb-tool active" : "pcb-tool"}
+            onClick={() => setTool("select")}
+          >
+            Select
+          </button>
+          <button
+            className={tool === "place" ? "pcb-tool active" : "pcb-tool"}
+            onClick={() => setTool("place")}
+          >
+            Place
+          </button>
+          <label className="pcb-component-select">
+            <span>Part</span>
+            <select
+              value={componentType}
+              onChange={(event) => setComponentType(event.target.value)}
+            >
+              {envelope.board.component_definitions.map((definition) => (
+                <option key={definition.id} value={definition.generic_type}>
+                  {definition.generic_type}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            className={tool === "route" ? "pcb-tool active" : "pcb-tool"}
+            onClick={() => setTool("route")}
+          >
+            Route
+          </button>
+          <label className="pcb-route-width">
+            <span>mm</span>
+            <input
+              aria-label="Route width in millimetres"
+              inputMode="decimal"
+              value={routeWidthMm}
+              onChange={(event) => setRouteWidthMm(event.target.value)}
+            />
+          </label>
+          <button
+            className={tool === "via" ? "pcb-tool active" : "pcb-tool"}
+            onClick={() => setTool("via")}
+          >
+            Via
+          </button>
+          <button
+            className={tool === "measure" ? "pcb-tool active" : "pcb-tool"}
+            onClick={() => {
+              measureStart.current = null;
+              setMeasurement(null);
+              setTool("measure");
+            }}
+          >
+            Measure
+          </button>
+          <label className="pcb-via-dimensions">
+            <span>Ø</span>
+            <input
+              aria-label="Via diameter in millimetres"
+              inputMode="decimal"
+              value={viaDiameterMm}
+              onChange={(event) => setViaDiameterMm(event.target.value)}
+            />
+            <span>drill</span>
+            <input
+              aria-label="Via drill in millimetres"
+              inputMode="decimal"
+              value={viaDrillMm}
+              onChange={(event) => setViaDrillMm(event.target.value)}
+            />
+          </label>
+          <button
+            className={viewMode === "2_5d" ? "pcb-tool active" : "pcb-tool"}
+            aria-pressed={viewMode === "2_5d"}
+            onClick={() =>
+              setViewMode((mode) => (mode === "2d" ? "2_5d" : "2d"))
+            }
+          >
+            {viewMode === "2d" ? "3D view" : "2D view"}
+          </button>
+          <button
+            className="pcb-tool"
+            onClick={undoEdit}
+            disabled={undo.length === 0}
+          >
+            Undo
+          </button>
+          <button
+            className="pcb-tool"
+            onClick={redoEdit}
+            disabled={redo.length === 0}
+          >
+            Redo
+          </button>
+          <button className="pcb-tool" onClick={() => void validate()}>
+            Validate
+          </button>
+          <button
+            className="button button-primary"
+            onClick={() => void save()}
+            disabled={saving || pending.length === 0}
+          >
+            {saving
+              ? "Saving…"
+              : pending.length
+                ? `Save ${pending.length}`
+                : "Saved"}
+          </button>
+        </div>
+      </header>
+      <aside className="pcb-sidebar">
+        <h2>Connectivity</h2>
+        <div className="pcb-net-create">
+          <input
+            value={newNet}
+            onChange={(event) => setNewNet(event.target.value)}
+            placeholder="Net name"
+            maxLength={160}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") addNet();
+            }}
+          />
+          <button className="pcb-tool" onClick={addNet}>
+            Add
+          </button>
+        </div>
+        <div className="pcb-net-list">
+          {envelope.board.nets.map((net) => (
+            <button
+              key={net.id}
+              className={activeNetId === net.id ? "pcb-net active" : "pcb-net"}
+              onClick={() => setActiveNetId(net.id)}
+            >
+              {net.name}
+            </button>
+          ))}
+        </div>
+        {activeNet ? (
+          <form
+            className="pcb-net-edit"
+            key={activeNet.id}
+            onSubmit={renameActiveNet}
+          >
+            <input
+              name="net_name"
+              defaultValue={activeNet.name}
+              maxLength={160}
+              aria-label="Active net name"
+            />
+            <button className="pcb-tool" type="submit">
+              Rename
+            </button>
+            <button
+              className="pcb-tool"
+              type="button"
+              onClick={deleteActiveNet}
+            >
+              Delete
+            </button>
+            <label className="field">
+              <span>Rule class</span>
+              <select
+                value={activeNet.class_id ?? ""}
+                onChange={(event) => assignActiveNetClass(event.target.value)}
+              >
+                <option value="">Default</option>
+                {(envelope.board.net_classes ?? []).map((netClass) => (
+                  <option key={netClass.id} value={netClass.id}>
+                    {netClass.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </form>
+        ) : null}
+        <h2>Rules</h2>
+        <form className="pcb-net-class-form" onSubmit={createNetClass}>
+          <label className="field">
+            <span>Class name</span>
+            <input name="name" maxLength={160} required />
+          </label>
+          <div>
+            <label className="field">
+              <span>
+                Track <em>mm</em>
+              </span>
+              <input
+                name="track_width_mm"
+                inputMode="decimal"
+                defaultValue="0.25"
+                required
+              />
+            </label>
+            <label className="field">
+              <span>
+                Clearance <em>mm</em>
+              </span>
+              <input
+                name="clearance_mm"
+                inputMode="decimal"
+                defaultValue="0.15"
+                required
+              />
+            </label>
+          </div>
+          <div>
+            <label className="field">
+              <span>
+                Via Ø <em>mm</em>
+              </span>
+              <input
+                name="via_diameter_mm"
+                inputMode="decimal"
+                defaultValue="0.6"
+                required
+              />
+            </label>
+            <label className="field">
+              <span>
+                Drill <em>mm</em>
+              </span>
+              <input
+                name="via_drill_mm"
+                inputMode="decimal"
+                defaultValue="0.3"
+                required
+              />
+            </label>
+          </div>
+          <button className="pcb-tool" type="submit">
+            Add rule class
+          </button>
+        </form>
+        <div className="pcb-net-class-list">
+          {(envelope.board.net_classes ?? []).map((netClass) => (
+            <div key={netClass.id}>
+              <span>
+                {netClass.name} ·{" "}
+                {(netClass.track_width_nm / NM_PER_MM).toFixed(3)} mm
+              </span>
+              <button
+                className="pcb-layer-visibility"
+                type="button"
+                onClick={() => deleteNetClass(netClass.id)}
+              >
+                Delete
+              </button>
+            </div>
+          ))}
+        </div>
+        <h2>Layers</h2>
+        {envelope.board.layers.map((layer) => (
+          <div className="pcb-layer-row" key={layer.id}>
+            {layer.enabled && layer.kind.startsWith("copper") ? (
+              <button
+                className={
+                  activeCopperLayerId === layer.id
+                    ? "pcb-layer pcb-layer-button active"
+                    : "pcb-layer pcb-layer-button"
+                }
+                aria-pressed={activeCopperLayerId === layer.id}
+                onClick={() => {
+                  setActiveCopperLayerId(layer.id);
+                  setError(`Active routing layer: ${layer.name}.`);
+                }}
+              >
+                <span />
+                {layer.name}
+              </button>
+            ) : (
+              <p className="pcb-layer">
+                <span />
+                {layer.name}
+              </p>
+            )}
+            <button
+              className="pcb-layer-visibility"
+              type="button"
+              aria-pressed={!hiddenLayerIds.has(layer.id)}
+              aria-label={`${hiddenLayerIds.has(layer.id) ? "Show" : "Hide"} ${layer.name}`}
+              onClick={() =>
+                setHiddenLayerIds((items) => {
+                  const next = new Set(items);
+                  if (next.has(layer.id)) next.delete(layer.id);
+                  else next.add(layer.id);
+                  return next;
+                })
+              }
+            >
+              {hiddenLayerIds.has(layer.id) ? "Show" : "Hide"}
+            </button>
+          </div>
+        ))}
+      </aside>
+      <section className="pcb-canvas-wrap">
+        {viewMode === "2_5d" ? (
+          <PcbThreeView board={envelope.board} />
+        ) : (
+          <canvas
+            ref={canvasRef}
+            className="pcb-canvas"
+            onPointerDown={pointerDown}
+            onPointerMove={pointerMove}
+            onPointerUp={pointerUp}
+            onWheel={wheel}
+            aria-label="PCB editor canvas"
+            role="application"
+          />
+        )}
+        <p className="pcb-status" aria-live="polite">
+          {error ||
+            `${tool === "route" ? "Route: click start and end points" : tool === "place" ? `Place ${componentType}: click a position` : tool === "via" ? "Place via: click a position" : tool === "measure" ? "Measure: click two points" : "Select tool"} · ${activeLayer ? `Layer ${activeLayer.name} · ` : ""}Grid 0.1 mm · Zoom ${Math.round(zoom * 100)}%`}
+        </p>
+      </section>
+      <aside className="pcb-properties">
+        <h2>Board</h2>
+        <dl>
+          <dt>Revision</dt>
+          <dd>{envelope.revision}</dd>
+          <dt>Tracks</dt>
+          <dd>{envelope.board.traces.length}</dd>
+          <dt>Vias</dt>
+          <dd>{envelope.board.vias.length}</dd>
+          <dt>Components</dt>
+          <dd>{envelope.board.components.length}</dd>
+        </dl>
+        <h2>Geometry</h2>
+        <div className="pcb-geometry">
+          <label className="field">
+            <span>
+              Outline vertices <em>integer nm JSON</em>
+            </span>
+            <textarea
+              aria-label="Board outline vertices in nanometres"
+              value={outlineVerticesText}
+              onChange={(event) => setOutlineVerticesText(event.target.value)}
+              spellCheck={false}
+            />
+          </label>
+          <button className="pcb-tool" type="button" onClick={queueOutline}>
+            Queue outline
+          </button>
+        </div>
+        <h2>Component</h2>
+        {selectedComponent ? (
+          <form
+            className="pcb-property-form"
+            key={selectedComponent.id}
+            onSubmit={updateComponentProperties}
+          >
+            <p>{selectedComponent.reference}</p>
+            <label className="field">
+              <span>Value</span>
+              <input
+                name="value"
+                defaultValue={selectedComponent.value}
+                maxLength={1000}
+              />
+            </label>
+            <label className="field">
+              <span>
+                Manufacturer <em>Optional</em>
+              </span>
+              <input
+                name="manufacturer"
+                defaultValue={selectedComponent.properties.manufacturer ?? ""}
+                maxLength={1000}
+              />
+            </label>
+            <button className="pcb-tool" type="submit">
+              Queue properties
+            </button>
+            <div className="pcb-terminal-list">
+              {envelope.board.terminals
+                .filter(
+                  (terminal) => terminal.component_id === selectedComponent.id,
+                )
+                .map((terminal, index) => (
+                  <label key={terminal.id} className="field">
+                    <span>Pad {index + 1} net</span>
+                    <select
+                      value={terminal.net_id ?? ""}
+                      onChange={(event) =>
+                        assignTerminalNet(terminal.id, event.target.value)
+                      }
+                    >
+                      <option value="">Unassigned</option>
+                      {envelope.board.nets.map((net) => (
+                        <option key={net.id} value={net.id}>
+                          {net.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+            </div>
+          </form>
+        ) : (
+          <p>Select a component to edit its properties.</p>
+        )}
+        <h2>Validation</h2>
+        {issues.length ? (
+          <ul className="pcb-issues">
+            {issues.map((issue, index) => (
+              <li key={`${issue.severity}-${issue.message_code}-${index}`}>
+                <button type="button" onClick={() => focusIssue(issue)}>
+                  {issue.severity}: {issue.human_message}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p>Run validation to inspect the authoritative results.</p>
+        )}
+        <p>All changes remain local until saved as an immutable revision.</p>
+      </aside>
+    </main>
+  );
 }
