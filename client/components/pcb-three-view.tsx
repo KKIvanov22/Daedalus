@@ -194,12 +194,16 @@ export function PcbThreeView({ board }: { board: CanonicalBoard }) {
       if (layer?.kind !== "silkscreen" || graphic.points.length < 2)
         continue;
       const z = layer.name.startsWith("B.") ? -1.675 : 0.075;
-      for (let index = 1; index < graphic.points.length; index += 1)
+      const segmentCount =
+        graphic.kind === "polygon"
+          ? graphic.points.length
+          : graphic.points.length - 1;
+      for (let index = 0; index < segmentCount; index += 1)
         scene.add(
           new THREE.Line(
             lineGeometry(
-              graphic.points[index - 1],
               graphic.points[index],
+              graphic.points[(index + 1) % graphic.points.length],
               minX,
               minY,
               z,
