@@ -22,6 +22,8 @@ class KicadImporterTests(unittest.TestCase):
         self.assertEqual(len(board.footprint_definitions), 1)
         self.assertEqual(board.components[0].footprint_id, board.footprint_definitions[0].id)
         self.assertEqual(report.source_format, "kicad_pcb")
+        self.assertEqual(dict((item.name, item.status) for item in report.features)["through_vias"], "supported")
+        self.assertEqual(dict((item.name, item.status) for item in report.features)["zones_and_arcs"], "unsupported")
         self.assertFalse(any(item.message_code == "malformed_outline" for item in validate_board(board).violations))
 
     def test_rejects_non_kicad_and_unbounded_outline(self):
@@ -52,3 +54,8 @@ class KicadImporterTests(unittest.TestCase):
         self.assertEqual(len(board.graphics), 1)
         self.assertEqual(board.graphics[0].stroke_width_nm, 100_000)
         self.assertEqual(board.layers[[layer.id for layer in board.layers].index(board.graphics[0].layer_id)].name, "B.SilkS")
+
+    def test_reports_and_excludes_non_through_vias(self):
+        board, report = import_kicad_pcb(PCB.replace(b'(gr_rect (start 0 0)', b'(via blind (at 5 5) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 1))\n (gr_rect (start 0 0)'))
+        self.assertEqual(board.vias, [])
+        self.assertIn("1 non-through via(s) were not imported.", report.fidelity_warnings)

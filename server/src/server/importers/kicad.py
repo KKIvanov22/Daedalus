@@ -7,7 +7,7 @@ import re
 import uuid
 from math import cos, radians, sin
 from dataclasses import dataclass
-from typing import Iterator
+from typing import Iterator, Literal
 
 from server.domain.board import Board, ComponentDefinition, ComponentInstance, Graphic, GraphicKind, Layer, LayerKind, Net, PadTerminal, PadDefinition, FootprintDefinition, PinDefinition, PinElectricalType, Trace, Via, ViaType
 from server.domain.geometry import LineSegment, Point2D, Polygon
@@ -24,6 +24,15 @@ class KicadImportError(ValueError):
 
 
 @dataclass(frozen=True, slots=True)
+class ImportFeature:
+    """A user-visible, machine-readable statement of import fidelity."""
+
+    name: str
+    status: Literal["supported", "partially_supported", "unsupported", "lossy"]
+    detail: str
+
+
+@dataclass(frozen=True, slots=True)
 class ImportReport:
     source_format: str
     fidelity_warnings: tuple[str, ...]
@@ -31,6 +40,7 @@ class ImportReport:
     nets_imported: int
     traces_imported: int
     vias_imported: int
+    features: tuple[ImportFeature, ...] = ()
 
 
 def _tokens(text: str) -> Iterator[str]:
@@ -155,8 +165,12 @@ def import_kicad_pcb(payload: bytes, *, source_name: str = "board.kicad_pcb") ->
         if not all((start, end, width, layer, net)) or str(layer[1]) not in layer_name_to_id or str(net[1]) not in net_by_number: continue
         try: traces.append(Trace(_id(namespace, "trace", str(index)), net_by_number[str(net[1])].id, layer_name_to_id[str(layer[1])], to_nm(str(width[1])), (LineSegment(_point(start), _point(end)),)))
         except (IndexError, UnitError, KicadImportError): continue
-    vias: list[Via] = []
+    vias: list[Via] = []; unsupported_via_count = 0
     for index, item in enumerate(_entries(tree, "via")):
+        declared_type = str(item[1]) if len(item) > 1 and isinstance(item[1], str) else "through"
+        if declared_type != "through":
+            unsupported_via_count += 1
+            continue
         at, size, drill, layers_item, net = _one(item, "at"), _one(item, "size"), _one(item, "drill"), _one(item, "layers"), _one(item, "net")
         if not all((at, size, drill, layers_item, net)) or len(layers_item) < 3 or str(net[1]) not in net_by_number: continue
         start, end = layer_name_to_id.get(str(layers_item[1])), layer_name_to_id.get(str(layers_item[2]))
@@ -171,7 +185,31 @@ def import_kicad_pcb(payload: bytes, *, source_name: str = "board.kicad_pcb") ->
     nets = [Net(net.id, net.name, tuple(membership[net.id])) for net in nets]
     graphics = _silkscreen_graphics(tree, namespace, layer_name_to_id)
     board = Board(_id(namespace, "board"), source_name, outline, layers, nets, terminals, traces, vias, components=components, component_definitions=definitions, footprint_definitions=footprints, cutouts=cutouts, graphics=graphics)
-    report = ImportReport("kicad_pcb", ("Zones, arcs, and unsupported fabrication geometry are retained only in the source package in MVP.",), len(components), len(nets), len(traces), len(vias))
+    report = ImportReport(
+        "kicad_pcb",
+        (
+            "Zones, arcs, and unsupported fabrication geometry were not imported into the editable board.",
+            *(
+                (f"{unsupported_via_count} non-through via(s) were not imported.",)
+                if unsupported_via_count
+                else ()
+            ),
+        ),
+        len(components),
+        len(nets),
+        len(traces),
+        len(vias),
+        (
+            ImportFeature("layers", "supported", "Layer stack and copper layer mapping"),
+            ImportFeature("components_and_pads", "supported", "Footprints, component instances, pads, and terminal mapping"),
+            ImportFeature("nets_and_tracks", "supported", "Named nets and straight track segments"),
+            ImportFeature("through_vias", "supported", "Through vias spanning imported layers"),
+            ImportFeature("blind_buried_microvias", "unsupported", "Non-through vias are reported and excluded from the editable board"),
+            ImportFeature("board_geometry", "partially_supported", "Simple Edge.Cuts outlines and rectangular cutouts"),
+            ImportFeature("graphics", "partially_supported", "Root-level silkscreen line graphics"),
+            ImportFeature("zones_and_arcs", "unsupported", "Copper zones, arc geometry, and complex fabrication primitives"),
+        ),
+    )
     return board, report
 
 

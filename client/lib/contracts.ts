@@ -129,6 +129,11 @@ export type BoardEnvelope = {
     nets_imported: number;
     traces_imported: number;
     vias_imported: number;
+    features?: Array<{
+      name: string;
+      status: "supported" | "partially_supported" | "unsupported" | "lossy";
+      detail: string;
+    }>;
   };
 };
 export type ProjectComponentDefinitionVersion = {

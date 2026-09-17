@@ -2170,6 +2170,15 @@ export function PcbEditor({
                 <li key={warning}>{warning}</li>
               ))}
             </ul>
+            {envelope.import_report.features?.length ? (
+              <ul>
+                {envelope.import_report.features.map((feature) => (
+                  <li key={feature.name}>
+                    {feature.name.replaceAll("_", " ")}: {feature.status.replaceAll("_", " ")} — {feature.detail}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
           </section>
         ) : null}
       </aside>
