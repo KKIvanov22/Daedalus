@@ -1164,6 +1164,14 @@ export function PcbEditor({
       );
     }
   }
+  function deleteGraphic(graphicId: string) {
+    if (!envelope) return;
+    enqueue(
+      { operation_id: uuid(), operation_version: 1, type: "delete_graphic", payload: { graphic_id: graphicId } },
+      { ...envelope.board, graphics: (envelope.board.graphics ?? []).filter((graphic) => graphic.id !== graphicId) },
+    );
+    setError("Graphic queued for removal.");
+  }
   function pointerDown(event: PointerEvent<HTMLCanvasElement>) {
     event.currentTarget.focus();
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -2250,7 +2258,19 @@ export function PcbEditor({
           <dd>{envelope.board.vias.length}</dd>
           <dt>Components</dt>
           <dd>{envelope.board.components.length}</dd>
+          <dt>Graphics</dt>
+          <dd>{(envelope.board.graphics ?? []).length}</dd>
         </dl>
+        {(envelope.board.graphics ?? []).length ? (
+          <section aria-label="Board graphics">
+            <h2>Graphics</h2>
+            {(envelope.board.graphics ?? []).map((graphic, index) => (
+              <button className="pcb-tool" key={graphic.id} type="button" onClick={() => deleteGraphic(graphic.id)}>
+                Delete line {index + 1}
+              </button>
+            ))}
+          </section>
+        ) : null}
         <h2>Geometry</h2>
         <div className="pcb-geometry">
           <label className="field">
