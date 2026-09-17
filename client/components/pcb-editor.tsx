@@ -1748,7 +1748,10 @@ export function PcbEditor({
             <span>Part</span>
             <select
               value={componentType}
-              onChange={(event) => setComponentType(event.target.value)}
+              onChange={(event) => {
+                setComponentType(event.target.value);
+                setPlaceFromCatalog(false);
+              }}
             >
               {envelope.board.component_definitions.map((definition) => (
                 <option key={definition.id} value={definition.generic_type}>
@@ -1757,6 +1760,63 @@ export function PcbEditor({
               ))}
             </select>
           </label>
+          {catalogComponents.length && catalogFootprints.length ? (
+            <>
+              <label className="pcb-component-select">
+                <span>Library component</span>
+                <select
+                  aria-label="Project library component version"
+                  value={catalogComponentVersionId}
+                  onChange={(event) => {
+                    setCatalogComponentVersionId(event.target.value);
+                    setPlaceFromCatalog(true);
+                    setTool("place");
+                  }}
+                >
+                  {catalogComponents.map((component) => (
+                    <option
+                      key={component.component_definition_version_id}
+                      value={component.component_definition_version_id}
+                    >
+                      {component.name} v{component.version}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="pcb-component-select">
+                <span>Footprint</span>
+                <select
+                  aria-label="Project library footprint version"
+                  value={catalogFootprintVersionId}
+                  onChange={(event) => {
+                    setCatalogFootprintVersionId(event.target.value);
+                    setPlaceFromCatalog(true);
+                    setTool("place");
+                  }}
+                >
+                  {catalogFootprints.map((footprint) => (
+                    <option
+                      key={footprint.footprint_definition_version_id}
+                      value={footprint.footprint_definition_version_id}
+                    >
+                      {footprint.name} v{footprint.version}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                className={placeFromCatalog ? "pcb-tool active" : "pcb-tool"}
+                type="button"
+                aria-pressed={placeFromCatalog}
+                onClick={() => {
+                  setPlaceFromCatalog(true);
+                  setTool("place");
+                }}
+              >
+                Library
+              </button>
+            </>
+          ) : null}
           <button
             className={tool === "route" ? "pcb-tool active" : "pcb-tool"}
             onClick={() => setTool("route")}
