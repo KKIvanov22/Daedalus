@@ -17,6 +17,32 @@ function boardShaderMaterial() {
   });
 }
 
+function solderMaskShaderMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      base: { value: new THREE.Color("#176348") },
+      opacity: { value: 0.64 },
+    },
+    vertexShader:
+      "varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}",
+    fragmentShader:
+      "uniform vec3 base; uniform float opacity; varying vec2 vUv; void main(){float grain=sin(vUv.x*340.0+sin(vUv.y*23.0))*sin(vUv.y*280.0)*0.018; float gloss=pow(1.0-abs(vUv.y*2.0-1.0),3.0)*0.035; gl_FragColor=vec4(base+grain+gloss,opacity);}",
+  });
+}
+
+function copperShaderMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { base: { value: new THREE.Color("#d69e52") } },
+    vertexShader:
+      "varying vec3 vNormal; varying vec3 vViewPosition; void main(){vNormal=normalize(normalMatrix*normal);vec4 viewPosition=modelViewMatrix*vec4(position,1.0);vViewPosition=-viewPosition.xyz;gl_Position=projectionMatrix*viewPosition;}",
+    fragmentShader:
+      "uniform vec3 base; varying vec3 vNormal; varying vec3 vViewPosition; void main(){float facing=clamp(dot(normalize(vNormal),normalize(vViewPosition)),0.0,1.0);float highlight=pow(1.0-facing,3.0)*0.42;vec3 copper=base*(0.72+facing*0.38)+highlight;gl_FragColor=vec4(copper,1.0);}",
+  });
+}
+
 function lineGeometry(
   start: PointNm,
   end: PointNm,
@@ -103,19 +129,14 @@ export function PcbThreeView({ board }: { board: CanonicalBoard }) {
     );
     substrate.position.z = -1.6;
     scene.add(substrate);
-    const maskMaterial = new THREE.MeshStandardMaterial({
-      color: "#176348",
-      transparent: true,
-      opacity: 0.64,
-      roughness: 0.6,
-      side: THREE.DoubleSide,
-    });
+    const maskMaterial = solderMaskShaderMaterial();
     for (const z of [0.018, -1.618]) {
       const mask = new THREE.Mesh(new THREE.ShapeGeometry(shape), maskMaterial);
       mask.position.z = z;
       scene.add(mask);
     }
-    const copperMaterial = new THREE.LineBasicMaterial({ color: "#d69e52" }),
+    const copperSurfaceMaterial = copperShaderMaterial(),
+      copperMaterial = new THREE.LineBasicMaterial({ color: "#d69e52" }),
       silkMaterial = new THREE.LineBasicMaterial({ color: "#edf7f1" });
     const copperLayers = board.layers
       .filter((layer) => layer.enabled && layer.kind.startsWith("copper"))
@@ -146,11 +167,7 @@ export function PcbThreeView({ board }: { board: CanonicalBoard }) {
           0.035,
           20,
         ),
-        new THREE.MeshStandardMaterial({
-          color: "#d69e52",
-          metalness: 0.25,
-          roughness: 0.55,
-        }),
+        copperSurfaceMaterial,
       );
       pad.position.set(
         (terminal.position.x - minX) / NM_PER_MM,
@@ -163,11 +180,7 @@ export function PcbThreeView({ board }: { board: CanonicalBoard }) {
       const radius = via.diameter_nm / NM_PER_MM / 2;
       const barrel = new THREE.Mesh(
         new THREE.CylinderGeometry(radius, radius, 1.78, 20),
-        new THREE.MeshStandardMaterial({
-          color: "#c78b45",
-          metalness: 0.3,
-          roughness: 0.5,
-        }),
+        copperSurfaceMaterial,
       );
       barrel.position.set(
         (via.position.x - minX) / NM_PER_MM,
