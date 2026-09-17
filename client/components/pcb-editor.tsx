@@ -1625,6 +1625,79 @@ export function PcbEditor({
     setSelectedComponentIds(new Set([componentId]));
     setTool("select");
   }
+  async function createLibraryComponent(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget),
+      name = String(values.get("name") ?? "").trim(),
+      genericType = String(values.get("generic_type") ?? "").trim();
+    if (!name || !genericType) {
+      setError("Provide both a component name and a type.");
+      return;
+    }
+    try {
+      const created = await clientApi.createComponentDefinition(projectId, {
+        name,
+        payload: {
+          generic_type: genericType,
+          pins: ["1", "2"].map((number) => ({
+            pin_id: uuid(),
+            number,
+            electrical_type: "passive",
+          })),
+        },
+      });
+      setCatalogComponents((items) => [...items, created]);
+      setCatalogComponentVersionId(created.component_definition_version_id);
+      setPlaceFromCatalog(true);
+      event.currentTarget.reset();
+      setError(`Created ${created.name} v${created.version}.`);
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Unable to create the library component.",
+      );
+    }
+  }
+  async function createLibraryFootprint(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = String(
+      new FormData(event.currentTarget).get("name") ?? "",
+    ).trim();
+    if (!name) {
+      setError("Provide a footprint name.");
+      return;
+    }
+    try {
+      const created = await clientApi.createFootprintDefinition(projectId, {
+        name,
+        payload: {
+          name,
+          pads: ["1", "2"].map((number, index) => ({
+            pad_id: uuid(),
+            number,
+            x_nm: index ? 1_270_000 : -1_270_000,
+            y_nm: 0,
+            size_x_nm: 1_500_000,
+            size_y_nm: 1_500_000,
+            drill_nm: 800_000,
+            copper_sides: ["top", "bottom"],
+          })),
+        },
+      });
+      setCatalogFootprints((items) => [...items, created]);
+      setCatalogFootprintVersionId(created.footprint_definition_version_id);
+      setPlaceFromCatalog(true);
+      event.currentTarget.reset();
+      setError(`Created ${created.name} v${created.version}.`);
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Unable to create the library footprint.",
+      );
+    }
+  }
   function undoEdit() {
     const item = undo.at(-1);
     if (!item || !envelope) return;
@@ -2193,6 +2266,39 @@ export function PcbEditor({
         ) : (
           <p>Select a component to edit its properties.</p>
         )}
+        <h2>Project library</h2>
+        <form className="pcb-property-form" onSubmit={createLibraryComponent}>
+          <label className="field">
+            <span>Component name</span>
+            <input name="name" maxLength={160} required />
+          </label>
+          <label className="field">
+            <span>Generic type</span>
+            <input
+              name="generic_type"
+              maxLength={160}
+              placeholder="connector"
+              required
+            />
+          </label>
+          <button className="pcb-tool" type="submit">
+            Create two-pin component
+          </button>
+        </form>
+        <form className="pcb-property-form" onSubmit={createLibraryFootprint}>
+          <label className="field">
+            <span>Footprint name</span>
+            <input
+              name="name"
+              maxLength={160}
+              placeholder="Connector-TH-2"
+              required
+            />
+          </label>
+          <button className="pcb-tool" type="submit">
+            Create 2.54 mm two-pad footprint
+          </button>
+        </form>
         <h2>Validation</h2>
         {issues.length ? (
           <ul className="pcb-issues">

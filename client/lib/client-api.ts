@@ -1,7 +1,20 @@
-import type { BoardEnvelope, PcbOperation, Project, ProjectComponentDefinitionVersion, ProjectFootprintDefinitionVersion, User } from "@/lib/contracts";
+import type {
+  BoardEnvelope,
+  CreateProjectComponentDefinition,
+  CreateProjectFootprintDefinition,
+  PcbOperation,
+  Project,
+  ProjectComponentDefinitionVersion,
+  ProjectFootprintDefinitionVersion,
+  User,
+} from "@/lib/contracts";
 
 export class ClientApiError extends Error {
-  constructor(message: string, public readonly status: number, public readonly retryAfter?: string | null) {
+  constructor(
+    message: string,
+    public readonly status: number,
+    public readonly retryAfter?: string | null,
+  ) {
     super(message);
     this.name = "ClientApiError";
   }
@@ -10,34 +23,167 @@ export class ClientApiError extends Error {
 async function request<T>(path: string, init?: RequestInit) {
   let response: Response;
   try {
-    response = await fetch(path, { ...init, credentials: "same-origin", headers: { Accept: "application/json", ...init?.headers } });
+    response = await fetch(path, {
+      ...init,
+      credentials: "same-origin",
+      headers: { Accept: "application/json", ...init?.headers },
+    });
   } catch {
-    throw new ClientApiError("Unable to reach the application. Please check your connection.", 503);
+    throw new ClientApiError(
+      "Unable to reach the application. Please check your connection.",
+      503,
+    );
   }
-  const payload = (await response.json().catch(() => ({}))) as { error?: string } & T;
-  if (!response.ok) throw new ClientApiError(payload.error ?? "Something went wrong. Please try again.", response.status, response.headers.get("Retry-After"));
+  const payload = (await response.json().catch(() => ({}))) as {
+    error?: string;
+  } & T;
+  if (!response.ok)
+    throw new ClientApiError(
+      payload.error ?? "Something went wrong. Please try again.",
+      response.status,
+      response.headers.get("Retry-After"),
+    );
   return payload;
 }
 
 export const clientApi = {
-  session: async () => (await request<{ user: User }>("/api/auth/session")).user,
-  login: (payload: { email: string; password: string; cookie_consent: boolean }) => request<{ user: User }>("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }),
-  register: (payload: { email: string; username: string; display_name: string; password: string; cookie_consent: boolean }) => request<{ user: User }>("/api/auth/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }),
-  logout: () => request<Record<string, never>>("/api/auth/logout", { method: "POST" }),
-  projects: async () => (await request<{ projects: Project[] }>("/api/projects")).projects,
-  createProject: async (payload: { name: string; description: string }) => (await request<{ project: Project }>("/api/projects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })).project,
-  createBoard: (projectId: string, payload: { name: string; width_nm: number; height_nm: number }) => request<BoardEnvelope>(`/api/projects/${projectId}/boards`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, template: "two_layer_rectangular" }) }),
-  componentDefinitions: (projectId: string) => request<ProjectComponentDefinitionVersion[]>(`/api/projects/${projectId}/component-definitions`),
-  footprintDefinitions: (projectId: string) => request<ProjectFootprintDefinitionVersion[]>(`/api/projects/${projectId}/footprint-definitions`),
+  session: async () =>
+    (await request<{ user: User }>("/api/auth/session")).user,
+  login: (payload: {
+    email: string;
+    password: string;
+    cookie_consent: boolean;
+  }) =>
+    request<{ user: User }>("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  register: (payload: {
+    email: string;
+    username: string;
+    display_name: string;
+    password: string;
+    cookie_consent: boolean;
+  }) =>
+    request<{ user: User }>("/api/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  logout: () =>
+    request<Record<string, never>>("/api/auth/logout", { method: "POST" }),
+  projects: async () =>
+    (await request<{ projects: Project[] }>("/api/projects")).projects,
+  createProject: async (payload: { name: string; description: string }) =>
+    (
+      await request<{ project: Project }>("/api/projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      })
+    ).project,
+  createBoard: (
+    projectId: string,
+    payload: { name: string; width_nm: number; height_nm: number },
+  ) =>
+    request<BoardEnvelope>(`/api/projects/${projectId}/boards`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...payload, template: "two_layer_rectangular" }),
+    }),
+  componentDefinitions: (projectId: string) =>
+    request<ProjectComponentDefinitionVersion[]>(
+      `/api/projects/${projectId}/component-definitions`,
+    ),
+  footprintDefinitions: (projectId: string) =>
+    request<ProjectFootprintDefinitionVersion[]>(
+      `/api/projects/${projectId}/footprint-definitions`,
+    ),
+  createComponentDefinition: (
+    projectId: string,
+    payload: CreateProjectComponentDefinition,
+  ) =>
+    request<ProjectComponentDefinitionVersion>(
+      `/api/projects/${projectId}/component-definitions`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+    ),
+  createFootprintDefinition: (
+    projectId: string,
+    payload: CreateProjectFootprintDefinition,
+  ) =>
+    request<ProjectFootprintDefinitionVersion>(
+      `/api/projects/${projectId}/footprint-definitions`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+    ),
   board: (boardId: string) => request<BoardEnvelope>(`/api/boards/${boardId}`),
-  commitBoard: (boardId: string, baseRevisionId: string, operations: PcbOperation[]) => request<{ revision_id: string; revision: number; issues: unknown[] }>(`/api/boards/${boardId}/commits`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ base_revision_id: baseRevisionId, client_commit_id: crypto.randomUUID(), operations }) }),
-  validateBoard: (boardId: string) => request<{ validation_run_id: string; status: string; revision: number }>(`/api/boards/${boardId}/validation`, { method: "POST" }),
-  validationRun: (runId: string) => request<{ violations: Array<{ human_message: string; severity: string; message_code: string; entity_ids?: string[]; location?: [number, number] | null }> }>(`/api/validation-runs/${runId}`),
+  commitBoard: (
+    boardId: string,
+    baseRevisionId: string,
+    operations: PcbOperation[],
+  ) =>
+    request<{ revision_id: string; revision: number; issues: unknown[] }>(
+      `/api/boards/${boardId}/commits`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          base_revision_id: baseRevisionId,
+          client_commit_id: crypto.randomUUID(),
+          operations,
+        }),
+      },
+    ),
+  validateBoard: (boardId: string) =>
+    request<{ validation_run_id: string; status: string; revision: number }>(
+      `/api/boards/${boardId}/validation`,
+      { method: "POST" },
+    ),
+  validationRun: (runId: string) =>
+    request<{
+      violations: Array<{
+        human_message: string;
+        severity: string;
+        message_code: string;
+        entity_ids?: string[];
+        location?: [number, number] | null;
+      }>;
+    }>(`/api/validation-runs/${runId}`),
   importKicad: async (projectId: string, file: File) => {
     let response: Response;
-    try { response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/imports`, { method: "POST", credentials: "same-origin", headers: { "X-Source-Filename": file.name }, body: file }); } catch { throw new ClientApiError("Unable to reach the application. Please check your connection.", 503); }
-    const payload = (await response.json().catch(() => ({}))) as { error?: string; board_id?: string };
-    if (!response.ok || !payload.board_id) throw new ClientApiError(payload.error ?? "Unable to import this board.", response.status);
+    try {
+      response = await fetch(
+        `/api/projects/${encodeURIComponent(projectId)}/imports`,
+        {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "X-Source-Filename": file.name },
+          body: file,
+        },
+      );
+    } catch {
+      throw new ClientApiError(
+        "Unable to reach the application. Please check your connection.",
+        503,
+      );
+    }
+    const payload = (await response.json().catch(() => ({}))) as {
+      error?: string;
+      board_id?: string;
+    };
+    if (!response.ok || !payload.board_id)
+      throw new ClientApiError(
+        payload.error ?? "Unable to import this board.",
+        response.status,
+      );
     return payload.board_id;
   },
 };
