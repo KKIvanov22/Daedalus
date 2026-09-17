@@ -122,6 +122,14 @@ export type BoardEnvelope = {
   revision_id: string;
   revision: number;
   board: CanonicalBoard;
+  import_report?: {
+    source_format: string;
+    fidelity_warnings: string[];
+    components_imported: number;
+    nets_imported: number;
+    traces_imported: number;
+    vias_imported: number;
+  };
 };
 export type ProjectComponentDefinitionVersion = {
   component_definition_id: string;

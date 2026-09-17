@@ -65,7 +65,9 @@ class PcbService:
         next_board.revision = current.revision + 1
         report = validate_board(next_board)
         if not commit_is_structurally_safe(report): raise CommandError("Commit violates canonical board structure")
-        revision = PcbBoardRevision(board_id=board.board_id, revision=next_board.revision, source_format="daedalus", source_filename="native", canonical_payload=to_payload(next_board), import_report={}, parent_revision_id=current.revision_id, client_commit_id=client_commit_id)
+        # Import provenance is revision-bound evidence. Keep it with descendants
+        # so a user can still inspect fidelity limitations after editing an import.
+        revision = PcbBoardRevision(board_id=board.board_id, revision=next_board.revision, source_format=current.source_format, source_filename=current.source_filename, canonical_payload=to_payload(next_board), import_report=current.import_report, parent_revision_id=current.revision_id, client_commit_id=client_commit_id)
         revision.operations = [PcbBoardRevisionOperation(operation_id=uuid.UUID(str(operation["operation_id"])), sequence=index, operation_type=str(operation["type"]), payload=operation["payload"]) for index, operation in enumerate(materialized_operations)]
         run = self._run(revision, report)
         board.current_revision = next_board.revision

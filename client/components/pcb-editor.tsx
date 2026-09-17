@@ -2159,6 +2159,19 @@ export function PcbEditor({
             </button>
           </div>
         ))}
+        {envelope.import_report?.fidelity_warnings.length ? (
+          <section aria-label="Import fidelity report">
+            <h2>Import fidelity</h2>
+            <p>
+              Source: {envelope.import_report.source_format.replaceAll("_", " ")}
+            </p>
+            <ul>
+              {envelope.import_report.fidelity_warnings.map((warning) => (
+                <li key={warning}>{warning}</li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
       </aside>
       <section className="pcb-canvas-wrap">
         {viewMode === "2_5d" ? (

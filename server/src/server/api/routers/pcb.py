@@ -108,7 +108,7 @@ def get_board(board_id: uuid.UUID, request: Request, current_user: CurrentUser, 
     etag = f'"{revision.revision_id}"'
     if request.headers.get("if-none-match") == etag: return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers={"ETag": etag, "Cache-Control": "private, max-age=0, must-revalidate"})
     from fastapi.responses import JSONResponse
-    return JSONResponse({"board_id": str(board.board_id), "project_id": str(board.project_id), "revision_id": str(revision.revision_id), "revision": revision.revision, "board": revision.canonical_payload}, headers={"ETag": etag, "Cache-Control": "private, max-age=0, must-revalidate"})
+    return JSONResponse({"board_id": str(board.board_id), "project_id": str(board.project_id), "revision_id": str(revision.revision_id), "revision": revision.revision, "board": revision.canonical_payload, "import_report": revision.import_report}, headers={"ETag": etag, "Cache-Control": "private, max-age=0, must-revalidate"})
 
 @router.get("/boards/{board_id}/revisions")
 def get_revisions(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
