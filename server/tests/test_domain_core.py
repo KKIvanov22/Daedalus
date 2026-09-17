@@ -28,6 +28,6 @@ class DomainCoreTests(unittest.TestCase):
 
     def test_default_template_has_explicit_physical_stackup(self) -> None:
         board = rectangular_two_layer_board("stackup", 100_000_000, 80_000_000)
-        self.assertEqual([layer.name for layer in board.layers], ["F.Cu", "Core", "B.Cu", "Edge.Cuts"])
-        self.assertEqual(board.layers[1].material, "FR-4")
-        self.assertEqual(board.layers[1].dielectric_constant, 4.2)
+        self.assertEqual([layer.name for layer in board.layers], ["F.Cu", "F.SilkS", "Core", "B.Cu", "B.SilkS", "Edge.Cuts"])
+        self.assertEqual(next(layer for layer in board.layers if layer.name == "Core").material, "FR-4")
+        self.assertEqual(next(layer for layer in board.layers if layer.name == "Core").dielectric_constant, 4.2)
