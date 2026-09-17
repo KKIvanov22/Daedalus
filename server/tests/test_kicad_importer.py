@@ -56,9 +56,11 @@ class KicadImporterTests(unittest.TestCase):
         self.assertEqual(board.layers[[layer.id for layer in board.layers].index(board.graphics[0].layer_id)].name, "B.SilkS")
 
     def test_imports_silkscreen_rectangle(self):
-        board, _ = import_kicad_pcb(PCB.replace(b'(gr_rect (start 0 0)', b'(gr_rect (start 1 2) (end 3 4) (stroke (width 0.1) (type default)) (fill none) (layer "B.SilkS"))\n (gr_rect (start 0 0)'))
+        board, report = import_kicad_pcb(PCB.replace(b'(gr_rect (start 0 0)', b'(gr_rect (start 1 2) (end 3 4) (stroke (width 0.1) (type default)) (fill none) (layer "B.SilkS"))\n (gr_rect (start 0 0)'))
         self.assertEqual(board.graphics[0].kind.value, "polygon")
         self.assertEqual(len(board.graphics[0].points), 4)
+        features = {item.name: item for item in report.features}
+        self.assertEqual(features["graphics"].detail, "Root-level silkscreen line and rectangle graphics")
 
     def test_reports_and_excludes_non_through_vias(self):
         board, report = import_kicad_pcb(PCB.replace(b'(gr_rect (start 0 0)', b'(via blind (at 5 5) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 1))\n (gr_rect (start 0 0)'))

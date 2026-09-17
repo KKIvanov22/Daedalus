@@ -216,7 +216,7 @@ def import_kicad_pcb(payload: bytes, *, source_name: str = "board.kicad_pcb") ->
             ImportFeature("through_vias", "supported", "Through vias spanning imported layers"),
             ImportFeature("blind_buried_microvias", "unsupported", "Non-through vias are reported and excluded from the editable board"),
             ImportFeature("board_geometry", "partially_supported", "Simple Edge.Cuts outlines and rectangular cutouts"),
-            ImportFeature("graphics", "partially_supported", "Root-level silkscreen line graphics"),
+            ImportFeature("graphics", "partially_supported", "Root-level silkscreen line and rectangle graphics"),
             ImportFeature("zones_and_arcs", "unsupported", "Copper zones, arc geometry, and complex fabrication primitives"),
         ),
     )
