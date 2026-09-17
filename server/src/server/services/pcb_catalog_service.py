@@ -67,6 +67,18 @@ class PcbCatalogService:
     def footprint_versions(self, project_id: uuid.UUID) -> list[ProjectFootprintDefinitionVersion]:
         return list(self.db.scalars(select(ProjectFootprintDefinitionVersion).join(ProjectFootprintDefinitionVersion.definition).where(ProjectFootprintDefinition.project_id == project_id).options(selectinload(ProjectFootprintDefinitionVersion.definition)).order_by(ProjectFootprintDefinition.name.asc(), ProjectFootprintDefinitionVersion.version.desc())))
 
+    def component_version(self, project_id: uuid.UUID, version_id: uuid.UUID) -> ProjectComponentDefinitionVersion:
+        version = self.db.scalar(select(ProjectComponentDefinitionVersion).join(ProjectComponentDefinitionVersion.definition).where(ProjectComponentDefinitionVersion.component_definition_version_id == version_id, ProjectComponentDefinition.project_id == project_id).options(selectinload(ProjectComponentDefinitionVersion.definition)))
+        if version is None:
+            raise CatalogNotFoundError("Component definition version not found")
+        return version
+
+    def footprint_version(self, project_id: uuid.UUID, version_id: uuid.UUID) -> ProjectFootprintDefinitionVersion:
+        version = self.db.scalar(select(ProjectFootprintDefinitionVersion).join(ProjectFootprintDefinitionVersion.definition).where(ProjectFootprintDefinitionVersion.footprint_definition_version_id == version_id, ProjectFootprintDefinition.project_id == project_id).options(selectinload(ProjectFootprintDefinitionVersion.definition)))
+        if version is None:
+            raise CatalogNotFoundError("Footprint definition version not found")
+        return version
+
     def _next_version(self, version_type: type[Version], foreign_key: str, definition_id: uuid.UUID) -> int:
         versions = self.db.scalars(select(version_type.version).where(getattr(version_type, foreign_key) == definition_id).order_by(version_type.version.desc()).limit(1))
         current = next(iter(versions), 0)

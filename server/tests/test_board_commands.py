@@ -91,6 +91,19 @@ class BoardCommandTests(unittest.TestCase):
         self.assertEqual(moved.components[0].position.x, 20_000_000)
         self.assertNotEqual({terminal.position.x for terminal in placed.terminals}, {terminal.position.x for terminal in moved.terminals})
 
+    def test_adds_immutable_catalog_entry_before_placement(self) -> None:
+        definition_id, footprint_id, pin_id, pad_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+        entry = self.operation("add_catalog_library_entry", {"component_definition": {"id": str(definition_id), "generic_type": "connector", "pins": [{"id": str(pin_id), "number": "1", "electrical_type": "passive"}]}, "footprint_definition": {"id": str(footprint_id), "name": "Connector-1", "pads": [{"id": str(pad_id), "number": "1", "local_position": {"x": 0, "y": 0}, "size_x_nm": 1_000_000, "size_y_nm": 1_000_000, "copper_layer_ids": [str(self.layer_id)]}]}})
+        library_board = apply_operations(self.board, [entry])
+        placed = apply_operations(library_board, [self.operation("place_component", {"component_id": str(uuid.uuid4()), "definition_id": str(definition_id), "footprint_id": str(footprint_id), "reference": "J1", "position": {"x": 10_000_000, "y": 10_000_000}})])
+        self.assertEqual(placed.components[0].definition_id, definition_id)
+        self.assertEqual(placed.terminals[0].pin_id, pin_id)
+
+    def test_rejects_catalog_entry_with_incompatible_pin_mapping(self) -> None:
+        entry = self.operation("add_catalog_library_entry", {"component_definition": {"id": str(uuid.uuid4()), "generic_type": "connector", "pins": [{"id": str(uuid.uuid4()), "number": "1"}]}, "footprint_definition": {"id": str(uuid.uuid4()), "name": "bad", "pads": [{"id": str(uuid.uuid4()), "number": "2", "local_position": {"x": 0, "y": 0}, "size_x_nm": 1, "size_y_nm": 1, "copper_layer_ids": [str(self.layer_id)]}]}})
+        with self.assertRaisesRegex(CommandError, "map exactly"):
+            apply_operations(self.board, [entry])
+
     def test_rejects_component_outside_board_or_in_cutout(self) -> None:
         definition, footprint = self.board.component_definitions[0], self.board.footprint_definitions[0]
         outside = self.operation("place_component", {"component_id": str(uuid.uuid4()), "definition_id": str(definition.id), "footprint_id": str(footprint.id), "reference": "R1", "position": {"x": 101_000_000, "y": 10_000_000}})

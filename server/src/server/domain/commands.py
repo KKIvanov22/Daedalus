@@ -7,7 +7,7 @@ from dataclasses import replace
 from math import cos, radians, sin
 from typing import Any
 
-from .board import Board, ComponentInstance, Graphic, GraphicKind, LayerKind, Net, NetClass, PadTerminal, Trace, Via, ViaType, Zone
+from .board import Board, ComponentDefinition, ComponentInstance, FootprintDefinition, Graphic, GraphicKind, LayerKind, Net, NetClass, PadDefinition, PadTerminal, PinDefinition, PinElectricalType, Trace, Via, ViaType, Zone
 from .geometry import LineSegment, Point2D, Polygon, segments_intersect
 
 
@@ -103,6 +103,28 @@ def _component_terminals(board: Board, instance: ComponentInstance) -> list[PadT
         terminal_list.append(PadTerminal(uuid.uuid4(), instance.id, pin.id, pad.id, None, _position(pad.local_position, instance.position, instance.rotation_degrees, instance.side), pad.copper_layer_ids, max(pad.size_x_nm, pad.size_y_nm) // 2))
     return terminal_list
 
+
+def _catalog_entry(payload: Any) -> tuple[ComponentDefinition, FootprintDefinition]:
+    if not isinstance(payload, dict) or not isinstance(payload.get("component_definition"), dict) or not isinstance(payload.get("footprint_definition"), dict): raise CommandError("Catalog entry is invalid")
+    component, footprint = payload["component_definition"], payload["footprint_definition"]
+    raw_pins, raw_pads = component.get("pins"), footprint.get("pads")
+    if not isinstance(raw_pins, list) or not 1 <= len(raw_pins) <= 256 or not isinstance(raw_pads, list) or not 1 <= len(raw_pads) <= 512: raise CommandError("Catalog pins or pads are invalid")
+    try:
+        pins = tuple(PinDefinition(_id(pin.get("id"), "pin.id"), _name(pin.get("number"), "pin.number"), _text(pin.get("name", ""), "pin.name", maximum=160), PinElectricalType(pin.get("electrical_type", "unspecified")), pin.get("required", False)) for pin in raw_pins)
+    except (AttributeError, ValueError) as error: raise CommandError("Catalog pin is invalid") from error
+    if any(not isinstance(pin.get("required", False), bool) for pin in raw_pins) or len({pin.id for pin in pins}) != len(pins) or len({pin.number.casefold() for pin in pins}) != len(pins): raise CommandError("Catalog pins must be unique")
+    pads: list[PadDefinition] = []
+    for raw_pad in raw_pads:
+        if not isinstance(raw_pad, dict) or not isinstance(raw_pad.get("copper_layer_ids"), list): raise CommandError("Catalog pad is invalid")
+        layers = tuple(_id(layer_id, "pad.copper_layer_ids") for layer_id in raw_pad["copper_layer_ids"])
+        if not layers or len(set(layers)) != len(layers): raise CommandError("Catalog pad layers are invalid")
+        pads.append(PadDefinition(_id(raw_pad.get("id"), "pad.id"), _name(raw_pad.get("number"), "pad.number"), _point(raw_pad.get("local_position"), "pad.local_position"), _integer(raw_pad.get("size_x_nm"), "pad.size_x_nm", minimum=1), _integer(raw_pad.get("size_y_nm"), "pad.size_y_nm", minimum=1), layers, _integer(raw_pad["drill_nm"], "pad.drill_nm", minimum=1) if raw_pad.get("drill_nm") is not None else None))
+    if len({pad.id for pad in pads}) != len(pads) or len({pad.number.casefold() for pad in pads}) != len(pads) or any(pad.drill_nm is not None and pad.drill_nm >= min(pad.size_x_nm, pad.size_y_nm) for pad in pads): raise CommandError("Catalog pads are invalid")
+    definition = ComponentDefinition(_id(component.get("id"), "component_definition.id"), _name(component.get("generic_type"), "component_definition.generic_type"), pins, _text(component["manufacturer"], "component_definition.manufacturer", maximum=160) if component.get("manufacturer") is not None else None, _text(component["mpn"], "component_definition.mpn", maximum=160) if component.get("mpn") is not None else None)
+    footprint_definition = FootprintDefinition(_id(footprint.get("id"), "footprint_definition.id"), _name(footprint.get("name"), "footprint_definition.name"), tuple(pads))
+    if {pin.number for pin in pins} != {pad.number for pad in pads}: raise CommandError("Catalog footprint pads must map exactly to component pins")
+    return definition, footprint_definition
+
 def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
     """Apply one validated operation without mutating the committed input board."""
     if not isinstance(operation, dict) or operation.get("operation_version", 1) != 1: raise CommandError("Unsupported operation")
@@ -118,6 +140,12 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
             cutouts = [_polygon(item, f"cutouts[{index}]") for index, item in enumerate(raw_cutouts)]
         _validate_cutouts(outline, cutouts)
         result.outline = outline; result.cutouts = cutouts
+    elif kind == "add_catalog_library_entry":
+        definition, footprint = _catalog_entry(payload)
+        if any(item.id == definition.id for item in result.component_definitions) or any(item.id == footprint.id for item in result.footprint_definitions): raise CommandError("Catalog version is already available on this board")
+        if any(result.layer(layer_id) is None for pad in footprint.pads for layer_id in pad.copper_layer_ids): raise CommandError("Catalog pad references a board layer that does not exist")
+        result.component_definitions = [*result.component_definitions, definition]
+        result.footprint_definitions = [*result.footprint_definitions, footprint]
     elif kind == "add_graphic":
         graphic_id, layer_id = _id(payload.get("graphic_id"), "graphic_id"), _id(payload.get("layer_id"), "layer_id")
         raw_points = payload.get("points")

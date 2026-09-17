@@ -14,6 +14,8 @@ from server.domain.templates import rectangular_two_layer_board
 from server.domain.validation import Severity, ValidationCategory, ValidationReport, validate_board
 from server.importers.kicad import ImportReport, import_kicad_pcb
 from server.models import PcbBoard, PcbBoardRevision, PcbBoardRevisionOperation, ValidationRun, ValidationViolation
+from server.services.pcb_catalog_service import PcbCatalogService
+from server.domain.board import LayerKind
 
 
 class StaleRevisionError(CommandError):
@@ -58,12 +60,13 @@ class PcbService:
             if run is None: raise CommandError("Existing commit has no validation result")
             return existing, run
         canonical = from_payload(current.canonical_payload)
-        next_board = apply_operations(canonical, operations)
+        materialized_operations = self._materialize_catalog_operations(board.project_id, canonical, operations)
+        next_board = apply_operations(canonical, materialized_operations)
         next_board.revision = current.revision + 1
         report = validate_board(next_board)
         if not commit_is_structurally_safe(report): raise CommandError("Commit violates canonical board structure")
         revision = PcbBoardRevision(board_id=board.board_id, revision=next_board.revision, source_format="daedalus", source_filename="native", canonical_payload=to_payload(next_board), import_report={}, parent_revision_id=current.revision_id, client_commit_id=client_commit_id)
-        revision.operations = [PcbBoardRevisionOperation(operation_id=uuid.UUID(str(operation["operation_id"])), sequence=index, operation_type=str(operation["type"]), payload=operation["payload"]) for index, operation in enumerate(operations)]
+        revision.operations = [PcbBoardRevisionOperation(operation_id=uuid.UUID(str(operation["operation_id"])), sequence=index, operation_type=str(operation["type"]), payload=operation["payload"]) for index, operation in enumerate(materialized_operations)]
         run = self._run(revision, report)
         board.current_revision = next_board.revision
         self.db.add_all((revision, run)); self.db.commit(); self.db.refresh(revision); self.db.refresh(run)
@@ -73,6 +76,29 @@ class PcbService:
         run = ValidationRun(board_revision=revision)
         run.violations = [ValidationViolation(ordinal=index, payload=to_payload(item)) for index, item in enumerate(report.violations)]
         return run
+
+    def _materialize_catalog_operations(self, project_id: uuid.UUID, board: Board, operations: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Replace catalog-version references with self-contained immutable command input."""
+        catalog = PcbCatalogService(self.db); copper = sorted((layer for layer in board.layers if layer.enabled and layer.kind in {LayerKind.COPPER_SIGNAL, LayerKind.COPPER_PLANE}), key=lambda layer: layer.order)
+        if len(copper) < 2:
+            raise CommandError("Board has no top and bottom copper layers")
+        layer_ids = {"top": str(copper[0].id), "bottom": str(copper[-1].id)}; result: list[dict[str, Any]] = []
+        for operation in operations:
+            if operation.get("type") != "add_catalog_library_entry":
+                result.append(operation); continue
+            payload = operation.get("payload")
+            if not isinstance(payload, dict) or set(payload) != {"component_definition_version_id", "footprint_definition_version_id"}:
+                raise CommandError("Catalog entry requires exactly two version IDs")
+            try:
+                component = catalog.component_version(project_id, uuid.UUID(str(payload["component_definition_version_id"])))
+                footprint = catalog.footprint_version(project_id, uuid.UUID(str(payload["footprint_definition_version_id"])))
+            except (ValueError, TypeError, AttributeError) as error:
+                raise CommandError("Catalog version ID must be a UUID") from error
+            component_payload = {"id": str(component.component_definition_version_id), **component.canonical_payload}
+            pads = [{"id": item["pad_id"], "number": item["number"], "local_position": {"x": item["x_nm"], "y": item["y_nm"]}, "size_x_nm": item["size_x_nm"], "size_y_nm": item["size_y_nm"], "copper_layer_ids": [layer_ids[side] for side in item["copper_sides"]], "drill_nm": item.get("drill_nm")} for item in footprint.canonical_payload["pads"]]
+            footprint_payload = {"id": str(footprint.footprint_definition_version_id), "name": footprint.canonical_payload["name"], "pads": pads}
+            result.append({**operation, "payload": {"component_definition": component_payload, "footprint_definition": footprint_payload}})
+        return result
 
     def board_for_owner(self, board_id: uuid.UUID, owner_id: uuid.UUID) -> PcbBoard | None:
         return self.db.scalar(select(PcbBoard).where(PcbBoard.board_id == board_id, PcbBoard.project.has(owner_user_id=owner_id)))
