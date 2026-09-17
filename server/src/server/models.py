@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -46,6 +46,68 @@ class Project(Base):
     owner: Mapped[User] = relationship(back_populates="projects")
     files: Mapped[list["ProjectFile"]] = relationship(back_populates="project", cascade="all, delete-orphan")
     boards: Mapped[list["PcbBoard"]] = relationship(back_populates="project", cascade="all, delete-orphan")
+    component_definitions: Mapped[list["ProjectComponentDefinition"]] = relationship(back_populates="project", cascade="all, delete-orphan")
+    footprint_definitions: Mapped[list["ProjectFootprintDefinition"]] = relationship(back_populates="project", cascade="all, delete-orphan")
+
+
+class ProjectComponentDefinition(Base):
+    """A stable project-scoped component identity; versions are immutable."""
+
+    __tablename__ = "project_component_definitions"
+    __table_args__ = (Index("ix_pcd_project_id", "project_id"),)
+
+    component_definition_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("projects.project_id", ondelete="CASCADE"), nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    project: Mapped[Project] = relationship(back_populates="component_definitions")
+    versions: Mapped[list["ProjectComponentDefinitionVersion"]] = relationship(back_populates="definition", cascade="all, delete-orphan")
+
+
+class ProjectComponentDefinitionVersion(Base):
+    """An append-only canonical component-definition payload."""
+
+    __tablename__ = "project_component_definition_versions"
+    __table_args__ = (UniqueConstraint("component_definition_id", "version", name="uq_pcdv_definition_version"), Index("ix_pcdv_definition_id", "component_definition_id"))
+
+    component_definition_version_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    component_definition_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("project_component_definitions.component_definition_id", ondelete="CASCADE"), nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    canonical_payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    definition: Mapped[ProjectComponentDefinition] = relationship(back_populates="versions")
+
+
+class ProjectFootprintDefinition(Base):
+    """A stable project-scoped footprint identity; versions are immutable."""
+
+    __tablename__ = "project_footprint_definitions"
+    __table_args__ = (Index("ix_pfd_project_id", "project_id"),)
+
+    footprint_definition_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("projects.project_id", ondelete="CASCADE"), nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    project: Mapped[Project] = relationship(back_populates="footprint_definitions")
+    versions: Mapped[list["ProjectFootprintDefinitionVersion"]] = relationship(back_populates="definition", cascade="all, delete-orphan")
+
+
+class ProjectFootprintDefinitionVersion(Base):
+    """An append-only canonical footprint-definition payload."""
+
+    __tablename__ = "project_footprint_definition_versions"
+    __table_args__ = (UniqueConstraint("footprint_definition_id", "version", name="uq_pfdv_definition_version"), Index("ix_pfdv_definition_id", "footprint_definition_id"))
+
+    footprint_definition_version_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    footprint_definition_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("project_footprint_definitions.footprint_definition_id", ondelete="CASCADE"), nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    canonical_payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    definition: Mapped[ProjectFootprintDefinition] = relationship(back_populates="versions")
 
 
 class PcbBoard(Base):

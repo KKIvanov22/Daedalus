@@ -11,12 +11,23 @@ from server.services.pcb_service import PcbService, StaleRevisionError
 from server.domain.commands import CommandError
 from server.domain.templates import MIN_BOARD_DIMENSION_NM, MAX_BOARD_DIMENSION_NM
 from server.schemas.pcb import CommitBoardRequest, CreateBoardRequest
+from server.schemas.pcb_catalog import CreateComponentDefinitionRequest, CreateFootprintDefinitionRequest, ComponentDefinitionVersionRequest, FootprintDefinitionVersionRequest
 from server.models import ValidationRun
+from server.models import ProjectComponentDefinitionVersion, ProjectFootprintDefinitionVersion
+from server.services.pcb_catalog_service import CatalogNotFoundError, PcbCatalogService
 from server.domain.bom import build_bom
 from server.domain.serialization import from_payload, CanonicalPayloadError
 
 router = APIRouter(tags=["pcb"])
 _NAME = re.compile(r"^[^/\\\x00]{1,255}$")
+
+
+def _component_version_payload(version: ProjectComponentDefinitionVersion) -> dict[str, object]:
+    return {"component_definition_id": str(version.component_definition_id), "component_definition_version_id": str(version.component_definition_version_id), "name": version.definition.name, "version": version.version, "payload": version.canonical_payload, "created_at": version.created_at.isoformat()}
+
+
+def _footprint_version_payload(version: ProjectFootprintDefinitionVersion) -> dict[str, object]:
+    return {"footprint_definition_id": str(version.footprint_definition_id), "footprint_definition_version_id": str(version.footprint_definition_version_id), "name": version.definition.name, "version": version.version, "payload": version.canonical_payload, "created_at": version.created_at.isoformat()}
 
 async def _bounded_body(request: Request) -> bytes:
     chunks: list[bytes] = []; size = 0
@@ -35,6 +46,48 @@ async def import_kicad(project_id: uuid.UUID, request: Request, current_user: Cu
     try: board, revision, run = PcbService(db).import_kicad(project_id, filename, await _bounded_body(request))
     except KicadImportError as error: raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(error)) from error
     return {"import_id": str(revision.revision_id), "board_id": str(board.board_id), "revision": revision.revision, "validation_run_id": str(run.validation_run_id), "import_report": revision.import_report}
+
+
+@router.get("/projects/{project_id}/component-definitions")
+def list_component_definitions(project_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
+    owned_project_or_404(project_id, current_user, db)
+    return [_component_version_payload(item) for item in PcbCatalogService(db).component_versions(project_id)]
+
+
+@router.post("/projects/{project_id}/component-definitions", status_code=status.HTTP_201_CREATED)
+def create_component_definition(project_id: uuid.UUID, body: CreateComponentDefinitionRequest, current_user: CurrentUser, db: DbSession):
+    owned_project_or_404(project_id, current_user, db)
+    return _component_version_payload(PcbCatalogService(db).create_component(project_id, body.name, body.payload))
+
+
+@router.post("/projects/{project_id}/component-definitions/{definition_id}/versions", status_code=status.HTTP_201_CREATED)
+def create_component_definition_version(project_id: uuid.UUID, definition_id: uuid.UUID, body: ComponentDefinitionVersionRequest, current_user: CurrentUser, db: DbSession):
+    owned_project_or_404(project_id, current_user, db)
+    try:
+        return _component_version_payload(PcbCatalogService(db).add_component_version(project_id, definition_id, body.payload))
+    except CatalogNotFoundError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(error)) from error
+
+
+@router.get("/projects/{project_id}/footprint-definitions")
+def list_footprint_definitions(project_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
+    owned_project_or_404(project_id, current_user, db)
+    return [_footprint_version_payload(item) for item in PcbCatalogService(db).footprint_versions(project_id)]
+
+
+@router.post("/projects/{project_id}/footprint-definitions", status_code=status.HTTP_201_CREATED)
+def create_footprint_definition(project_id: uuid.UUID, body: CreateFootprintDefinitionRequest, current_user: CurrentUser, db: DbSession):
+    owned_project_or_404(project_id, current_user, db)
+    return _footprint_version_payload(PcbCatalogService(db).create_footprint(project_id, body.name, body.payload))
+
+
+@router.post("/projects/{project_id}/footprint-definitions/{definition_id}/versions", status_code=status.HTTP_201_CREATED)
+def create_footprint_definition_version(project_id: uuid.UUID, definition_id: uuid.UUID, body: FootprintDefinitionVersionRequest, current_user: CurrentUser, db: DbSession):
+    owned_project_or_404(project_id, current_user, db)
+    try:
+        return _footprint_version_payload(PcbCatalogService(db).add_footprint_version(project_id, definition_id, body.payload))
+    except CatalogNotFoundError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(error)) from error
 
 @router.post("/projects/{project_id}/boards", status_code=status.HTTP_201_CREATED)
 def create_board(project_id: uuid.UUID, body: CreateBoardRequest, current_user: CurrentUser, db: DbSession):
