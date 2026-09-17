@@ -41,3 +41,8 @@ class KicadImporterTests(unittest.TestCase):
         self.assertEqual(board.components[0].rotation_degrees, 90)
         self.assertEqual(board.terminals[0].position.x, 5_000_000)
         self.assertEqual(board.terminals[0].position.y, 4_000_000)
+
+    def test_imports_rectangular_edge_cutouts(self):
+        board, _ = import_kicad_pcb(PCB.replace(b'(gr_rect (start 0 0)', b'(gr_rect (start 3 3) (end 4 4) (stroke (width 0.05) (type default)) (fill none) (layer "Edge.Cuts"))\n (gr_rect (start 0 0)'))
+        self.assertEqual(len(board.cutouts), 1)
+        self.assertEqual(board.cutouts[0].vertices[0].x, 3_000_000)

@@ -134,28 +134,39 @@ def import_kicad_pcb(payload: bytes, *, source_name: str = "board.kicad_pcb") ->
         if start is None or end is None: continue
         try: vias.append(Via(_id(namespace, "via", str(index)), net_by_number[str(net[1])].id, _point(at), ViaType.THROUGH, to_nm(str(size[1])), to_nm(str(drill[1])), start, end))
         except (IndexError, UnitError, KicadImportError): continue
-    outline = _outline(tree)
+    outline, cutouts = _outline(tree)
     components, definitions, footprints, terminals = _footprints(tree, namespace, layer_name_to_id, net_by_number)
     membership = {net.id: [] for net in nets}
     for terminal in terminals:
         if terminal.net_id: membership[terminal.net_id].append(terminal.id)
     nets = [Net(net.id, net.name, tuple(membership[net.id])) for net in nets]
-    board = Board(_id(namespace, "board"), source_name, outline, layers, nets, terminals, traces, vias, components=components, component_definitions=definitions, footprint_definitions=footprints)
+    board = Board(_id(namespace, "board"), source_name, outline, layers, nets, terminals, traces, vias, components=components, component_definitions=definitions, footprint_definitions=footprints, cutouts=cutouts)
     report = ImportReport("kicad_pcb", ("Zones, arcs, cutouts, and non-copper fabrication data are retained only in the source package in MVP.",), len(components), len(nets), len(traces), len(vias))
     return board, report
 
 
-def _outline(tree: list[object]) -> Polygon:
-    rect = next((item for item in _entries(tree, "gr_rect") if (_one(item, "layer") or [None, None])[1] == "Edge.Cuts"), None)
-    if rect:
+def _polygon_area(polygon: Polygon) -> int:
+    return abs(sum(first.x * second.y - second.x * first.y for first, second in zip(polygon.vertices, polygon.vertices[1:] + polygon.vertices[:1])))
+
+
+def _outline(tree: list[object]) -> tuple[Polygon, list[Polygon]]:
+    rectangles: list[Polygon] = []
+    for rect in _entries(tree, "gr_rect"):
+        if (_one(rect, "layer") or [None, None])[1] != "Edge.Cuts": continue
         start, end = _one(rect, "start"), _one(rect, "end")
-        if start and end:
-            a, b = _point(start), _point(end); return Polygon((a, Point2D(b.x, a.y), b, Point2D(a.x, b.y)))
+        if not start or not end: continue
+        try:
+            a, b = _point(start), _point(end); rectangles.append(Polygon((a, Point2D(b.x, a.y), b, Point2D(a.x, b.y))))
+        except KicadImportError: continue
+    if rectangles:
+        outline = max(rectangles, key=_polygon_area)
+        cutouts = [polygon for polygon in rectangles if polygon is not outline and all(outline.contains(vertex) for vertex in polygon.vertices)]
+        return outline, cutouts
     lines = [item for item in _entries(tree, "gr_line") if (_one(item, "layer") or [None, None])[1] == "Edge.Cuts"]
     points = [_point(_one(item, "start")) for item in lines if _one(item, "start")]
     if len(points) >= 3:
         polygon = Polygon(tuple(points))
-        if polygon.is_simple(): return polygon
+        if polygon.is_simple(): return polygon, []
     raise KicadImportError("A simple Edge.Cuts board outline is required for MVP import")
 
 
