@@ -27,7 +27,7 @@ import {
 } from "@/lib/pcb-draft";
 import { PcbThreeView } from "@/components/pcb-three-view";
 
-type Tool = "select" | "route" | "place" | "via" | "measure";
+type Tool = "select" | "route" | "place" | "via" | "graphic" | "measure";
 type HistoryItem = { board: CanonicalBoard; operations: PcbOperation[] };
 type PanOffset = { x: number; y: number };
 type ViewMode = "2d" | "2_5d";
@@ -556,6 +556,7 @@ export function PcbEditor({
   const router = useRouter();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const routeStart = useRef<PointNm | null>(null);
+  const graphicStart = useRef<PointNm | null>(null);
   const measureStart = useRef<PointNm | null>(null);
   const selectionDrag = useRef<PointNm | null>(null);
   const panDrag = useRef<{
@@ -733,10 +734,11 @@ export function PcbEditor({
   useEffect(() => {
     const cancelTransientTool = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      if (routeStart.current) {
+      if (routeStart.current || graphicStart.current) {
         routeStart.current = null;
+        graphicStart.current = null;
         setRouteAnchor(null);
-        setError("Route cancelled.");
+        setError("Drawing cancelled.");
       } else if (measureStart.current || measurement) {
         measureStart.current = null;
         setMeasurement(null);
@@ -1293,6 +1295,35 @@ export function PcbEditor({
           },
         ],
       });
+      return;
+    }
+    if (tool === "graphic") {
+      if (!graphicStart.current) {
+        graphicStart.current = point;
+        setRouteAnchor(point);
+        setError("Graphic: choose the end point.");
+        return;
+      }
+      const start = graphicStart.current;
+      graphicStart.current = null;
+      setRouteAnchor(null);
+      const layer =
+        envelope.board.layers.find(
+          (item) => item.enabled && item.kind === "silkscreen",
+        ) ?? envelope.board.layers.find((item) => item.id === activeCopperLayerId);
+      if (!layer) {
+        setError("No enabled layer is available for the graphic.");
+        return;
+      }
+      const graphicId = uuid(), stroke_width_nm = 150_000;
+      enqueue(
+        {
+          operation_id: uuid(), operation_version: 1, type: "add_graphic",
+          payload: { graphic_id: graphicId, layer_id: layer.id, kind: "line", points: [start, point], stroke_width_nm },
+        },
+        { ...envelope.board, graphics: [...(envelope.board.graphics ?? []), { id: graphicId, layer_id: layer.id, kind: "line", points: [start, point], stroke_width_nm }] },
+      );
+      setError(`Silkscreen line queued on ${layer.name}.`);
       return;
     }
     if (!activeNetId) {
@@ -1912,6 +1943,12 @@ export function PcbEditor({
             Via
           </button>
           <button
+            className={tool === "graphic" ? "pcb-tool active" : "pcb-tool"}
+            onClick={() => setTool("graphic")}
+          >
+            Graphic
+          </button>
+          <button
             className={tool === "measure" ? "pcb-tool active" : "pcb-tool"}
             onClick={() => {
               measureStart.current = null;
@@ -2199,7 +2236,7 @@ export function PcbEditor({
         )}
         <p className="pcb-status" aria-live="polite">
           {error ||
-            `${tool === "route" ? "Route: click start and end points" : tool === "place" ? `Place ${componentType}: click a position` : tool === "via" ? "Place via: click a position" : tool === "measure" ? "Measure: click two points" : "Select tool"} · ${activeLayer ? `Layer ${activeLayer.name} · ` : ""}Grid 0.1 mm · Zoom ${Math.round(zoom * 100)}%`}
+            `${tool === "route" ? "Route: click start and end points" : tool === "place" ? `Place ${componentType}: click a position` : tool === "via" ? "Place via: click a position" : tool === "graphic" ? "Graphic: click start and end points" : tool === "measure" ? "Measure: click two points" : "Select tool"} · ${activeLayer ? `Layer ${activeLayer.name} · ` : ""}Grid 0.1 mm · Zoom ${Math.round(zoom * 100)}%`}
         </p>
       </section>
       <aside className="pcb-properties">
