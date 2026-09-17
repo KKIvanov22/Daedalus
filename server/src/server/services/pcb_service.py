@@ -94,7 +94,7 @@ class PcbService:
                 footprint = catalog.footprint_version(project_id, uuid.UUID(str(payload["footprint_definition_version_id"])))
             except (ValueError, TypeError, AttributeError) as error:
                 raise CommandError("Catalog version ID must be a UUID") from error
-            component_payload = {"id": str(component.component_definition_version_id), **component.canonical_payload}
+            component_payload = {"id": str(component.component_definition_version_id), **component.canonical_payload, "pins": [{"id": item["pin_id"], "number": item["number"], "name": item.get("name", ""), "electrical_type": item.get("electrical_type", "unspecified"), "required": item.get("required", False)} for item in component.canonical_payload["pins"]]}
             pads = [{"id": item["pad_id"], "number": item["number"], "local_position": {"x": item["x_nm"], "y": item["y_nm"]}, "size_x_nm": item["size_x_nm"], "size_y_nm": item["size_y_nm"], "copper_layer_ids": [layer_ids[side] for side in item["copper_sides"]], "drill_nm": item.get("drill_nm")} for item in footprint.canonical_payload["pads"]]
             footprint_payload = {"id": str(footprint.footprint_definition_version_id), "name": footprint.canonical_payload["name"], "pads": pads}
             result.append({**operation, "payload": {"component_definition": component_payload, "footprint_definition": footprint_payload}})

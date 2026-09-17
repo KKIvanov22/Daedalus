@@ -4,6 +4,8 @@ from server.services.pcb_service import PcbService
 from server.services.pcb_service import commit_is_structurally_safe
 from server.domain.validation import Severity, ValidationCategory, ValidationReport, Violation
 import uuid
+from types import SimpleNamespace
+from server.domain.templates import rectangular_two_layer_board
 
 class PcbServiceTests(unittest.TestCase):
     def test_revisions_are_loaded_newest_first(self):
@@ -24,3 +26,13 @@ class PcbServiceTests(unittest.TestCase):
     def test_structural_errors_block_a_revision_commit(self):
         report = ValidationReport(uuid.uuid4(), 1, (Violation("STRUCTURAL.CONSISTENCY", ValidationCategory.STRUCTURAL, Severity.ERROR, "broken", "Broken", ()),))
         self.assertFalse(commit_is_structurally_safe(report))
+
+    def test_catalog_operation_materializes_catalog_ids_as_canonical_ids(self):
+        component_version_id, footprint_version_id, pin_id, pad_id = (uuid.uuid4() for _ in range(4))
+        component = SimpleNamespace(component_definition_version_id=component_version_id, canonical_payload={"generic_type": "connector", "pins": [{"pin_id": str(pin_id), "number": "1", "name": "Pin 1", "electrical_type": "passive", "required": False}]})
+        footprint = SimpleNamespace(footprint_definition_version_id=footprint_version_id, canonical_payload={"name": "Connector-1", "pads": [{"pad_id": str(pad_id), "number": "1", "x_nm": 0, "y_nm": 0, "size_x_nm": 1_000_000, "size_y_nm": 1_000_000, "copper_sides": ["top"]}]})
+        db = Mock(); db.scalar.side_effect = [component, footprint]
+        operation = {"operation_id": str(uuid.uuid4()), "operation_version": 1, "type": "add_catalog_library_entry", "payload": {"component_definition_version_id": str(component_version_id), "footprint_definition_version_id": str(footprint_version_id)}}
+        materialized = PcbService(db)._materialize_catalog_operations(uuid.uuid4(), rectangular_two_layer_board("board", 10_000_000, 10_000_000), [operation])[0]
+        self.assertEqual(materialized["payload"]["component_definition"]["pins"][0]["id"], str(pin_id))
+        self.assertEqual(materialized["payload"]["footprint_definition"]["pads"][0]["id"], str(pad_id))
