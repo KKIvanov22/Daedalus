@@ -29,6 +29,7 @@ import { PcbThreeView } from "@/components/pcb-three-view";
 import { ComponentCatalog } from "@/components/component-catalog";
 
 type Tool = "select" | "route" | "place" | "via" | "graphic" | "measure";
+type LeftTab = "parts" | "connectivity" | "board";
 type HistoryItem = { board: CanonicalBoard; operations: PcbOperation[] };
 type PanOffset = { x: number; y: number };
 type ViewMode = "2d" | "2_5d";
@@ -313,9 +314,17 @@ function draw(
     context.stroke();
   }
   context.restore();
+  const errorEntityIds = new Set(
+    issues
+      .filter((issue) => issue.severity !== "warning" && issue.severity !== "info")
+      .flatMap((issue) => issue.entity_ids ?? []),
+  );
   for (const track of board.traces) {
     if (hiddenLayerIds.has(track.layer_id)) continue;
-    context.strokeStyle = track.net_id === activeNetId ? "#ffd166" : "#ee664f";
+    const invalid = errorEntityIds.has(track.id);
+    context.strokeStyle = invalid ? "#ff4d5e" : track.net_id === activeNetId ? "#b8ff6b" : "#52d69c";
+    context.shadowColor = invalid ? "rgba(255, 77, 94, .55)" : "rgba(82, 214, 156, .35)";
+    context.shadowBlur = invalid ? 8 : 4;
     context.lineWidth = Math.max(2, track.width_nm * scale);
     context.lineCap = "round";
     for (const segment of track.segments) {
@@ -326,10 +335,12 @@ function draw(
       context.lineTo(end.x, end.y);
       context.stroke();
     }
+    context.shadowBlur = 0;
   }
   for (const via of board.vias) {
     const p = point(via.position);
-    context.fillStyle = via.net_id === activeNetId ? "#ffd166" : "#ee664f";
+    const invalid = errorEntityIds.has(via.id);
+    context.fillStyle = invalid ? "#ff4d5e" : via.net_id === activeNetId ? "#b8ff6b" : "#52d69c";
     context.beginPath();
     context.arc(
       p.x,
@@ -346,13 +357,16 @@ function draw(
       board.component_definitions.find(
         (definition) => definition.id === component.definition_id,
       )?.generic_type ?? "generic";
+    const componentTerminals = board.terminals.filter((terminal) => terminal.component_id === component.id);
+    const invalid = errorEntityIds.has(component.id) || componentTerminals.some((terminal) => errorEntityIds.has(terminal.id));
+    const poweredLed = genericType === "led" && componentTerminals.length === 2 && componentTerminals.every((terminal) => terminal.net_id) && !invalid;
     const dimensions =
       genericType === "resistor"
         ? { width: 24, height: 10, elevation: 8, color: "#d69e52" }
         : genericType === "capacitor"
           ? { width: 16, height: 14, elevation: 12, color: "#cbd5e1" }
           : genericType === "led"
-            ? { width: 16, height: 16, elevation: 15, color: "#ef4444" }
+            ? { width: 16, height: 16, elevation: 15, color: poweredLed ? "#b8ff6b" : "#ef4444" }
             : { width: 20, height: 14, elevation: 10, color: "#dfe9e4" };
     context.save();
     context.translate(p.x, p.y);
@@ -391,6 +405,10 @@ function draw(
       context.translate(offsetX, offsetY);
     }
     context.fillStyle = dimensions.color;
+    if (poweredLed) {
+      context.shadowColor = "rgba(184, 255, 107, .85)";
+      context.shadowBlur = 18;
+    }
     context.fillRect(
       -dimensions.width / 2,
       -dimensions.height / 2,
@@ -407,6 +425,12 @@ function draw(
         dimensions.height + 6,
       );
     }
+    if (invalid) {
+      context.strokeStyle = "#ff4d5e";
+      context.lineWidth = 3;
+      context.strokeRect(-dimensions.width / 2 - 4, -dimensions.height / 2 - 4, dimensions.width + 8, dimensions.height + 8);
+    }
+    context.shadowBlur = 0;
     context.fillStyle = "#10231c";
     context.font = "9px ui-monospace";
     context.textAlign = "center";
@@ -657,6 +681,8 @@ export function PcbEditor({
   const [saving, setSaving] = useState(false);
   const [newNet, setNewNet] = useState("");
   const [issues, setIssues] = useState<ValidationIssue[]>([]);
+  const [leftTab, setLeftTab] = useState<LeftTab>("parts");
+  const [validationState, setValidationState] = useState<"idle" | "valid" | "issues">("idle");
   useEffect(() => {
     let live = true;
     void Promise.all([
@@ -1856,12 +1882,14 @@ export function PcbEditor({
       const run = await clientApi.validateBoard(boardId);
       const result = await clientApi.validationRun(run.validation_run_id);
       setIssues(result.violations);
+      setValidationState(result.violations.length ? "issues" : "valid");
       setError(
         result.violations.length
           ? `${result.violations.length} validation issue(s) found.`
           : "Validation passed.",
       );
     } catch (cause) {
+      setValidationState("idle");
       setError(
         cause instanceof Error ? cause.message : "Unable to validate board.",
       );
@@ -2047,8 +2075,8 @@ export function PcbEditor({
           >
             Redo
           </button>
-          <button className="pcb-tool" onClick={() => void validate()}>
-            Validate
+          <button className={`pcb-tool pcb-validate is-${validationState}`} onClick={() => void validate()}>
+            {validationState === "valid" ? "Validated" : validationState === "issues" ? "Issues found" : "Validate"}
           </button>
           <button
             className="button button-primary"
@@ -2064,7 +2092,14 @@ export function PcbEditor({
         </div>
       </header>
       <aside className="pcb-sidebar">
-        <ComponentCatalog
+        <div className="pcb-sidebar-tabs" role="tablist" aria-label="Editor panels">
+          {(["parts", "connectivity", "board"] as const).map((tab) => (
+            <button key={tab} type="button" role="tab" aria-selected={leftTab === tab} className={leftTab === tab ? "active" : ""} onClick={() => setLeftTab(tab)}>
+              {tab === "parts" ? "Parts" : tab === "connectivity" ? "Nets" : "Board"}
+            </button>
+          ))}
+        </div>
+        {leftTab === "parts" ? <ComponentCatalog
           components={envelope.board.component_definitions}
           selectedType={componentType}
           onSelect={(genericType) => {
@@ -2073,7 +2108,8 @@ export function PcbEditor({
             setTool("place");
             setError(`Place ${envelope.board.component_definitions.find((item) => item.generic_type === genericType)?.name ?? genericType}: click the board.`);
           }}
-        />
+        /> : null}
+        {leftTab === "connectivity" ? <>
         <h2>Connectivity</h2>
         <div className="pcb-net-create">
           <input
@@ -2138,6 +2174,8 @@ export function PcbEditor({
             </label>
           </form>
         ) : null}
+        </> : null}
+        {leftTab === "board" ? <>
         <h2>Rules</h2>
         <form className="pcb-net-class-form" onSubmit={createNetClass}>
           <label className="field">
@@ -2278,6 +2316,7 @@ export function PcbEditor({
             ) : null}
           </section>
         ) : null}
+        </> : null}
       </aside>
       <section className="pcb-canvas-wrap">
         {viewMode === "2_5d" ? (
