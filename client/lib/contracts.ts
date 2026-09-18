@@ -91,6 +91,8 @@ export type CanonicalBoard = {
   terminals: Array<{
     id: string;
     component_id: string;
+    pin_id: string;
+    pad_id: string;
     net_id: string | null;
     position: PointNm;
     radius_nm: number;
@@ -114,7 +116,15 @@ export type CanonicalBoard = {
     value: string;
     properties: Record<string, string>;
   }>;
-  component_definitions: Array<{ id: string; generic_type: string }>;
+  component_definitions: Array<{
+    id: string;
+    generic_type: string;
+    name?: string;
+    category?: string;
+    reference_prefix?: string;
+    default_value?: string;
+    pins?: Array<{ id: string; number: string; name: string }>;
+  }>;
   footprint_definitions: Array<{ id: string; name: string }>;
 };
 export type BoardEnvelope = {

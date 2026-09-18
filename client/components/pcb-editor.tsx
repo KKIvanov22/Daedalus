@@ -26,6 +26,7 @@ import {
   saveBoardDraft,
 } from "@/lib/pcb-draft";
 import { PcbThreeView } from "@/components/pcb-three-view";
+import { ComponentCatalog } from "@/components/component-catalog";
 
 type Tool = "select" | "route" | "place" | "via" | "graphic" | "measure";
 type HistoryItem = { board: CanonicalBoard; operations: PcbOperation[] };
@@ -69,6 +70,54 @@ function routeSegments(start: PointNm, end: PointNm) {
     { start, end: corner },
     { start: corner, end },
   ];
+}
+function cross(a: PointNm, b: PointNm, c: PointNm) {
+  return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+}
+function pointOnSegment(a: PointNm, point: PointNm, b: PointNm) {
+  return cross(a, point, b) === 0 && point.x >= Math.min(a.x, b.x) && point.x <= Math.max(a.x, b.x) && point.y >= Math.min(a.y, b.y) && point.y <= Math.max(a.y, b.y);
+}
+function segmentsIntersect(first: { start: PointNm; end: PointNm }, second: { start: PointNm; end: PointNm }) {
+  const { start: a, end: b } = first, { start: c, end: d } = second;
+  const abC = cross(a, b, c), abD = cross(a, b, d), cdA = cross(c, d, a), cdB = cross(c, d, b);
+  if (abC === 0 && pointOnSegment(a, c, b)) return true;
+  if (abD === 0 && pointOnSegment(a, d, b)) return true;
+  if (cdA === 0 && pointOnSegment(c, a, d)) return true;
+  if (cdB === 0 && pointOnSegment(c, b, d)) return true;
+  return (abC > 0) !== (abD > 0) && (cdA > 0) !== (cdB > 0);
+}
+function pointInPolygon(point: PointNm, vertices: PointNm[]) {
+  let inside = false;
+  for (let index = 0; index < vertices.length; index += 1) {
+    const a = vertices[index], b = vertices[(index + 1) % vertices.length];
+    if (pointOnSegment(a, point, b)) return true;
+    if ((a.y > point.y) !== (b.y > point.y) && point.x < ((b.x - a.x) * (point.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+function pointToSegmentDistance(point: PointNm, segment: { start: PointNm; end: PointNm }) {
+  const dx = segment.end.x - segment.start.x, dy = segment.end.y - segment.start.y;
+  if (!dx && !dy) return Math.hypot(point.x - segment.start.x, point.y - segment.start.y);
+  const t = Math.max(0, Math.min(1, ((point.x - segment.start.x) * dx + (point.y - segment.start.y) * dy) / (dx * dx + dy * dy)));
+  return Math.hypot(point.x - (segment.start.x + t * dx), point.y - (segment.start.y + t * dy));
+}
+function segmentDistance(first: { start: PointNm; end: PointNm }, second: { start: PointNm; end: PointNm }) {
+  if (segmentsIntersect(first, second)) return 0;
+  return Math.min(pointToSegmentDistance(first.start, second), pointToSegmentDistance(first.end, second), pointToSegmentDistance(second.start, first), pointToSegmentDistance(second.end, first));
+}
+function copperBoundaries(board: CanonicalBoard) {
+  return [board.outline, ...(board.cutouts ?? [])].flatMap((polygon) => polygon.vertices.map((start, index) => ({ start, end: polygon.vertices[(index + 1) % polygon.vertices.length] })));
+}
+function isCopperSegmentUsable(board: CanonicalBoard, segment: { start: PointNm; end: PointNm }, widthNm: number) {
+  const cutouts = board.cutouts ?? [];
+  if (!pointInPolygon(segment.start, board.outline.vertices) || !pointInPolygon(segment.end, board.outline.vertices) || cutouts.some((cutout) => pointInPolygon(segment.start, cutout.vertices) || pointInPolygon(segment.end, cutout.vertices))) return false;
+  const boundaries = copperBoundaries(board);
+  const clearance = widthNm / 2 + 250_000;
+  return !boundaries.some((edge) => segmentsIntersect(segment, edge) || segmentDistance(segment, edge) < clearance);
+}
+function isViaUsable(board: CanonicalBoard, point: PointNm, diameterNm: number) {
+  if (!pointInPolygon(point, board.outline.vertices) || (board.cutouts ?? []).some((cutout) => pointInPolygon(point, cutout.vertices))) return false;
+  return copperBoundaries(board).every((edge) => pointToSegmentDistance(point, edge) >= diameterNm / 2 + 250_000);
 }
 function ratsnestSegments(board: CanonicalBoard) {
   const segments: Array<{ start: PointNm; end: PointNm }> = [];
@@ -1259,25 +1308,16 @@ export function PcbEditor({
       const footprint = envelope.board.footprint_definitions.find((item) =>
         item.name.startsWith(`${componentType}_`),
       );
-      const defaults: Record<string, { prefix: string; value: string }> = {
-        resistor: { prefix: "R", value: "1k" },
-        capacitor: { prefix: "C", value: "100nF" },
-        led: { prefix: "D", value: "LED" },
-      };
-      const defaultValue = defaults[componentType] ?? {
-        prefix: "U",
-        value: componentType,
-      };
       if (!definition || !footprint) {
         setError(`The trusted ${componentType} library entry is unavailable.`);
         return;
       }
       const sequence =
           envelope.board.components.filter((item) =>
-            item.reference.startsWith(defaultValue.prefix),
+            item.reference.startsWith(definition.reference_prefix ?? "U"),
           ).length + 1,
         componentId = uuid(),
-        reference = `${defaultValue.prefix}${sequence}`;
+        reference = `${definition.reference_prefix ?? "U"}${sequence}`;
       const operation: PcbOperation = {
         operation_id: uuid(),
         operation_version: 1,
@@ -1290,7 +1330,7 @@ export function PcbEditor({
           position: point,
           rotation_degrees: 0,
           side: "top",
-          value: defaultValue.value,
+          value: definition.default_value ?? definition.name ?? componentType,
         },
       };
       enqueue(operation, {
@@ -1306,7 +1346,7 @@ export function PcbEditor({
             rotation_degrees: 0,
             side: "top",
             locked: false,
-            value: defaultValue.value,
+            value: definition.default_value ?? definition.name ?? componentType,
             properties: {},
           },
         ],
@@ -1368,6 +1408,10 @@ export function PcbEditor({
         );
         return;
       }
+      if (!isViaUsable(envelope.board, point, diameter_nm)) {
+        setError("Via must stay inside the board and respect edge clearance.");
+        return;
+      }
       const viaId = uuid(),
         operation: PcbOperation = {
           operation_id: uuid(),
@@ -1416,8 +1460,12 @@ export function PcbEditor({
       setError("Route width must be between 0.000001 and 100 mm.");
       return;
     }
-    const segments = routeSegments(start, point),
-      operations = segments.map((segment) => {
+    const segments = routeSegments(start, point);
+    if (!segments.every((segment) => isCopperSegmentUsable(envelope.board, segment, width_nm))) {
+      setError("Route must stay inside the board and respect copper-to-edge clearance.");
+      return;
+    }
+    const operations = segments.map((segment) => {
         const trackId = uuid();
         return {
           operation_id: uuid(),
@@ -1866,22 +1914,6 @@ export function PcbEditor({
           >
             Place
           </button>
-          <label className="pcb-component-select">
-            <span>Part</span>
-            <select
-              value={componentType}
-              onChange={(event) => {
-                setComponentType(event.target.value);
-                setPlaceFromCatalog(false);
-              }}
-            >
-              {envelope.board.component_definitions.map((definition) => (
-                <option key={definition.id} value={definition.generic_type}>
-                  {definition.generic_type}
-                </option>
-              ))}
-            </select>
-          </label>
           {catalogComponents.length && catalogFootprints.length ? (
             <>
               <label className="pcb-component-select">
@@ -2032,6 +2064,16 @@ export function PcbEditor({
         </div>
       </header>
       <aside className="pcb-sidebar">
+        <ComponentCatalog
+          components={envelope.board.component_definitions}
+          selectedType={componentType}
+          onSelect={(genericType) => {
+            setComponentType(genericType);
+            setPlaceFromCatalog(false);
+            setTool("place");
+            setError(`Place ${envelope.board.component_definitions.find((item) => item.generic_type === genericType)?.name ?? genericType}: click the board.`);
+          }}
+        />
         <h2>Connectivity</h2>
         <div className="pcb-net-create">
           <input
