@@ -1255,6 +1255,14 @@ export function PcbEditor({
     );
     setError("Graphic queued for removal.");
   }
+  function deleteTrack(trackId: string) {
+    if (!envelope) return;
+    enqueue(
+      { operation_id: uuid(), operation_version: 1, type: "delete_track", payload: { track_id: trackId } },
+      { ...envelope.board, traces: envelope.board.traces.filter((track) => track.id !== trackId) },
+    );
+    setError("Track queued for removal.");
+  }
   function pointerDown(event: PointerEvent<HTMLCanvasElement>) {
     event.currentTarget.focus();
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -2352,6 +2360,16 @@ export function PcbEditor({
           <dt>Graphics</dt>
           <dd>{(envelope.board.graphics ?? []).length}</dd>
         </dl>
+        {envelope.board.traces.length ? (
+          <section aria-label="Board tracks">
+            <h2>Tracks</h2>
+            {envelope.board.traces.map((track, index) => (
+              <button className="pcb-tool" key={track.id} type="button" onClick={() => deleteTrack(track.id)}>
+                Delete track {index + 1}
+              </button>
+            ))}
+          </section>
+        ) : null}
         {(envelope.board.graphics ?? []).length ? (
           <section aria-label="Board graphics">
             <h2>Graphics</h2>

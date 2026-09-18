@@ -223,6 +223,7 @@ export type PcbOperation = {
     | "assign_net_class"
     | "assign_pad_to_net"
     | "add_track_segment"
+    | "delete_track"
     | "add_via"
     | "place_component"
     | "move_component"

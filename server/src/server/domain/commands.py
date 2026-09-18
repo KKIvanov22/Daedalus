@@ -283,6 +283,10 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
         width_nm = _integer(payload.get("width_nm"), "width_nm", minimum=1)
         _validate_copper_segment(result, segment, width_nm)
         result.traces = [*result.traces, Trace(trace_id, net_id, layer_id, width_nm, (segment,))]
+    elif kind == "delete_track":
+        trace_id = _id(payload.get("track_id"), "track_id")
+        if not any(item.id == trace_id for item in result.traces): raise CommandError("Track not found")
+        result.traces = [item for item in result.traces if item.id != trace_id]
     elif kind == "add_via":
         via_id, net_id = _id(payload.get("via_id"), "via_id"), _id(payload.get("net_id"), "net_id")
         position = payload.get("position")

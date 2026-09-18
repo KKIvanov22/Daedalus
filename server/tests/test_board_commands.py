@@ -37,6 +37,19 @@ class BoardCommandTests(unittest.TestCase):
         self.assertEqual(next_board.nets[0].name, "VCC")
         self.assertEqual(len(next_board.traces), 1)
 
+    def test_deletes_an_existing_track(self) -> None:
+        track_id = uuid.uuid4()
+        board = apply_operations(self.board, [
+            self.operation("create_net", {"net_id": str(self.net_id), "name": "VCC"}),
+            self.operation("add_track_segment", {"track_id": str(track_id), "net_id": str(self.net_id), "layer_id": str(self.layer_id), "width_nm": 200_000, "start": {"x": 1_000_000, "y": 1_000_000}, "end": {"x": 2_000_000, "y": 1_000_000}}),
+        ])
+        deleted = apply_operations(board, [self.operation("delete_track", {"track_id": str(track_id)})])
+        self.assertEqual(deleted.traces, [])
+
+    def test_rejects_deleting_a_missing_track(self) -> None:
+        with self.assertRaisesRegex(CommandError, "Track not found"):
+            apply_operations(self.board, [self.operation("delete_track", {"track_id": str(uuid.uuid4())})])
+
     def test_rejects_track_on_non_copper_layer(self) -> None:
         net_board = apply_operations(self.board, [self.operation("create_net", {"net_id": str(self.net_id), "name": "VCC"})])
         edge_layer = next(layer for layer in self.board.layers if layer.kind == "edge")
