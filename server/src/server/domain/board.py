@@ -41,7 +41,7 @@ class PinDefinition:
 
 @dataclass(frozen=True, slots=True)
 class PadDefinition:
-    id: uuid.UUID; number: str; local_position: Point2D; size_x_nm: int; size_y_nm: int; copper_layer_ids: tuple[uuid.UUID, ...]; drill_nm: int | None = None
+    id: uuid.UUID; number: str; local_position: Point2D; size_x_nm: int; size_y_nm: int; copper_layer_ids: tuple[uuid.UUID, ...]; drill_nm: int | None = None; terminal_number: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,7 +51,7 @@ class FootprintDefinition:
 
 @dataclass(frozen=True, slots=True)
 class ComponentDefinition:
-    id: uuid.UUID; generic_type: str; pins: tuple[PinDefinition, ...]; manufacturer: str | None = None; mpn: str | None = None
+    id: uuid.UUID; generic_type: str; pins: tuple[PinDefinition, ...]; manufacturer: str | None = None; mpn: str | None = None; name: str = ""; category: str = "General"; reference_prefix: str = "U"; default_value: str = ""
 
 
 @dataclass(frozen=True, slots=True)

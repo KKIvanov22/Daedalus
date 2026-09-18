@@ -111,6 +111,21 @@ class BoardCommandTests(unittest.TestCase):
         with self.assertRaisesRegex(CommandError, "map exactly"):
             apply_operations(self.board, [entry])
 
+    def test_builtin_library_has_prototype_parts_and_maps_multi_pad_terminals(self) -> None:
+        kinds = {definition.generic_type for definition in self.board.component_definitions}
+        self.assertTrue({"diode", "pushbutton", "header_8", "dip8", "regulator_to220"}.issubset(kinds))
+        definition = next(item for item in self.board.component_definitions if item.generic_type == "pushbutton")
+        footprint = next(item for item in self.board.footprint_definitions if item.name.startswith("pushbutton_"))
+        placed = apply_operations(self.board, [self.operation("place_component", {"component_id": str(uuid.uuid4()), "definition_id": str(definition.id), "footprint_id": str(footprint.id), "reference": "SW1", "position": {"x": 20_000_000, "y": 20_000_000}})])
+        self.assertEqual(len(placed.terminals), 4)
+        self.assertEqual(len({terminal.pin_id for terminal in placed.terminals}), 2)
+
+    def test_rejects_copper_outside_usable_area_at_command_boundary(self) -> None:
+        board = apply_operations(self.board, [self.operation("create_net", {"net_id": str(self.net_id), "name": "VCC"})])
+        operation = self.operation("add_track_segment", {"track_id": str(uuid.uuid4()), "net_id": str(self.net_id), "layer_id": str(self.layer_id), "width_nm": 200_000, "start": {"x": 100_000, "y": 1_000_000}, "end": {"x": 2_000_000, "y": 1_000_000}})
+        with self.assertRaisesRegex(CommandError, "edge clearance"):
+            apply_operations(board, [operation])
+
     def test_rejects_component_outside_board_or_in_cutout(self) -> None:
         definition, footprint = self.board.component_definitions[0], self.board.footprint_definitions[0]
         outside = self.operation("place_component", {"component_id": str(uuid.uuid4()), "definition_id": str(definition.id), "footprint_id": str(footprint.id), "reference": "R1", "position": {"x": 101_000_000, "y": 10_000_000}})

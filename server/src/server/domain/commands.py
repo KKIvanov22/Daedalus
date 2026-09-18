@@ -48,6 +48,25 @@ def _validate_route_segment(segment: LineSegment) -> None:
     delta_x, delta_y = abs(segment.end.x - segment.start.x), abs(segment.end.y - segment.start.y)
     if (delta_x == 0 and delta_y == 0) or (delta_x and delta_y and delta_x != delta_y): raise CommandError("Track segments must be horizontal, vertical, or 45 degrees")
 
+def _validate_copper_segment(board: Board, segment: LineSegment, width_nm: int) -> None:
+    """Reject copper that leaves the manufacturable area, including concave outlines."""
+    boundaries = (board.outline, *board.cutouts)
+    if (not board.outline.contains(segment.start) or not board.outline.contains(segment.end)
+        or any(cutout.contains(point) for cutout in board.cutouts for point in (segment.start, segment.end))
+        or any(segments_intersect(segment, edge) for boundary in boundaries for edge in boundary.edges())):
+        raise CommandError("Track must lie inside the board outside cutouts")
+    required = width_nm / 2 + board.constraints.copper_to_edge_nm
+    if min(segment.distance_to_segment(edge) for boundary in boundaries for edge in boundary.edges()) < required:
+        raise CommandError("Track violates copper-to-edge clearance")
+
+def _validate_via_position(board: Board, position: Point2D, diameter_nm: int) -> None:
+    boundaries = (board.outline, *board.cutouts)
+    if not board.outline.contains(position) or any(cutout.contains(position) for cutout in board.cutouts):
+        raise CommandError("Via must lie inside the board outside cutouts")
+    required = diameter_nm / 2 + board.constraints.copper_to_edge_nm
+    if min(edge.distance_to_point(position) for boundary in boundaries for edge in boundary.edges()) < required:
+        raise CommandError("Via violates copper-to-edge clearance")
+
 def _polygon(value: Any, field: str) -> Polygon:
     if not isinstance(value, list): raise CommandError(f"{field} must be an array")
     try: return Polygon(tuple(_point(point, f"{field}[{index}]") for index, point in enumerate(value)))
@@ -98,7 +117,7 @@ def _component_terminals(board: Board, instance: ComponentInstance) -> list[PadT
     if definition is None or footprint is None: raise CommandError("Component library dependency is missing")
     pins = {item.number: item for item in definition.pins}; terminal_list: list[PadTerminal] = []
     for pad in footprint.pads:
-        pin = pins.get(pad.number)
+        pin = pins.get(pad.terminal_number or pad.number)
         if pin is None: raise CommandError("Footprint pad does not map to a component terminal")
         terminal_list.append(PadTerminal(uuid.uuid4(), instance.id, pin.id, pad.id, None, _position(pad.local_position, instance.position, instance.rotation_degrees, instance.side), pad.copper_layer_ids, max(pad.size_x_nm, pad.size_y_nm) // 2))
     return terminal_list
@@ -118,11 +137,11 @@ def _catalog_entry(payload: Any) -> tuple[ComponentDefinition, FootprintDefiniti
         if not isinstance(raw_pad, dict) or not isinstance(raw_pad.get("copper_layer_ids"), list): raise CommandError("Catalog pad is invalid")
         layers = tuple(_id(layer_id, "pad.copper_layer_ids") for layer_id in raw_pad["copper_layer_ids"])
         if not layers or len(set(layers)) != len(layers): raise CommandError("Catalog pad layers are invalid")
-        pads.append(PadDefinition(_id(raw_pad.get("id"), "pad.id"), _name(raw_pad.get("number"), "pad.number"), _point(raw_pad.get("local_position"), "pad.local_position"), _integer(raw_pad.get("size_x_nm"), "pad.size_x_nm", minimum=1), _integer(raw_pad.get("size_y_nm"), "pad.size_y_nm", minimum=1), layers, _integer(raw_pad["drill_nm"], "pad.drill_nm", minimum=1) if raw_pad.get("drill_nm") is not None else None))
+        pads.append(PadDefinition(_id(raw_pad.get("id"), "pad.id"), _name(raw_pad.get("number"), "pad.number"), _point(raw_pad.get("local_position"), "pad.local_position"), _integer(raw_pad.get("size_x_nm"), "pad.size_x_nm", minimum=1), _integer(raw_pad.get("size_y_nm"), "pad.size_y_nm", minimum=1), layers, _integer(raw_pad["drill_nm"], "pad.drill_nm", minimum=1) if raw_pad.get("drill_nm") is not None else None, _name(raw_pad.get("terminal_number", raw_pad.get("number")), "pad.terminal_number")))
     if len({pad.id for pad in pads}) != len(pads) or len({pad.number.casefold() for pad in pads}) != len(pads) or any(pad.drill_nm is not None and pad.drill_nm >= min(pad.size_x_nm, pad.size_y_nm) for pad in pads): raise CommandError("Catalog pads are invalid")
-    definition = ComponentDefinition(_id(component.get("id"), "component_definition.id"), _name(component.get("generic_type"), "component_definition.generic_type"), pins, _text(component["manufacturer"], "component_definition.manufacturer", maximum=160) if component.get("manufacturer") is not None else None, _text(component["mpn"], "component_definition.mpn", maximum=160) if component.get("mpn") is not None else None)
+    definition = ComponentDefinition(_id(component.get("id"), "component_definition.id"), _name(component.get("generic_type"), "component_definition.generic_type"), pins, _text(component["manufacturer"], "component_definition.manufacturer", maximum=160) if component.get("manufacturer") is not None else None, _text(component["mpn"], "component_definition.mpn", maximum=160) if component.get("mpn") is not None else None, _name(component.get("name", component.get("generic_type")), "component_definition.name"), _name(component.get("category", "General"), "component_definition.category"), _name(component.get("reference_prefix", "U"), "component_definition.reference_prefix"), _text(component.get("default_value", ""), "component_definition.default_value", maximum=160))
     footprint_definition = FootprintDefinition(_id(footprint.get("id"), "footprint_definition.id"), _name(footprint.get("name"), "footprint_definition.name"), tuple(pads))
-    if {pin.number for pin in pins} != {pad.number for pad in pads}: raise CommandError("Catalog footprint pads must map exactly to component pins")
+    if {pin.number for pin in pins} != {pad.terminal_number for pad in pads}: raise CommandError("Catalog footprint pads must map exactly to component pins")
     return definition, footprint_definition
 
 def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
@@ -261,7 +280,9 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
             Point2D(_integer(end.get("x"), "end.x"), _integer(end.get("y"), "end.y")),
         )
         _validate_route_segment(segment)
-        result.traces = [*result.traces, Trace(trace_id, net_id, layer_id, _integer(payload.get("width_nm"), "width_nm", minimum=1), (segment,))]
+        width_nm = _integer(payload.get("width_nm"), "width_nm", minimum=1)
+        _validate_copper_segment(result, segment, width_nm)
+        result.traces = [*result.traces, Trace(trace_id, net_id, layer_id, width_nm, (segment,))]
     elif kind == "add_via":
         via_id, net_id = _id(payload.get("via_id"), "via_id"), _id(payload.get("net_id"), "net_id")
         position = payload.get("position")
@@ -273,7 +294,9 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
         if via_type != ViaType.THROUGH: raise CommandError("Only through vias are supported by this editor")
         copper_layers = sorted((layer for layer in result.layers if layer.enabled and layer.kind in {LayerKind.COPPER_SIGNAL, LayerKind.COPPER_PLANE}), key=lambda layer: layer.order)
         if {start_layer, end_layer} != {copper_layers[0].id, copper_layers[-1].id}: raise CommandError("Through vias must span the outermost enabled copper layers")
-        result.vias = [*result.vias, Via(via_id, net_id, Point2D(_integer(position.get("x"), "position.x"), _integer(position.get("y"), "position.y")), via_type, _integer(payload.get("diameter_nm"), "diameter_nm", minimum=1), _integer(payload.get("drill_nm"), "drill_nm", minimum=1), start_layer, end_layer)]
+        via_position, diameter_nm = Point2D(_integer(position.get("x"), "position.x"), _integer(position.get("y"), "position.y")), _integer(payload.get("diameter_nm"), "diameter_nm", minimum=1)
+        _validate_via_position(result, via_position, diameter_nm)
+        result.vias = [*result.vias, Via(via_id, net_id, via_position, via_type, diameter_nm, _integer(payload.get("drill_nm"), "drill_nm", minimum=1), start_layer, end_layer)]
     else: raise CommandError("Unsupported operation type")
     result.revision = board.revision
     return result
