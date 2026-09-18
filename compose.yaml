@@ -34,6 +34,21 @@ services:
       retries: 20
     restart: unless-stopped
 
+  storage-worker:
+    build:
+      context: ./server
+    env_file:
+      - path: ./server/.env
+        format: raw
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      ADMIN_ENABLED: "false"
+    command: ["sh", "-c", "while true; do .venv/bin/storage-cleanup; sleep 30; done"]
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
   client:
     build:
       context: ./client

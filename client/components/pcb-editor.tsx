@@ -678,6 +678,14 @@ export function PcbEditor({
     return () => window.clearTimeout(timer);
   }, [boardId, envelope, pending]);
   useEffect(() => {
+    if (!envelope || pending.length === 0 || saving) return;
+    const timer = window.setTimeout(() => { void save(); }, 2000);
+    return () => window.clearTimeout(timer);
+  // `save` intentionally stays out of dependencies: including its changing closure
+  // would continually restart an idle debounce while the editor renders.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [envelope, pending, saving]);
+  useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !envelope) return;
     const render = () =>
@@ -1844,7 +1852,7 @@ export function PcbEditor({
         >
           Daedalus
         </button>
-        <strong>{envelope.board.name}</strong>
+        <strong>{envelope.name}</strong>
         <div className="pcb-toolbar-actions">
           <button
             className={tool === "select" ? "pcb-tool active" : "pcb-tool"}

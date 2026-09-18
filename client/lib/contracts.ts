@@ -119,6 +119,8 @@ export type CanonicalBoard = {
 };
 export type BoardEnvelope = {
   board_id: string;
+  name: string;
+  archive_status: "pending" | "retrying" | "archived";
   revision_id: string;
   revision: number;
   board: CanonicalBoard;
@@ -136,6 +138,23 @@ export type BoardEnvelope = {
     }>;
   };
 };
+export type ProjectBoard = {
+  board_id: string;
+  name: string;
+  current_revision: number;
+  archive_status: "pending" | "retrying" | "archived";
+  created_at: string;
+  updated_at: string;
+};
+export type ProjectFile = {
+  file_id: string;
+  original_filename: string;
+  content_type: string;
+  size_bytes: number;
+  created_at: string;
+  uploaded_at: string | null;
+};
+export type ProjectContents = { project: Project; boards: ProjectBoard[]; files: ProjectFile[] };
 export type ProjectComponentDefinitionVersion = {
   component_definition_id: string;
   component_definition_version_id: string;

@@ -4,6 +4,8 @@ import type {
   CreateProjectFootprintDefinition,
   PcbOperation,
   Project,
+  ProjectContents,
+  ProjectFile,
   ProjectComponentDefinitionVersion,
   ProjectFootprintDefinitionVersion,
   User,
@@ -92,6 +94,17 @@ export const clientApi = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...payload, template: "two_layer_rectangular" }),
     }),
+  projectContents: (projectId: string) => request<ProjectContents>(`/api/projects/${projectId}/contents`),
+  renameBoard: (boardId: string, name: string) => request<{ name: string }>(`/api/boards/${boardId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) }),
+  deleteBoard: (boardId: string) => request<Record<string, never>>(`/api/boards/${boardId}`, { method: "DELETE" }),
+  uploadProjectFile: async (projectId: string, file: File) => {
+    const intent = await request<{ file: ProjectFile; upload_url: string }>(`/api/projects/${projectId}/files`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ filename: file.name, content_type: file.type || "application/octet-stream", size_bytes: file.size }) });
+    const upload = await fetch(intent.upload_url, { method: "PUT", headers: { "Content-Type": intent.file.content_type }, body: file });
+    if (!upload.ok) throw new ClientApiError("Storage upload failed. Please try again.", upload.status);
+    return request<ProjectFile>(`/api/projects/${projectId}/files/${intent.file.file_id}/complete`, { method: "POST" });
+  },
+  downloadProjectFile: async (projectId: string, fileId: string) => (await request<{ download_url: string }>(`/api/projects/${projectId}/files/${fileId}/download-url`, { method: "POST" })).download_url,
+  deleteProjectFile: (projectId: string, fileId: string) => request<Record<string, never>>(`/api/projects/${projectId}/files/${fileId}`, { method: "DELETE" }),
   componentDefinitions: (projectId: string) =>
     request<ProjectComponentDefinitionVersion[]>(
       `/api/projects/${projectId}/component-definitions`,
