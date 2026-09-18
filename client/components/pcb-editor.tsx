@@ -314,14 +314,21 @@ function draw(
     context.stroke();
   }
   context.restore();
-  const errorEntityIds = new Set(
+  const structuralErrorEntityIds = new Set(
     issues
-      .filter((issue) => issue.severity !== "warning" && issue.severity !== "info")
+      .filter(
+        (issue) =>
+          issue.severity !== "warning" &&
+          issue.severity !== "info" &&
+          !["Expected net is physically open", "Power input has no power-output source on its net"].includes(
+            issue.human_message,
+          ),
+      )
       .flatMap((issue) => issue.entity_ids ?? []),
   );
   for (const track of board.traces) {
     if (hiddenLayerIds.has(track.layer_id)) continue;
-    const invalid = errorEntityIds.has(track.id);
+    const invalid = structuralErrorEntityIds.has(track.id);
     context.strokeStyle = invalid ? "#ff4d5e" : track.net_id === activeNetId ? "#b8ff6b" : "#52d69c";
     context.shadowColor = invalid ? "rgba(255, 77, 94, .55)" : "rgba(82, 214, 156, .35)";
     context.shadowBlur = invalid ? 8 : 4;
@@ -339,7 +346,7 @@ function draw(
   }
   for (const via of board.vias) {
     const p = point(via.position);
-    const invalid = errorEntityIds.has(via.id);
+    const invalid = structuralErrorEntityIds.has(via.id);
     context.fillStyle = invalid ? "#ff4d5e" : via.net_id === activeNetId ? "#b8ff6b" : "#52d69c";
     context.beginPath();
     context.arc(
@@ -358,7 +365,7 @@ function draw(
         (definition) => definition.id === component.definition_id,
       )?.generic_type ?? "generic";
     const componentTerminals = board.terminals.filter((terminal) => terminal.component_id === component.id);
-    const invalid = errorEntityIds.has(component.id) || componentTerminals.some((terminal) => errorEntityIds.has(terminal.id));
+    const invalid = structuralErrorEntityIds.has(component.id) || componentTerminals.some((terminal) => structuralErrorEntityIds.has(terminal.id));
     const poweredLed = genericType === "led" && componentTerminals.length === 2 && componentTerminals.every((terminal) => terminal.net_id) && !invalid;
     const dimensions =
       genericType === "resistor"
@@ -2508,7 +2515,11 @@ export function PcbEditor({
         </form>
         <h2>Validation</h2>
         {issues.length ? (
-          <ul className="pcb-issues">
+          <>
+            <p className="pcb-validation-summary" role="status">
+              {issues.length} issue{issues.length === 1 ? "" : "s"} need attention. Copper faults glow red; connectivity work stays visible in green.
+            </p>
+            <ul className="pcb-issues">
             {issues.map((issue, index) => (
               <li key={`${issue.severity}-${issue.message_code}-${index}`}>
                 <button type="button" onClick={() => focusIssue(issue)}>
@@ -2516,7 +2527,8 @@ export function PcbEditor({
                 </button>
               </li>
             ))}
-          </ul>
+            </ul>
+          </>
         ) : (
           <p>Run validation to inspect the authoritative results.</p>
         )}

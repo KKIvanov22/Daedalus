@@ -222,13 +222,17 @@ export function PcbThreeView({ board }: { board: CanonicalBoard }) {
           : kind === "capacitor"
             ? [3, 2.8, 2.6]
             : [3.2, 3.2, 3.5];
+      const terminals = board.terminals.filter(
+        (terminal) => terminal.component_id === component.id,
+      );
+      const poweredLed =
+        kind === "led" &&
+        terminals.length === 2 &&
+        terminals.every((terminal) => terminal.net_id);
       const material = new THREE.MeshStandardMaterial({
-        color:
-          kind === "led"
-            ? "#ef4444"
-            : kind === "capacitor"
-              ? "#cbd5e1"
-              : "#d69e52",
+        color: poweredLed ? "#b8ff6b" : kind === "led" ? "#ef4444" : kind === "capacitor" ? "#cbd5e1" : "#d69e52",
+        emissive: poweredLed ? "#82e63b" : "#000000",
+        emissiveIntensity: poweredLed ? 2.2 : 0,
         roughness: 0.55,
       });
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), material);
@@ -240,6 +244,23 @@ export function PcbThreeView({ board }: { board: CanonicalBoard }) {
       mesh.rotation.z = (component.rotation_degrees * Math.PI) / 180;
       if (component.side === "bottom") mesh.rotation.y = Math.PI;
       scene.add(mesh);
+      if (poweredLed) {
+        const halo = new THREE.Mesh(
+          new THREE.CircleGeometry(3.6, 32),
+          new THREE.MeshBasicMaterial({
+            color: "#9dff4d",
+            transparent: true,
+            opacity: 0.24,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+          }),
+        );
+        halo.position.set(mesh.position.x, mesh.position.y, TOP_COPPER_Z + 0.01);
+        scene.add(halo);
+        const ledLight = new THREE.PointLight("#b8ff6b", 4, 16, 2);
+        ledLight.position.set(mesh.position.x, mesh.position.y, mesh.position.z + 5);
+        scene.add(ledLight);
+      }
     }
     const resize = () => {
       const rect = element.getBoundingClientRect();
