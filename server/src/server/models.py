@@ -136,10 +136,33 @@ class PcbBoardRevision(Base):
     import_report: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default="{}")
     parent_revision_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("pcb_board_revisions.revision_id", ondelete="RESTRICT"), nullable=True)
     client_commit_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    snapshot_object_key: Mapped[str] = mapped_column(Text, nullable=False)
+    source_object_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    archive_status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="pending", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     board: Mapped[PcbBoard] = relationship(back_populates="revisions")
     validation_runs: Mapped[list["ValidationRun"]] = relationship(back_populates="board_revision", cascade="all, delete-orphan")
     operations: Mapped[list["PcbBoardRevisionOperation"]] = relationship(back_populates="board_revision", cascade="all, delete-orphan")
+
+
+class PcbBoardArchiveJob(Base):
+    """Durable retry work for private board snapshot and source archival."""
+
+    __tablename__ = "pcb_board_archive_jobs"
+    __table_args__ = (
+        UniqueConstraint("board_revision_id", name="uq_pcb_board_archive_jobs_revision"),
+        CheckConstraint("status IN ('pending', 'processing', 'completed', 'failed')", name="ck_pcb_board_archive_jobs_status"),
+    )
+    job_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    board_revision_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("pcb_board_revisions.revision_id", ondelete="CASCADE"), nullable=False, index=True)
+    source_payload: Mapped[bytes | None] = mapped_column(nullable=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="pending", index=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), index=True)
+    locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
 class PcbBoardRevisionOperation(Base):

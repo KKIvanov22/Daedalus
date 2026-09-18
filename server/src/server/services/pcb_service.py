@@ -15,6 +15,7 @@ from server.domain.validation import Severity, ValidationCategory, ValidationRep
 from server.importers.kicad import ImportReport, import_kicad_pcb
 from server.models import PcbBoard, PcbBoardRevision, PcbBoardRevisionOperation, ValidationRun, ValidationViolation
 from server.services.pcb_catalog_service import PcbCatalogService
+from server.services.pcb_archive_service import PcbArchiveService
 from server.domain.board import LayerKind
 
 
@@ -37,17 +38,19 @@ class PcbService:
         # while each project import remains a distinct persisted aggregate.
         board.id = uuid.uuid4()
         persisted = PcbBoard(board_id=board.id, project_id=project_id, name=board.name, current_revision=board.revision)
-        revision = PcbBoardRevision(board_id=board.id, revision=board.revision, source_format="kicad_pcb", source_filename=source_name, canonical_payload=to_payload(board), import_report=to_payload(report))
+        prefix = f"projects/{project_id}/boards/{board.id}/revisions/{board.revision}"
+        revision = PcbBoardRevision(board_id=board.id, revision=board.revision, source_format="kicad_pcb", source_filename=source_name, canonical_payload=to_payload(board), import_report=to_payload(report), snapshot_object_key=f"{prefix}/board.json", source_object_key=f"{prefix}/source.kicad_pcb")
         run = self._run(revision, validate_board(board))
-        self.db.add_all((persisted, revision, run)); self.db.commit(); self.db.refresh(persisted); self.db.refresh(revision); self.db.refresh(run)
+        self.db.add_all((persisted, revision, run)); self.db.flush(); PcbArchiveService(self.db).enqueue(revision, payload); self.db.commit(); self.db.refresh(persisted); self.db.refresh(revision); self.db.refresh(run)
         return persisted, revision, run
 
     def create_board(self, project_id: uuid.UUID, name: str, width_nm: int, height_nm: int) -> tuple[PcbBoard, PcbBoardRevision, ValidationRun]:
         board = rectangular_two_layer_board(name, width_nm, height_nm)
         persisted = PcbBoard(board_id=board.id, project_id=project_id, name=board.name, current_revision=1)
-        revision = PcbBoardRevision(board_id=board.id, revision=1, source_format="daedalus", source_filename="native", canonical_payload=to_payload(board), import_report={})
+        prefix = f"projects/{project_id}/boards/{board.id}/revisions/1"
+        revision = PcbBoardRevision(board_id=board.id, revision=1, source_format="daedalus", source_filename="native", canonical_payload=to_payload(board), import_report={}, snapshot_object_key=f"{prefix}/board.json")
         run = self._run(revision, validate_board(board))
-        self.db.add_all((persisted, revision, run)); self.db.commit(); self.db.refresh(persisted); self.db.refresh(revision); self.db.refresh(run)
+        self.db.add_all((persisted, revision, run)); self.db.flush(); PcbArchiveService(self.db).enqueue(revision); self.db.commit(); self.db.refresh(persisted); self.db.refresh(revision); self.db.refresh(run)
         return persisted, revision, run
 
     def commit(self, board: PcbBoard, base_revision_id: uuid.UUID, client_commit_id: uuid.UUID, operations: list[dict[str, Any]]) -> tuple[PcbBoardRevision, ValidationRun]:
@@ -67,11 +70,12 @@ class PcbService:
         if not commit_is_structurally_safe(report): raise CommandError("Commit violates canonical board structure")
         # Import provenance is revision-bound evidence. Keep it with descendants
         # so a user can still inspect fidelity limitations after editing an import.
-        revision = PcbBoardRevision(board_id=board.board_id, revision=next_board.revision, source_format=current.source_format, source_filename=current.source_filename, canonical_payload=to_payload(next_board), import_report=current.import_report, parent_revision_id=current.revision_id, client_commit_id=client_commit_id)
+        prefix = f"projects/{board.project_id}/boards/{board.board_id}/revisions/{next_board.revision}"
+        revision = PcbBoardRevision(board_id=board.board_id, revision=next_board.revision, source_format=current.source_format, source_filename=current.source_filename, canonical_payload=to_payload(next_board), import_report=current.import_report, parent_revision_id=current.revision_id, client_commit_id=client_commit_id, snapshot_object_key=f"{prefix}/board.json")
         revision.operations = [PcbBoardRevisionOperation(operation_id=uuid.UUID(str(operation["operation_id"])), sequence=index, operation_type=str(operation["type"]), payload=operation["payload"]) for index, operation in enumerate(materialized_operations)]
         run = self._run(revision, report)
         board.current_revision = next_board.revision
-        self.db.add_all((revision, run)); self.db.commit(); self.db.refresh(revision); self.db.refresh(run)
+        self.db.add_all((revision, run)); self.db.flush(); PcbArchiveService(self.db).enqueue(revision); self.db.commit(); self.db.refresh(revision); self.db.refresh(run)
         return revision, run
 
     def _run(self, revision: PcbBoardRevision, report: ValidationReport) -> ValidationRun:

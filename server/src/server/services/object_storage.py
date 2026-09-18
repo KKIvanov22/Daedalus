@@ -25,6 +25,7 @@ class ObjectMetadata:
 
 
 class ObjectStorage(Protocol):
+    def put(self, *, key: str, body: bytes, content_type: str) -> None: ...
     def create_upload_url(self, *, key: str, content_type: str, size_bytes: int) -> str: ...
     def create_download_url(self, *, key: str) -> str: ...
     def head(self, *, key: str) -> ObjectMetadata: ...
@@ -57,6 +58,12 @@ class S3ObjectStorage:
             )
         except (BotoCoreError, ClientError) as error:
             raise ObjectStorageError("Could not create upload URL") from error
+
+    def put(self, *, key: str, body: bytes, content_type: str) -> None:
+        try:
+            self._client.put_object(Bucket=self.bucket, Key=key, Body=body, ContentType=content_type)
+        except (BotoCoreError, ClientError) as error:
+            raise ObjectStorageError("Could not store object") from error
 
     def create_download_url(self, *, key: str) -> str:
         try:
