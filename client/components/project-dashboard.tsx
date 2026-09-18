@@ -4,7 +4,8 @@ import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Brand } from "@/components/brand";
-import { ArrowUpRightIcon, CloseIcon, LogoutIcon, MoonIcon, PlusIcon, SunIcon } from "@/components/icons";
+import { ArrowUpRightIcon, CloseIcon, LogoutIcon, PlusIcon } from "@/components/icons";
+import { ThemeToggle } from "@/components/theme-provider";
 import { clientApi, ClientApiError } from "@/lib/client-api";
 import type { Project, User } from "@/lib/contracts";
 
@@ -18,7 +19,6 @@ export function ProjectDashboard() {
   const [error, setError] = useState("");
   const [isPanelOpen, setIsPanelOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
-  const [isDark, setIsDark] = useState(false);
 
   async function fetchWorkspace() {
     try {
@@ -53,8 +53,8 @@ export function ProjectDashboard() {
   if (state === "loading") return <DashboardLoading />;
   if (state === "error") return <main className="screen-loading"><div className="load-error"><p className="eyebrow">Workspace unavailable</p><h1>We could not load your projects.</h1><p>{error}</p><button className="button button-primary" onClick={() => { setState("loading"); void fetchWorkspace(); }}>Try again <ArrowUpRightIcon /></button></div></main>;
 
-  return <main className="dashboard-page" data-theme={isDark ? "dark" : "light"}>
-    <header className="dashboard-header"><Brand /><div className="header-actions"><span className="user-name">{user?.display_name}</span><button className="icon-button" type="button" aria-label={isDark ? "Use light theme" : "Use dark theme"} onClick={() => setIsDark((current) => !current)}>{isDark ? <SunIcon /> : <MoonIcon />}</button><button className="icon-button" type="button" aria-label="Sign out" onClick={() => void logout()} disabled={isLoggingOut}><LogoutIcon /></button></div></header>
+  return <main className="dashboard-page">
+    <header className="dashboard-header"><Brand /><div className="header-actions"><span className="user-name">{user?.display_name}</span><ThemeToggle /><button className="icon-button" type="button" aria-label="Sign out" onClick={() => void logout()} disabled={isLoggingOut}><LogoutIcon /></button></div></header>
     <section className="dashboard-hero" aria-labelledby="workspace-title"><p className="eyebrow">Your workspace</p><div className="hero-row"><h1 id="workspace-title">Move work forward<br />with more clarity.</h1><p>Keep the work that matters visible, then make its next step feel possible.</p></div></section>
     <section className="projects-section" aria-labelledby="projects-title"><div className="section-heading"><div><p className="eyebrow">{projects.length === 1 ? "1 project" : `${projects.length} projects`}</p><h2 id="projects-title">In progress</h2></div><button className="button button-primary" type="button" onClick={() => setIsPanelOpen(true)} aria-expanded={isPanelOpen} aria-controls="create-project"><PlusIcon />New project</button></div>
       {projects.length > 0 ? <div className="project-grid">{projects.map((project, index) => <ProjectCard key={project.project_id} project={project} index={index} />)}</div> : <EmptyProjects onCreate={() => setIsPanelOpen(true)} />}
