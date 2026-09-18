@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, ReactNode, use, useCallback, useSyncExternalStore } from "react";
+import { createContext, ReactNode, use, useCallback, useEffect, useSyncExternalStore } from "react";
 import { MoonIcon, SunIcon } from "@/components/icons";
 
 type Theme = "light" | "dark";
@@ -19,8 +19,14 @@ function getServerSnapshot(): Theme { return "light"; }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const theme = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
-  const toggleTheme = useCallback(() => { window.localStorage.setItem(THEME_KEY, theme === "dark" ? "light" : "dark"); window.dispatchEvent(new Event("daedalus-theme-change")); }, [theme]);
-  return <ThemeContext value={{ theme, toggleTheme }}><div className="app-shell" data-theme={theme}>{children}</div></ThemeContext>;
+  useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
+  const toggleTheme = useCallback(() => {
+    const nextTheme = theme === "dark" ? "light" : "dark";
+    window.localStorage.setItem(THEME_KEY, nextTheme);
+    document.documentElement.dataset.theme = nextTheme;
+    window.dispatchEvent(new Event("daedalus-theme-change"));
+  }, [theme]);
+  return <ThemeContext value={{ theme, toggleTheme }}><div className="app-shell">{children}</div></ThemeContext>;
 }
 
 export function ThemeToggle() {

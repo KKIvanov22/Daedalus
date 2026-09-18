@@ -2,7 +2,7 @@
 
 :root { --page: #f8f9fa; --surface: #ffffff; --surface-muted: #f1f3f4; --ink: #202124; --muted: #5f6368; --line: #dadce0; --accent: #f59e0b; --accent-strong: #d97706; --accent-soft: #fff0d2; --danger: #b4233c; --cut: .5rem; --ease: cubic-bezier(.2,.8,.2,1); }
 * { box-sizing: border-box; }
-html, body { min-height: 100%; margin: 0; background: var(--page); color: var(--ink); font-family: Outfit, "Avenir Next", Avenir, ui-sans-serif, system-ui, sans-serif; }.app-shell { background:var(--page); color:var(--ink); min-height:100vh; transition:background-color 220ms var(--ease),color 220ms var(--ease); width:100%; }
+html, body { background: var(--page); color: var(--ink); min-height: 100%; margin: 0; transition:background-color 220ms var(--ease),color 220ms var(--ease); }.app-shell { background:var(--page); color:var(--ink); min-height:100vh; transition:background-color 220ms var(--ease),color 220ms var(--ease); width:100%; }
 button, input, textarea { font: inherit; } button { cursor: pointer; } button:disabled { cursor: not-allowed; opacity: .58; }
 button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px solid #fbbf24; outline-offset: 3px; }
 h1,h2,h3,p { margin: 0; } h1,h2,h3 { font-family: Outfit, "Avenir Next", ui-sans-serif, sans-serif; letter-spacing: -.055em; }
