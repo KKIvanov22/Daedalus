@@ -10,7 +10,7 @@ from server.importers.kicad import KicadImportError, MAX_INPUT_BYTES
 from server.services.pcb_service import PcbService, StaleRevisionError
 from server.domain.commands import CommandError
 from server.domain.templates import MIN_BOARD_DIMENSION_NM, MAX_BOARD_DIMENSION_NM
-from server.schemas.pcb import CommitBoardRequest, CreateBoardRequest
+from server.schemas.pcb import CommitBoardRequest, CreateBoardRequest, RenameBoardRequest
 from server.schemas.pcb_catalog import CreateComponentDefinitionRequest, CreateFootprintDefinitionRequest, ComponentDefinitionVersionRequest, FootprintDefinitionVersionRequest
 from server.models import ValidationRun
 from server.models import ProjectComponentDefinitionVersion, ProjectFootprintDefinitionVersion
@@ -98,7 +98,7 @@ def create_board(project_id: uuid.UUID, body: CreateBoardRequest, current_user: 
 @router.get("/projects/{project_id}/boards")
 def list_boards(project_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
     owned_project_or_404(project_id, current_user, db)
-    return [{"board_id": str(board.board_id), "name": board.name, "current_revision": board.current_revision, "created_at": board.created_at.isoformat(), "updated_at": board.updated_at.isoformat()} for board in PcbService(db).boards_for_project(project_id)]
+    return [{"board_id": str(board.board_id), "name": board.name, "current_revision": board.current_revision, "archive_status": revision.archive_status, "created_at": board.created_at.isoformat(), "updated_at": board.updated_at.isoformat()} for board, revision in PcbService(db).board_summaries_for_project(project_id)]
 
 @router.get("/boards/{board_id}")
 def get_board(board_id: uuid.UUID, request: Request, current_user: CurrentUser, db: DbSession):
@@ -108,7 +108,7 @@ def get_board(board_id: uuid.UUID, request: Request, current_user: CurrentUser, 
     etag = f'"{revision.revision_id}"'
     if request.headers.get("if-none-match") == etag: return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers={"ETag": etag, "Cache-Control": "private, max-age=0, must-revalidate"})
     from fastapi.responses import JSONResponse
-    payload = {"board_id": str(board.board_id), "project_id": str(board.project_id), "revision_id": str(revision.revision_id), "revision": revision.revision, "board": revision.canonical_payload}
+    payload = {"board_id": str(board.board_id), "project_id": str(board.project_id), "name": board.name, "archive_status": revision.archive_status, "revision_id": str(revision.revision_id), "revision": revision.revision, "board": revision.canonical_payload}
     if revision.import_report:
         payload["import_report"] = revision.import_report
     return JSONResponse(payload, headers={"ETag": etag, "Cache-Control": "private, max-age=0, must-revalidate"})
@@ -125,7 +125,22 @@ def load_editor(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
     revision = service.revision_for_board(board) if board else None
     if revision is None: raise HTTPException(status.HTTP_404_NOT_FOUND, "Board not found")
     run = db.scalar(select(ValidationRun).where(ValidationRun.board_revision_id == revision.revision_id).order_by(ValidationRun.created_at.desc()))
-    return {"board": {"board_id": str(board.board_id), "project_id": str(board.project_id), "name": board.name, "revision_id": str(revision.revision_id), "revision": revision.revision}, "canonical_document": revision.canonical_payload, "validation_summary": {"validation_run_id": str(run.validation_run_id) if run else None, "status": run.status if run else "unavailable", "issue_count": len(run.violations) if run else 0}, "capabilities": {"through_vias": True, "blind_vias": False, "kicad_import": True, "three_d_view": True}}
+    return {"board": {"board_id": str(board.board_id), "project_id": str(board.project_id), "name": board.name, "archive_status": revision.archive_status, "revision_id": str(revision.revision_id), "revision": revision.revision}, "canonical_document": revision.canonical_payload, "validation_summary": {"validation_run_id": str(run.validation_run_id) if run else None, "status": run.status if run else "unavailable", "issue_count": len(run.violations) if run else 0}, "capabilities": {"through_vias": True, "blind_vias": False, "kicad_import": True, "three_d_view": True}}
+
+
+@router.patch("/boards/{board_id}")
+def rename_board(board_id: uuid.UUID, body: RenameBoardRequest, current_user: CurrentUser, db: DbSession):
+    service = PcbService(db); board = service.board_for_owner(board_id, current_user.user_id)
+    if board is None: raise HTTPException(status.HTTP_404_NOT_FOUND, "Board not found")
+    board = service.rename(board, body.name)
+    return {"board_id": str(board.board_id), "project_id": str(board.project_id), "name": board.name, "current_revision": board.current_revision, "created_at": board.created_at.isoformat(), "updated_at": board.updated_at.isoformat()}
+
+
+@router.delete("/boards/{board_id}", status_code=status.HTTP_202_ACCEPTED)
+def delete_board(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession) -> None:
+    service = PcbService(db); board = service.board_for_owner(board_id, current_user.user_id)
+    if board is None: raise HTTPException(status.HTTP_404_NOT_FOUND, "Board not found")
+    service.delete(board)
 
 @router.get("/boards/{board_id}/bom")
 def get_bom(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession):

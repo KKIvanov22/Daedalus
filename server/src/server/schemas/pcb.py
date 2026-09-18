@@ -21,6 +21,10 @@ class CreateBoardRequest(_StrictModel):
         if value != "two_layer_rectangular": raise ValueError("Only two_layer_rectangular is currently supported")
         return value
 
+
+class RenameBoardRequest(_StrictModel):
+    name: str = Field(min_length=1, max_length=160)
+
 class BoardOperation(_StrictModel):
     operation_id: uuid.UUID
     operation_version: int = Field(default=1, ge=1, le=1)

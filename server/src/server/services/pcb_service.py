@@ -16,6 +16,7 @@ from server.importers.kicad import ImportReport, import_kicad_pcb
 from server.models import PcbBoard, PcbBoardRevision, PcbBoardRevisionOperation, ValidationRun, ValidationViolation
 from server.services.pcb_catalog_service import PcbCatalogService
 from server.services.pcb_archive_service import PcbArchiveService
+from server.services.storage_cleanup_service import StorageCleanupService
 from server.domain.board import LayerKind
 
 
@@ -111,6 +112,25 @@ class PcbService:
 
     def boards_for_project(self, project_id: uuid.UUID) -> list[PcbBoard]:
         return list(self.db.scalars(select(PcbBoard).where(PcbBoard.project_id == project_id).order_by(PcbBoard.updated_at.desc())))
+
+    def board_summaries_for_project(self, project_id: uuid.UUID) -> list[tuple[PcbBoard, PcbBoardRevision]]:
+        return list(self.db.execute(
+            select(PcbBoard, PcbBoardRevision)
+            .join(PcbBoardRevision, (PcbBoardRevision.board_id == PcbBoard.board_id) & (PcbBoardRevision.revision == PcbBoard.current_revision))
+            .where(PcbBoard.project_id == project_id)
+            .order_by(PcbBoard.updated_at.desc())
+        ).all())
+
+    def rename(self, board: PcbBoard, name: str) -> PcbBoard:
+        board.name = name.strip()
+        self.db.commit()
+        self.db.refresh(board)
+        return board
+
+    def delete(self, board: PcbBoard) -> None:
+        StorageCleanupService(self.db).enqueue_prefix(prefix=f"projects/{board.project_id}/boards/{board.board_id}/")
+        self.db.delete(board)
+        self.db.commit()
 
     def revision_for_board(self, board: PcbBoard) -> PcbBoardRevision | None:
         return self.db.scalar(select(PcbBoardRevision).where(PcbBoardRevision.board_id == board.board_id, PcbBoardRevision.revision == board.current_revision))
