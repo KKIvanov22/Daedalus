@@ -1832,6 +1832,8 @@ export function PcbEditor({
     envelope.board.components.find(
       (component) => component.id === selectedComponentId,
     ) ?? null;
+  const importReport = envelope.import_report;
+  const fidelityWarnings = importReport?.fidelity_warnings ?? [];
   return (
     <main className="pcb-editor">
       <header className="pcb-toolbar">
@@ -2204,20 +2206,20 @@ export function PcbEditor({
             </button>
           </div>
         ))}
-        {envelope.import_report?.fidelity_warnings.length ? (
+        {importReport && fidelityWarnings.length ? (
           <section aria-label="Import fidelity report">
             <h2>Import fidelity</h2>
             <p>
-              Source: {envelope.import_report.source_format.replaceAll("_", " ")}
+              Source: {importReport.source_format.replaceAll("_", " ")}
             </p>
             <ul>
-              {envelope.import_report.fidelity_warnings.map((warning) => (
+              {fidelityWarnings.map((warning) => (
                 <li key={warning}>{warning}</li>
               ))}
             </ul>
-            {envelope.import_report.features?.length ? (
+            {importReport.features?.length ? (
               <ul>
-                {envelope.import_report.features.map((feature) => (
+                {importReport.features.map((feature) => (
                   <li key={feature.name}>
                     {feature.name.replaceAll("_", " ")}: {feature.status.replaceAll("_", " ")} — {feature.detail}
                   </li>
