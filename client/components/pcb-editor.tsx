@@ -2398,6 +2398,25 @@ export function PcbEditor({
           </button>
         </div>
         <h2>Component</h2>
+        <label className="field">
+          <span>Selected component</span>
+          <select
+            aria-label="Selected component"
+            value={selectedComponentId ?? ""}
+            onChange={(event) => {
+              const componentId = event.target.value || null;
+              setSelectedComponentId(componentId);
+              setSelectedComponentIds(componentId ? new Set([componentId]) : new Set());
+            }}
+          >
+            <option value="">Choose a component</option>
+            {envelope.board.components.map((component) => (
+              <option key={component.id} value={component.id}>
+                {component.reference} · {component.value}
+              </option>
+            ))}
+          </select>
+        </label>
         {selectedComponent ? (
           <form
             className="pcb-property-form"
