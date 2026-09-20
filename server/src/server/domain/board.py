@@ -18,7 +18,7 @@ class LayerKind(StrEnum):
 
 
 class PinElectricalType(StrEnum):
-    INPUT = "input"; OUTPUT = "output"; BIDIRECTIONAL = "bidirectional"; TRI_STATE = "tri_state"; PASSIVE = "passive"; POWER_IN = "power_in"; POWER_OUT = "power_out"; NO_CONNECT = "no_connect"; UNSPECIFIED = "unspecified"
+    INPUT = "input"; OUTPUT = "output"; BIDIRECTIONAL = "bidirectional"; TRI_STATE = "tri_state"; PASSIVE = "passive"; POWER_IN = "power_in"; POWER_OUT = "power_out"; GROUND = "ground"; NO_CONNECT = "no_connect"; UNSPECIFIED = "unspecified"
 
 
 class ViaType(StrEnum):
@@ -29,6 +29,14 @@ class GraphicKind(StrEnum):
     LINE = "line"; POLYGON = "polygon"
 
 
+class FootprintGraphicKind(StrEnum):
+    LINE = "line"; RECTANGLE = "rectangle"; POLYGON = "polygon"; CIRCLE = "circle"; TEXT = "text"
+
+
+class FootprintGraphicLayer(StrEnum):
+    SILKSCREEN = "silkscreen"; FABRICATION = "fabrication"; COURTYARD = "courtyard"; ASSEMBLY = "assembly"
+
+
 @dataclass(frozen=True, slots=True)
 class Layer:
     id: uuid.UUID; order: int; name: str; kind: LayerKind; thickness_nm: int | None = None; enabled: bool = True; material: str | None = None; copper_thickness_nm: int | None = None; dielectric_constant: float | None = None
@@ -36,27 +44,37 @@ class Layer:
 
 @dataclass(frozen=True, slots=True)
 class PinDefinition:
-    id: uuid.UUID; number: str; name: str = ""; electrical_type: PinElectricalType = PinElectricalType.UNSPECIFIED; required: bool = False; voltage_min_mv: int | None = None; voltage_max_mv: int | None = None
+    id: uuid.UUID; number: str; name: str = ""; electrical_type: PinElectricalType = PinElectricalType.UNSPECIFIED; required: bool = False; voltage_min_mv: int | None = None; voltage_max_mv: int | None = None; pad_number: str | None = None; aliases: tuple[str, ...] = (); capabilities: tuple[str, ...] = (); voltage_domain: str | None = None; notes: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class PadDefinition:
-    id: uuid.UUID; number: str; local_position: Point2D; size_x_nm: int; size_y_nm: int; copper_layer_ids: tuple[uuid.UUID, ...]; drill_nm: int | None = None; terminal_number: str | None = None
+    id: uuid.UUID; number: str; local_position: Point2D; size_x_nm: int; size_y_nm: int; copper_layer_ids: tuple[uuid.UUID, ...]; drill_nm: int | None = None; terminal_number: str | None = None; shape: str = "circle"; rotation_degrees: int = 0; plated: bool = True; mask_expansion_nm: int | None = None; paste_enabled: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class FootprintGraphic:
+    kind: FootprintGraphicKind; layer: FootprintGraphicLayer; points: tuple[Point2D, ...] = (); stroke_width_nm: int = 150_000; text: str | None = None; radius_nm: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Asset3DDefinition:
+    id: str; version: int; uri: str; sha256: str; translation_mm: tuple[float, float, float] = (0.0, 0.0, 0.0); rotation_deg: tuple[float, float, float] = (0.0, 0.0, 0.0); scale: tuple[float, float, float] = (1.0, 1.0, 1.0); source_url: str | None = None; source_type: str = "generated"; license: str | None = None; attribution: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class FootprintDefinition:
-    id: uuid.UUID; name: str; pads: tuple[PadDefinition, ...]; courtyard: Polygon | None = None
+    id: uuid.UUID; name: str; pads: tuple[PadDefinition, ...]; courtyard: Polygon | None = None; version: int = 1; display_name: str | None = None; graphics: tuple[FootprintGraphic, ...] = (); body_outline: Polygon | None = None; source_url: str | None = None; source_type: str = "generated"; license: str | None = None; attribution: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class ComponentDefinition:
-    id: uuid.UUID; generic_type: str; pins: tuple[PinDefinition, ...]; manufacturer: str | None = None; mpn: str | None = None; name: str = ""; category: str = "General"; reference_prefix: str = "U"; default_value: str = ""
+    id: uuid.UUID; generic_type: str; pins: tuple[PinDefinition, ...]; manufacturer: str | None = None; mpn: str | None = None; name: str = ""; category: str = "General"; reference_prefix: str = "U"; default_value: str = ""; version: int = 1; family: str | None = None; model: str | None = None; description: str | None = None; datasheet_url: str | None = None; product_url: str | None = None; footprint_version: int = 1; asset_3d: Asset3DDefinition | None = None; source_url: str | None = None; source_license: str | None = None; source_attribution: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class ComponentInstance:
-    id: uuid.UUID; definition_id: uuid.UUID; footprint_id: uuid.UUID; reference: str; position: Point2D; rotation_degrees: int = 0; side: str = "top"; fitted: bool = True; locked: bool = False; value: str = ""; properties: dict[str, str] = field(default_factory=dict)
+    id: uuid.UUID; definition_id: uuid.UUID; footprint_id: uuid.UUID; reference: str; position: Point2D; rotation_degrees: int = 0; side: str = "top"; fitted: bool = True; locked: bool = False; value: str = ""; properties: dict[str, str] = field(default_factory=dict); definition_version: int | None = None; footprint_version: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -22,7 +22,7 @@ class CatalogPin(_StrictModel):
     pin_id: uuid.UUID
     number: str = Field(min_length=1, max_length=32)
     name: str = Field(default="", max_length=160)
-    electrical_type: str = Field(default="unspecified", pattern=r"^(input|output|bidirectional|tri_state|passive|power_in|power_out|no_connect|unspecified)$")
+    electrical_type: str = Field(default="unspecified", pattern=r"^(input|output|bidirectional|tri_state|passive|power_in|power_out|ground|no_connect|unspecified)$")
     required: bool = False
 
     _text = field_validator("number", "name")(_safe_text)

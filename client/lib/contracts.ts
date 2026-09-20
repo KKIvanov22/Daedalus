@@ -115,6 +115,8 @@ export type CanonicalBoard = {
     locked: boolean;
     value: string;
     properties: Record<string, string>;
+    definition_version?: number | null;
+    footprint_version?: number | null;
   }>;
   component_definitions: Array<{
     id: string;
@@ -123,9 +125,15 @@ export type CanonicalBoard = {
     category?: string;
     reference_prefix?: string;
     default_value?: string;
-    pins?: Array<{ id: string; number: string; name: string }>;
+    version?: number;
+    family?: string | null;
+    model?: string | null;
+    description?: string | null;
+    datasheet_url?: string | null;
+    product_url?: string | null;
+    pins?: Array<{ id: string; number: string; name: string; pad_number?: string | null; aliases?: string[]; capabilities?: string[]; electrical_type?: string; notes?: string | null }>;
   }>;
-  footprint_definitions: Array<{ id: string; name: string }>;
+  footprint_definitions: Array<{ id: string; name: string; version?: number; pads?: Array<{ id: string; number: string; local_position: PointNm; size_x_nm: number; size_y_nm: number; drill_nm?: number | null }>; graphics?: Array<{ kind: string; layer: string; points: PointNm[]; text?: string | null }> }>;
 };
 export type BoardEnvelope = {
   board_id: string;

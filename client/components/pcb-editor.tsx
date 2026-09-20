@@ -183,6 +183,7 @@ function draw(
   issues: readonly ValidationIssue[],
   viewMode: ViewMode,
   hiddenLayerIds: ReadonlySet<string>,
+  focusedPinId: string | null,
 ) {
   const rect = canvas.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
@@ -357,6 +358,19 @@ function draw(
       Math.PI * 2,
     );
     context.fill();
+  }
+  const focusedTerminal = focusedPinId
+    ? board.terminals.find((terminal) => terminal.pin_id === focusedPinId)
+    : undefined;
+  if (focusedTerminal) {
+    const p = point(focusedTerminal.position);
+    context.save();
+    context.strokeStyle = "#ffd166";
+    context.lineWidth = 3;
+    context.beginPath();
+    context.arc(p.x, p.y, Math.max(8, focusedTerminal.radius_nm * scale + 5), 0, Math.PI * 2);
+    context.stroke();
+    context.restore();
   }
   for (const component of board.components) {
     const p = point(component.position);
@@ -690,6 +704,8 @@ export function PcbEditor({
   const [issues, setIssues] = useState<ValidationIssue[]>([]);
   const [leftTab, setLeftTab] = useState<LeftTab>("parts");
   const [validationState, setValidationState] = useState<"idle" | "valid" | "issues">("idle");
+  const [focusedPinId, setFocusedPinId] = useState<string | null>(null);
+  const [pinFilter, setPinFilter] = useState("");
   useEffect(() => {
     let live = true;
     void Promise.all([
@@ -784,6 +800,7 @@ export function PcbEditor({
         issues,
         viewMode,
         hiddenLayerIds,
+        focusedPinId,
       );
     const observer = new ResizeObserver(render);
     observer.observe(canvas);
@@ -801,6 +818,7 @@ export function PcbEditor({
     issues,
     viewMode,
     hiddenLayerIds,
+    focusedPinId,
   ]);
   useEffect(() => {
     const move = (event: globalThis.PointerEvent) => {
@@ -1931,6 +1949,13 @@ export function PcbEditor({
     envelope.board.components.find(
       (component) => component.id === selectedComponentId,
     ) ?? null;
+  const selectedDefinition = selectedComponent
+    ? envelope.board.component_definitions.find((definition) => definition.id === selectedComponent.definition_id)
+    : undefined;
+  const selectedPins = (selectedDefinition?.pins ?? []).filter((pin) => {
+    const query = pinFilter.trim().toLocaleLowerCase();
+    return !query || [pin.number, pin.name, ...(pin.aliases ?? []), ...(pin.capabilities ?? []), pin.electrical_type].filter(Boolean).some((value) => value!.toLocaleLowerCase().includes(query));
+  });
   const importReport = envelope.import_report;
   const fidelityWarnings = importReport?.fidelity_warnings ?? [];
   return (
@@ -2476,6 +2501,27 @@ export function PcbEditor({
                   </label>
                 ))}
             </div>
+            {selectedDefinition?.generic_type.endsWith("_v1") || selectedDefinition?.generic_type === "raspberry_pi_pico" || selectedDefinition?.generic_type === "arduino_nano" ? (
+              <section className="pcb-pinout-inspector" aria-label="MCU pinout inspector">
+                <h2>MCU pinout</h2>
+                <input
+                  aria-label="Filter MCU pins"
+                  type="search"
+                  value={pinFilter}
+                  onChange={(event) => setPinFilter(event.target.value)}
+                  placeholder="Filter GPIO, ADC, I2C…"
+                />
+                <div className="pcb-pinout-list">
+                  {selectedPins.map((pin) => {
+                    const terminal = envelope.board.terminals.find((item) => item.component_id === selectedComponent.id && item.pin_id === pin.id);
+                    const net = terminal?.net_id ? envelope.board.nets.find((item) => item.id === terminal.net_id) : undefined;
+                    return <button className={focusedPinId === pin.id ? "pcb-pinout-row active" : "pcb-pinout-row"} key={pin.id} type="button" onClick={() => { setFocusedPinId(pin.id); setError(`Focused pin ${pin.number}: ${pin.name}.`); }}>
+                      <strong>{pin.number}</strong><span>{pin.name}</span><small>{[...(pin.aliases ?? []), ...(pin.capabilities ?? [])].join(" · ") || pin.electrical_type}</small><em>{net?.name ?? "Unassigned"}</em>
+                    </button>;
+                  })}
+                </div>
+              </section>
+            ) : null}
           </form>
         ) : (
           <p>Select a component to edit its properties.</p>

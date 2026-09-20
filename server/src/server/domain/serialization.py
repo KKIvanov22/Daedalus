@@ -8,7 +8,7 @@ import uuid
 from math import isfinite
 from typing import Any
 
-from .board import Board, ComponentDefinition, ComponentInstance, DesignConstraints, FootprintDefinition, Graphic, GraphicKind, Keepout, Layer, LayerKind, Net, NetClass, PadDefinition, PadTerminal, PinDefinition, PinElectricalType, Trace, Via, ViaType, Zone
+from .board import Asset3DDefinition, Board, ComponentDefinition, ComponentInstance, DesignConstraints, FootprintDefinition, FootprintGraphic, FootprintGraphicKind, FootprintGraphicLayer, Graphic, GraphicKind, Keepout, Layer, LayerKind, Net, NetClass, PadDefinition, PadTerminal, PinDefinition, PinElectricalType, Trace, Via, ViaType, Zone
 from .geometry import LineSegment, Point2D, Polygon
 from .migrations import SchemaMigrationError, migrate_payload
 
@@ -60,6 +60,26 @@ def _line(value: Any) -> LineSegment:
     if not isinstance(value, dict): raise CanonicalPayloadError("Invalid line segment")
     return LineSegment(_point(value.get("start")), _point(value.get("end")))
 
+def _strings(value: Any, field: str) -> tuple[str, ...]:
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value): raise CanonicalPayloadError(f"Invalid string list for {field}")
+    return tuple(value)
+
+def _asset(value: Any) -> Asset3DDefinition | None:
+    if value is None: return None
+    if not isinstance(value, dict): raise CanonicalPayloadError("Invalid 3D asset")
+    transform = value.get("transform", value)
+    def vector(key: str, default: tuple[float, float, float]) -> tuple[float, float, float]:
+        raw = transform.get(key, default)
+        if not isinstance(raw, list | tuple) or len(raw) != 3: raise CanonicalPayloadError(f"Invalid 3D asset {key}")
+        return tuple(_finite_number(item, f"asset.{key}") for item in raw) # type: ignore[return-value]
+    integrity = value.get("integrity", value)
+    source = value.get("source", value)
+    return Asset3DDefinition(str(value["id"]), _integer(value.get("version", 1), "asset.version"), str(value.get("uri", "")), str(integrity.get("sha256", value.get("sha256", ""))), vector("translation_mm", (0.0, 0.0, 0.0)), vector("rotation_deg", (0.0, 0.0, 0.0)), vector("scale", (1.0, 1.0, 1.0)), source.get("url", value.get("source_url")), str(source.get("source_type", value.get("source_type", "generated"))), source.get("license", value.get("license")), source.get("attribution", value.get("attribution")))
+
+def _footprint_graphic(value: Any) -> FootprintGraphic:
+    if not isinstance(value, dict): raise CanonicalPayloadError("Invalid footprint graphic")
+    return FootprintGraphic(FootprintGraphicKind(value["kind"]), FootprintGraphicLayer(value["layer"]), tuple(_point(item) for item in value.get("points", [])), _integer(value.get("stroke_width_nm", 150_000), "footprint_graphic.stroke_width_nm"), str(value["text"]) if value.get("text") is not None else None, _optional_integer(value.get("radius_nm"), "footprint_graphic.radius_nm"))
+
 def from_payload(payload: dict[str, Any]) -> Board:
     """Hydrate a strict, JSON-safe canonical payload without trusting client types."""
     try:
@@ -74,9 +94,9 @@ def from_payload(payload: dict[str, Any]) -> Board:
         cutouts = [_polygon(item) for item in payload.get("cutouts", [])]
         zones = [Zone(_uuid(item["id"]), _uuid(item["net_id"]) if item.get("net_id") else None, tuple(_uuid(value) for value in item["layer_ids"]), _polygon(item["outline"]), tuple(_polygon(hole) for hole in item.get("holes", [])), _integer(item.get("clearance_nm", 150_000), "zone.clearance_nm"), _integer(item.get("min_thickness_nm", 150_000), "zone.min_thickness_nm"), _integer(item.get("priority", 0), "zone.priority"), _boolean(item.get("keepout", False), "zone.keepout")) for item in payload.get("zones", [])]
         graphics = [Graphic(_uuid(item["id"]), _uuid(item["layer_id"]), GraphicKind(item["kind"]), tuple(_point(point) for point in item["points"]), _integer(item.get("stroke_width_nm", 150_000), "graphic.stroke_width_nm")) for item in payload.get("graphics", [])]
-        definitions = [ComponentDefinition(_uuid(item["id"]), str(item["generic_type"]), tuple(PinDefinition(_uuid(pin["id"]), str(pin["number"]), str(pin.get("name", "")), PinElectricalType(pin.get("electrical_type", "unspecified")), _boolean(pin.get("required", False), "pin.required"), _optional_integer(pin.get("voltage_min_mv"), "pin.voltage_min_mv"), _optional_integer(pin.get("voltage_max_mv"), "pin.voltage_max_mv")) for pin in item.get("pins", [])), item.get("manufacturer"), item.get("mpn"), str(item.get("name", item["generic_type"])), str(item.get("category", "General")), str(item.get("reference_prefix", "U")), str(item.get("default_value", ""))) for item in payload.get("component_definitions", [])]
-        footprints = [FootprintDefinition(_uuid(item["id"]), str(item["name"]), tuple(PadDefinition(_uuid(pad["id"]), str(pad["number"]), _point(pad["local_position"]), _integer(pad["size_x_nm"], "pad.size_x_nm"), _integer(pad["size_y_nm"], "pad.size_y_nm"), tuple(_uuid(layer_id) for layer_id in pad["copper_layer_ids"]), _optional_integer(pad.get("drill_nm"), "pad.drill_nm"), str(pad.get("terminal_number", pad["number"]))) for pad in item.get("pads", [])), _polygon(item["courtyard"]) if item.get("courtyard") else None) for item in payload.get("footprint_definitions", [])]
-        components = [ComponentInstance(_uuid(item["id"]), _uuid(item["definition_id"]), _uuid(item["footprint_id"]), str(item["reference"]), _point(item["position"]), _integer(item.get("rotation_degrees", 0), "component.rotation_degrees"), str(item.get("side", "top")), _boolean(item.get("fitted", True), "component.fitted"), _boolean(item.get("locked", False), "component.locked"), str(item.get("value", "")), {str(key): str(value) for key, value in item.get("properties", {}).items()}) for item in payload.get("components", [])]
+        definitions = [ComponentDefinition(_uuid(item["id"]), str(item["generic_type"]), tuple(PinDefinition(_uuid(pin["id"]), str(pin["number"]), str(pin.get("name", "")), PinElectricalType(pin.get("electrical_type", "unspecified")), _boolean(pin.get("required", False), "pin.required"), _optional_integer(pin.get("voltage_min_mv"), "pin.voltage_min_mv"), _optional_integer(pin.get("voltage_max_mv"), "pin.voltage_max_mv"), str(pin["pad_number"]) if pin.get("pad_number") is not None else None, _strings(pin.get("aliases", []), "pin.aliases"), _strings(pin.get("capabilities", []), "pin.capabilities"), str(pin["voltage_domain"]) if pin.get("voltage_domain") is not None else None, str(pin["notes"]) if pin.get("notes") is not None else None) for pin in item.get("pins", [])), item.get("manufacturer"), item.get("mpn"), str(item.get("name", item["generic_type"])), str(item.get("category", "General")), str(item.get("reference_prefix", "U")), str(item.get("default_value", "")), _integer(item.get("version", 1), "component_definition.version"), item.get("family"), item.get("model"), item.get("description"), item.get("datasheet_url"), item.get("product_url"), _integer(item.get("footprint_version", 1), "component_definition.footprint_version"), _asset(item.get("asset_3d")), item.get("source_url"), item.get("source_license"), item.get("source_attribution")) for item in payload.get("component_definitions", [])]
+        footprints = [FootprintDefinition(_uuid(item["id"]), str(item["name"]), tuple(PadDefinition(_uuid(pad["id"]), str(pad["number"]), _point(pad["local_position"]), _integer(pad["size_x_nm"], "pad.size_x_nm"), _integer(pad["size_y_nm"], "pad.size_y_nm"), tuple(_uuid(layer_id) for layer_id in pad["copper_layer_ids"]), _optional_integer(pad.get("drill_nm"), "pad.drill_nm"), str(pad.get("terminal_number", pad["number"])), str(pad.get("shape", "circle")), _integer(pad.get("rotation_degrees", 0), "pad.rotation_degrees"), _boolean(pad.get("plated", True), "pad.plated"), _optional_integer(pad.get("mask_expansion_nm"), "pad.mask_expansion_nm"), _boolean(pad.get("paste_enabled", False), "pad.paste_enabled")) for pad in item.get("pads", [])), _polygon(item["courtyard"]) if item.get("courtyard") else None, _integer(item.get("version", 1), "footprint.version"), item.get("display_name"), tuple(_footprint_graphic(graphic) for graphic in item.get("graphics", [])), _polygon(item["body_outline"]) if item.get("body_outline") else None, item.get("source_url"), str(item.get("source_type", "generated")), item.get("license"), item.get("attribution")) for item in payload.get("footprint_definitions", [])]
+        components = [ComponentInstance(_uuid(item["id"]), _uuid(item["definition_id"]), _uuid(item["footprint_id"]), str(item["reference"]), _point(item["position"]), _integer(item.get("rotation_degrees", 0), "component.rotation_degrees"), str(item.get("side", "top")), _boolean(item.get("fitted", True), "component.fitted"), _boolean(item.get("locked", False), "component.locked"), str(item.get("value", "")), {str(key): str(value) for key, value in item.get("properties", {}).items()}, _optional_integer(item.get("definition_version"), "component.definition_version"), _optional_integer(item.get("footprint_version"), "component.footprint_version")) for item in payload.get("components", [])]
         constraints = DesignConstraints(**{key: _integer(value, f"constraints.{key}") for key, value in payload.get("constraints", {}).items()})
         return Board(
             id=_uuid(payload["id"]), name=str(payload["name"]), outline=_polygon(payload["outline"]), layers=layers,

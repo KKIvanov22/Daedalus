@@ -9,7 +9,10 @@ export type CatalogComponent = {
   category?: string;
   reference_prefix?: string;
   default_value?: string;
-  pins?: Array<{ number: string; name: string }>;
+  family?: string | null;
+  model?: string | null;
+  description?: string | null;
+  pins?: Array<{ number: string; name: string; aliases?: string[]; capabilities?: string[] }>;
 };
 
 type ComponentCatalogProps = {
@@ -24,7 +27,7 @@ export function ComponentCatalog({ components, selectedType, onSelect }: Compone
   const groups = useMemo(() => {
     const matching = components.filter((component) => {
       if (!deferredQuery) return true;
-      return [component.name, component.generic_type, component.category, component.reference_prefix]
+      return [component.name, component.generic_type, component.category, component.reference_prefix, component.family, component.model, component.description, ...(component.pins ?? []).flatMap((pin) => [pin.name, ...(pin.aliases ?? []), ...(pin.capabilities ?? [])])]
         .filter(Boolean)
         .some((value) => value!.toLocaleLowerCase().includes(deferredQuery));
     });
@@ -68,7 +71,7 @@ export function ComponentCatalog({ components, selectedType, onSelect }: Compone
                   onClick={() => onSelect(component.generic_type)}
                 >
                   <strong>{label}</strong>
-                  <span>{component.default_value || component.generic_type}</span>
+                  <span>{component.description || component.default_value || component.generic_type}</span>
                   <small>{component.reference_prefix || "U"} · {pinCount ?? "?"} pin{pinCount === 1 ? "" : "s"}</small>
                 </button>
               );
