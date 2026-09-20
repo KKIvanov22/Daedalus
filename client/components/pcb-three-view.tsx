@@ -216,8 +216,15 @@ export function PcbThreeView({ board }: { board: CanonicalBoard }) {
       const kind = board.component_definitions.find(
         (definition) => definition.id === component.definition_id,
       )?.generic_type;
+      const footprint = board.footprint_definitions.find((item) => item.id === component.footprint_id);
+      const modulePads = footprint?.pads ?? [];
+      const moduleWidth = modulePads.length ? Math.max(...modulePads.map((pad) => Math.abs(pad.local_position.x))) * 2 / NM_PER_MM + 4 : 0;
+      const moduleHeight = modulePads.length ? Math.max(...modulePads.map((pad) => Math.abs(pad.local_position.y))) * 2 / NM_PER_MM + 4 : 0;
+      const isModule = ["esp32_devkit_v1", "raspberry_pi_pico", "arduino_nano"].includes(kind ?? "");
       const size: [number, number, number] =
-        kind === "resistor"
+        isModule
+          ? [moduleWidth, moduleHeight, 2]
+          : kind === "resistor"
           ? [4.4, 2, 1.8]
           : kind === "capacitor"
             ? [3, 2.8, 2.6]
@@ -230,7 +237,7 @@ export function PcbThreeView({ board }: { board: CanonicalBoard }) {
         terminals.length === 2 &&
         terminals.every((terminal) => terminal.net_id);
       const material = new THREE.MeshStandardMaterial({
-        color: poweredLed ? "#b8ff6b" : kind === "led" ? "#ef4444" : kind === "capacitor" ? "#cbd5e1" : "#d69e52",
+        color: poweredLed ? "#b8ff6b" : isModule ? "#1d7a55" : kind === "led" ? "#ef4444" : kind === "capacitor" ? "#cbd5e1" : "#d69e52",
         emissive: poweredLed ? "#82e63b" : "#000000",
         emissiveIntensity: poweredLed ? 2.2 : 0,
         roughness: 0.55,

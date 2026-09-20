@@ -378,6 +378,8 @@ function draw(
       board.component_definitions.find(
         (definition) => definition.id === component.definition_id,
       )?.generic_type ?? "generic";
+    const footprint = board.footprint_definitions.find((item) => item.id === component.footprint_id);
+    const isModule = genericType === "esp32_devkit_v1" || genericType === "raspberry_pi_pico" || genericType === "arduino_nano";
     const componentTerminals = board.terminals.filter((terminal) => terminal.component_id === component.id);
     const invalid = structuralErrorEntityIds.has(component.id) || componentTerminals.some((terminal) => structuralErrorEntityIds.has(terminal.id));
     const poweredLed = genericType === "led" && componentTerminals.length === 2 && componentTerminals.every((terminal) => terminal.net_id) && !invalid;
@@ -392,6 +394,29 @@ function draw(
     context.save();
     context.translate(p.x, p.y);
     context.rotate((component.rotation_degrees * Math.PI) / 180);
+    if (component.side === "bottom") context.scale(-1, 1);
+    if (isModule && footprint?.body_outline) {
+      context.beginPath();
+      footprint.body_outline.vertices.forEach((vertex, index) => {
+        const x = vertex.x * scale, y = vertex.y * scale;
+        if (index === 0) context.moveTo(x, y); else context.lineTo(x, y);
+      });
+      context.closePath();
+      context.fillStyle = "rgba(38, 92, 70, .88)";
+      context.fill();
+      context.strokeStyle = "#dff7e9";
+      context.lineWidth = 1.5;
+      context.stroke();
+      if (zoom >= 1.3) {
+        context.fillStyle = "#dff7e9";
+        context.font = "8px ui-monospace";
+        context.textAlign = "center";
+        for (const pin of board.component_definitions.find((definition) => definition.id === component.definition_id)?.pins ?? []) {
+          const pad = footprint.pads?.find((item) => item.number === (pin.pad_number ?? pin.number));
+          if (pad) context.fillText(pin.name, pad.local_position.x * scale, pad.local_position.y * scale - 5);
+        }
+      }
+    }
     if (viewMode === "2_5d") {
       const offsetX = dimensions.elevation * 0.55,
         offsetY = dimensions.elevation * 0.45;
@@ -425,17 +450,12 @@ function draw(
       context.fill();
       context.translate(offsetX, offsetY);
     }
-    context.fillStyle = dimensions.color;
+    context.fillStyle = isModule ? "transparent" : dimensions.color;
     if (poweredLed) {
       context.shadowColor = "rgba(184, 255, 107, .85)";
       context.shadowBlur = 18;
     }
-    context.fillRect(
-      -dimensions.width / 2,
-      -dimensions.height / 2,
-      dimensions.width,
-      dimensions.height,
-    );
+    if (!isModule) context.fillRect(-dimensions.width / 2, -dimensions.height / 2, dimensions.width, dimensions.height);
     if (selectedComponentIds.has(component.id)) {
       context.strokeStyle = "#ffd166";
       context.lineWidth = 2;
