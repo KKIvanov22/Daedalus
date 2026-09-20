@@ -29,3 +29,10 @@ class McuModuleTests(unittest.TestCase):
         self.assertIn("adc", next(pin for pin in pico.pins if pin.name == "GP26/ADC0").capabilities)
         self.assertEqual(restored.schema_version, 1)
 
+    def test_pico_uses_a_versioned_locally_bundled_asset_descriptor(self) -> None:
+        pico = next(item for item in self.board.component_definitions if item.generic_type == "raspberry_pi_pico")
+        self.assertIsNotNone(pico.asset_3d)
+        assert pico.asset_3d is not None
+        self.assertEqual(pico.asset_3d.uri, "/models/mcu/raspberry-pi-pico-v1.wrl")
+        self.assertEqual(len(pico.asset_3d.sha256), 64)
+        self.assertEqual(pico.asset_3d.license, "MIT-0 OR CC0-1.0")

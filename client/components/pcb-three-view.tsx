@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { VRMLLoader } from "three/addons/loaders/VRMLLoader.js";
 import type { CanonicalBoard, PointNm } from "@/lib/contracts";
 
 const NM_PER_MM = 1_000_000;
@@ -138,6 +139,8 @@ export function PcbThreeView({ board }: { board: CanonicalBoard }) {
     const copperSurfaceMaterial = copperShaderMaterial(),
       copperMaterial = new THREE.LineBasicMaterial({ color: "#d69e52" }),
       silkMaterial = new THREE.LineBasicMaterial({ color: "#edf7f1" });
+    const modelLoader = new VRMLLoader();
+    let disposed = false;
     const copperLayers = board.layers
       .filter((layer) => layer.enabled && layer.kind.startsWith("copper"))
       .sort((left, right) => left.order - right.order);
@@ -216,6 +219,9 @@ export function PcbThreeView({ board }: { board: CanonicalBoard }) {
       const kind = board.component_definitions.find(
         (definition) => definition.id === component.definition_id,
       )?.generic_type;
+      const definition = board.component_definitions.find(
+        (item) => item.id === component.definition_id,
+      );
       const footprint = board.footprint_definitions.find((item) => item.id === component.footprint_id);
       const modulePads = footprint?.pads ?? [];
       const moduleWidth = modulePads.length ? Math.max(...modulePads.map((pad) => Math.abs(pad.local_position.x))) * 2 / NM_PER_MM + 4 : 0;
@@ -251,6 +257,24 @@ export function PcbThreeView({ board }: { board: CanonicalBoard }) {
       mesh.rotation.z = (component.rotation_degrees * Math.PI) / 180;
       if (component.side === "bottom") mesh.rotation.y = Math.PI;
       scene.add(mesh);
+      if (definition?.asset_3d?.uri) modelLoader.load(
+        definition.asset_3d.uri,
+        (model) => {
+          if (disposed) return;
+          const [tx, ty, tz] = definition.asset_3d?.translation_mm ?? [0, 0, 0];
+          const [rx, ry, rz] = definition.asset_3d?.rotation_deg ?? [0, 0, 0];
+          const [sx, sy, sz] = definition.asset_3d?.scale ?? [1, 1, 1];
+          model.position.set(mesh.position.x + tx, mesh.position.y + ty, mesh.position.z + tz);
+          model.rotation.set((rx * Math.PI) / 180, (ry * Math.PI) / 180, (component.rotation_degrees + rz) * Math.PI / 180);
+          model.scale.set(sx, sy, component.side === "bottom" ? -sz : sz);
+          model.traverse((node) => { if (node instanceof THREE.Mesh) { node.castShadow = true; node.receiveShadow = true; } });
+          scene.remove(mesh);
+          scene.add(model);
+          render();
+        },
+        undefined,
+        () => render(),
+      );
       if (poweredLed) {
         const halo = new THREE.Mesh(
           new THREE.CircleGeometry(3.6, 32),
@@ -284,6 +308,7 @@ export function PcbThreeView({ board }: { board: CanonicalBoard }) {
     observer.observe(element);
     resize();
     return () => {
+      disposed = true;
       observer.disconnect();
       controls.removeEventListener("change", render);
       controls.dispose();

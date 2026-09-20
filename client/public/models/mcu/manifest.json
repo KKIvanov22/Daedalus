@@ -1,0 +1,15 @@
+{
+  "assets": [
+    {
+      "id": "raspberry-pi-pico-v1",
+      "version": 1,
+      "format": "wrl",
+      "uri": "/models/mcu/raspberry-pi-pico-v1.wrl",
+      "sha256": "e03e29cd6c8b2c237e61917eb3aa3e95723622c3dfda3f76fe7314c1039e5c41",
+      "sourceUrl": "https://github.com/recursivenomad/ki-lime-pi-to-go",
+      "license": "MIT-0 OR CC0-1.0",
+      "attribution": "Peter S. Hollander / Ki-Lime Pi Pico",
+      "boundsMm": [21, 51, 9]
+    }
+  ]
+}

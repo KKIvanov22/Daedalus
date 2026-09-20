@@ -131,6 +131,7 @@ export type CanonicalBoard = {
     description?: string | null;
     datasheet_url?: string | null;
     product_url?: string | null;
+    asset_3d?: { id: string; version: number; uri: string; sha256: string; translation_mm?: [number, number, number]; rotation_deg?: [number, number, number]; scale?: [number, number, number]; source_url?: string | null; license?: string | null; attribution?: string | null } | null;
     pins?: Array<{ id: string; number: string; name: string; pad_number?: string | null; aliases?: string[]; capabilities?: string[]; electrical_type?: string; notes?: string | null }>;
   }>;
   footprint_definitions: Array<{ id: string; name: string; version?: number; body_outline?: BoardPolygon | null; pads?: Array<{ id: string; number: string; local_position: PointNm; size_x_nm: number; size_y_nm: number; drill_nm?: number | null }>; graphics?: Array<{ kind: string; layer: string; points: PointNm[]; text?: string | null }> }>;
