@@ -9,6 +9,18 @@ import type { CanonicalBoard, PointNm } from "@/lib/contracts";
 const NM_PER_MM = 1_000_000;
 const TOP_COPPER_Z = 0.055;
 const BOTTOM_COPPER_Z = -1.655;
+const modelCache = new Map<string, Promise<THREE.Object3D>>();
+
+function loadVrmlModel(uri: string) {
+  const existing = modelCache.get(uri);
+  if (existing) return existing;
+  const pending = new Promise<THREE.Object3D>((resolve, reject) => {
+    new VRMLLoader().load(uri, resolve, undefined, reject);
+  });
+  modelCache.set(uri, pending);
+  pending.catch(() => modelCache.delete(uri));
+  return pending;
+}
 
 function boardShaderMaterial() {
   return new THREE.ShaderMaterial({
@@ -139,7 +151,6 @@ export function PcbThreeView({ board }: { board: CanonicalBoard }) {
     const copperSurfaceMaterial = copperShaderMaterial(),
       copperMaterial = new THREE.LineBasicMaterial({ color: "#d69e52" }),
       silkMaterial = new THREE.LineBasicMaterial({ color: "#edf7f1" });
-    const modelLoader = new VRMLLoader();
     let disposed = false;
     const copperLayers = board.layers
       .filter((layer) => layer.enabled && layer.kind.startsWith("copper"))
@@ -273,10 +284,10 @@ export function PcbThreeView({ board }: { board: CanonicalBoard }) {
         }
       }
       scene.add(mesh);
-      if (definition?.asset_3d?.uri) modelLoader.load(
-        definition.asset_3d.uri,
-        (model) => {
+      if (definition?.asset_3d?.uri) void loadVrmlModel(definition.asset_3d.uri).then(
+        (template) => {
           if (disposed) return;
+          const model = template.clone(true);
           const [tx, ty, tz] = definition.asset_3d?.translation_mm ?? [0, 0, 0];
           const [rx, ry, rz] = definition.asset_3d?.rotation_deg ?? [0, 0, 0];
           const [sx, sy, sz] = definition.asset_3d?.scale ?? [1, 1, 1];
@@ -288,7 +299,6 @@ export function PcbThreeView({ board }: { board: CanonicalBoard }) {
           scene.add(model);
           render();
         },
-        undefined,
         () => render(),
       );
       if (poweredLed) {
