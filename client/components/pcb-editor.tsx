@@ -407,6 +407,28 @@ function draw(
       context.strokeStyle = "#dff7e9";
       context.lineWidth = 1.5;
       context.stroke();
+      for (const graphic of footprint.graphics ?? []) {
+        if (graphic.kind === "text" || graphic.points.length < 1) continue;
+        context.save();
+        context.strokeStyle = graphic.layer === "silkscreen" ? "#f8fafc" : "#9ab0a5";
+        context.lineWidth = 1;
+        if (graphic.kind === "circle" && graphic.points[0]) {
+          context.beginPath();
+          context.arc(graphic.points[0].x * scale, graphic.points[0].y * scale, 3, 0, Math.PI * 2);
+          context.stroke();
+        } else if (graphic.kind === "rectangle" && graphic.points.length === 2) {
+          const [start, end] = graphic.points;
+          context.strokeRect(start.x * scale, start.y * scale, (end.x - start.x) * scale, (end.y - start.y) * scale);
+        }
+        context.restore();
+      }
+      const label = footprint.graphics?.find((graphic) => graphic.kind === "text" && graphic.text);
+      if (label?.text && zoom >= .75) {
+        context.fillStyle = "#e9f4ee";
+        context.font = "bold 8px ui-monospace";
+        context.textAlign = "center";
+        context.fillText(label.text, (label.points[0]?.x ?? 0) * scale, (label.points[0]?.y ?? 0) * scale);
+      }
       if (zoom >= 1.3) {
         context.fillStyle = "#dff7e9";
         context.font = "8px ui-monospace";
