@@ -256,6 +256,22 @@ export function PcbThreeView({ board }: { board: CanonicalBoard }) {
       );
       mesh.rotation.z = (component.rotation_degrees * Math.PI) / 180;
       if (component.side === "bottom") mesh.rotation.y = Math.PI;
+      if (isModule) {
+        const detailMaterial = new THREE.MeshStandardMaterial({ color: "#111827", roughness: 0.72 });
+        const metalMaterial = new THREE.MeshStandardMaterial({ color: "#b7bec5", metalness: 0.8, roughness: 0.38 });
+        const usb = new THREE.Mesh(new THREE.BoxGeometry(Math.min(7, size[0] * .42), 3.8, 2.4), metalMaterial);
+        usb.position.set(0, -size[1] * .39, size[2] / 2 + 1.2);
+        const controller = new THREE.Mesh(new THREE.BoxGeometry(Math.min(8, size[0] * .48), Math.min(8, size[1] * .2), 1.2), detailMaterial);
+        controller.position.set(0, 0, size[2] / 2 + .6);
+        const radio = new THREE.Mesh(new THREE.BoxGeometry(Math.min(12, size[0] * .7), Math.min(10, size[1] * .24), 1), new THREE.MeshStandardMaterial({ color: "#8b9a9b", roughness: .65 }));
+        radio.position.set(0, size[1] * .24, size[2] / 2 + .5);
+        mesh.add(usb, controller, radio);
+        for (const x of [-size[0] * .42, size[0] * .42]) {
+          const header = new THREE.Mesh(new THREE.BoxGeometry(1.4, size[1] * .76, 2.2), detailMaterial);
+          header.position.set(x, 0, size[2] / 2 + 1.1);
+          mesh.add(header);
+        }
+      }
       scene.add(mesh);
       if (definition?.asset_3d?.uri) modelLoader.load(
         definition.asset_3d.uri,
