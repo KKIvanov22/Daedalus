@@ -11,6 +11,17 @@ const TOP_COPPER_Z = 0.055;
 const BOTTOM_COPPER_Z = -1.655;
 const modelCache = new Map<string, Promise<THREE.Object3D>>();
 
+type VrmlAsset = NonNullable<CanonicalBoard["component_definitions"][number]["asset_3d"]>;
+
+function isVrmlAsset(asset: CanonicalBoard["component_definitions"][number]["asset_3d"]): asset is VrmlAsset {
+  return Boolean(
+    asset &&
+      (asset.format === undefined || asset.format === "wrl") &&
+      /^\/models\/mcu\/[a-z0-9][a-z0-9-]*\.wrl$/.test(asset.uri) &&
+      /^[a-f0-9]{64}$/.test(asset.sha256),
+  );
+}
+
 function loadVrmlModel(uri: string) {
   const existing = modelCache.get(uri);
   if (existing) return existing;
@@ -284,13 +295,14 @@ export function PcbThreeView({ board }: { board: CanonicalBoard }) {
         }
       }
       scene.add(mesh);
-      if (definition?.asset_3d?.uri) void loadVrmlModel(definition.asset_3d.uri).then(
+      const asset = definition?.asset_3d;
+      if (isVrmlAsset(asset)) void loadVrmlModel(asset.uri).then(
         (template) => {
           if (disposed) return;
           const model = template.clone(true);
-          const [tx, ty, tz] = definition.asset_3d?.translation_mm ?? [0, 0, 0];
-          const [rx, ry, rz] = definition.asset_3d?.rotation_deg ?? [0, 0, 0];
-          const [sx, sy, sz] = definition.asset_3d?.scale ?? [1, 1, 1];
+          const [tx, ty, tz] = asset.translation_mm ?? [0, 0, 0];
+          const [rx, ry, rz] = asset.rotation_deg ?? [0, 0, 0];
+          const [sx, sy, sz] = asset.scale ?? [1, 1, 1];
           model.position.set(mesh.position.x + tx, mesh.position.y + ty, mesh.position.z + tz);
           model.rotation.set((rx * Math.PI) / 180, (ry * Math.PI) / 180, (component.rotation_degrees + rz) * Math.PI / 180);
           model.scale.set(sx, sy, component.side === "bottom" ? -sz : sz);

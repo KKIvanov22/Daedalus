@@ -26,6 +26,8 @@ class McuModuleTests(unittest.TestCase):
         restored = from_payload(to_payload(self.board))
         pico = next(item for item in restored.component_definitions if item.generic_type == "raspberry_pi_pico")
         self.assertEqual(pico.version, 1)
+        assert pico.asset_3d is not None
+        self.assertEqual(pico.asset_3d.format, "wrl")
         self.assertIn("adc", next(pin for pin in pico.pins if pin.name == "GP26/ADC0").capabilities)
         self.assertEqual(restored.schema_version, 1)
 
@@ -34,6 +36,7 @@ class McuModuleTests(unittest.TestCase):
         self.assertIsNotNone(pico.asset_3d)
         assert pico.asset_3d is not None
         self.assertEqual(pico.asset_3d.uri, "/models/mcu/raspberry-pi-pico-v1.wrl")
+        self.assertEqual(pico.asset_3d.format, "wrl")
         self.assertEqual(len(pico.asset_3d.sha256), 64)
         self.assertEqual(pico.asset_3d.license, "MIT-0 OR CC0-1.0")
 
@@ -42,4 +45,5 @@ class McuModuleTests(unittest.TestCase):
         self.assertIsNotNone(nano.asset_3d)
         assert nano.asset_3d is not None
         self.assertEqual(nano.asset_3d.uri, "/models/mcu/arduino-nano-v1.wrl")
+        self.assertEqual(nano.asset_3d.format, "wrl")
         self.assertEqual(nano.asset_3d.license, "CC0-1.0")

@@ -59,7 +59,7 @@ class FootprintGraphic:
 
 @dataclass(frozen=True, slots=True)
 class Asset3DDefinition:
-    id: str; version: int; uri: str; sha256: str; translation_mm: tuple[float, float, float] = (0.0, 0.0, 0.0); rotation_deg: tuple[float, float, float] = (0.0, 0.0, 0.0); scale: tuple[float, float, float] = (1.0, 1.0, 1.0); source_url: str | None = None; source_type: str = "generated"; license: str | None = None; attribution: str | None = None
+    id: str; version: int; uri: str; sha256: str; format: str = "wrl"; translation_mm: tuple[float, float, float] = (0.0, 0.0, 0.0); rotation_deg: tuple[float, float, float] = (0.0, 0.0, 0.0); scale: tuple[float, float, float] = (1.0, 1.0, 1.0); source_url: str | None = None; source_type: str = "generated"; license: str | None = None; attribution: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
