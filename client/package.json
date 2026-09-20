@@ -4,9 +4,10 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "validate:mcu-assets": "node scripts/validate-mcu-assets.mjs",
+    "build": "npm run validate:mcu-assets && next build"
   },
   "dependencies": {
     "@types/three": "^0.186.0",
