@@ -10,6 +10,17 @@
       "license": "MIT-0 OR CC0-1.0",
       "attribution": "Peter S. Hollander / Ki-Lime Pi Pico",
       "boundsMm": [21, 51, 9]
+    },
+    {
+      "id": "arduino-nano-v1",
+      "version": 1,
+      "format": "wrl",
+      "uri": "/models/mcu/arduino-nano-v1.wrl",
+      "sha256": "6c242d9f774bfa01539abe910aae6d0baba93556fdf96c01c3cc315cb817bb64",
+      "sourceUrl": "https://github.com/g200kg/kicad-lib-arduino",
+      "license": "CC0-1.0",
+      "attribution": "g200kg / kicad-lib-arduino",
+      "boundsMm": [18, 45, 10]
     }
   ]
 }

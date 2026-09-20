@@ -36,3 +36,10 @@ class McuModuleTests(unittest.TestCase):
         self.assertEqual(pico.asset_3d.uri, "/models/mcu/raspberry-pi-pico-v1.wrl")
         self.assertEqual(len(pico.asset_3d.sha256), 64)
         self.assertEqual(pico.asset_3d.license, "MIT-0 OR CC0-1.0")
+
+    def test_nano_uses_a_versioned_cc0_asset_descriptor(self) -> None:
+        nano = next(item for item in self.board.component_definitions if item.generic_type == "arduino_nano")
+        self.assertIsNotNone(nano.asset_3d)
+        assert nano.asset_3d is not None
+        self.assertEqual(nano.asset_3d.uri, "/models/mcu/arduino-nano-v1.wrl")
+        self.assertEqual(nano.asset_3d.license, "CC0-1.0")
