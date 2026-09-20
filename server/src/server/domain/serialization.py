@@ -74,7 +74,7 @@ def _asset(value: Any) -> Asset3DDefinition | None:
         return tuple(_finite_number(item, f"asset.{key}") for item in raw) # type: ignore[return-value]
     integrity = value.get("integrity", value)
     source = value.get("source", value)
-    return Asset3DDefinition(str(value["id"]), _integer(value.get("version", 1), "asset.version"), str(value.get("uri", "")), str(integrity.get("sha256", value.get("sha256", ""))), str(value.get("format", "wrl")), vector("translation_mm", (0.0, 0.0, 0.0)), vector("rotation_deg", (0.0, 0.0, 0.0)), vector("scale", (1.0, 1.0, 1.0)), source.get("url", value.get("source_url")), str(source.get("source_type", value.get("source_type", "generated"))), source.get("license", value.get("license")), source.get("attribution", value.get("attribution")))
+    return Asset3DDefinition(str(value["id"]), _integer(value.get("version", 1), "asset.version"), str(value.get("uri", "")), str(integrity.get("sha256", value.get("sha256", ""))), str(value.get("format", "glb")), vector("translation_mm", (0.0, 0.0, 0.0)), vector("rotation_deg", (0.0, 0.0, 0.0)), vector("scale", (1.0, 1.0, 1.0)), source.get("url", value.get("source_url")), str(source.get("source_type", value.get("source_type", "generated"))), source.get("license", value.get("license")), source.get("attribution", value.get("attribution")))
 
 def _footprint_graphic(value: Any) -> FootprintGraphic:
     if not isinstance(value, dict): raise CanonicalPayloadError("Invalid footprint graphic")

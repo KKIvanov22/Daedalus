@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { VRMLLoader } from "three/addons/loaders/VRMLLoader.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { CanonicalBoard, PointNm } from "@/lib/contracts";
 
 const NM_PER_MM = 1_000_000;
@@ -11,22 +11,22 @@ const TOP_COPPER_Z = 0.055;
 const BOTTOM_COPPER_Z = -1.655;
 const modelCache = new Map<string, Promise<THREE.Object3D>>();
 
-type VrmlAsset = NonNullable<CanonicalBoard["component_definitions"][number]["asset_3d"]>;
+type GlbAsset = NonNullable<CanonicalBoard["component_definitions"][number]["asset_3d"]>;
 
-function isVrmlAsset(asset: CanonicalBoard["component_definitions"][number]["asset_3d"]): asset is VrmlAsset {
+function isGlbAsset(asset: CanonicalBoard["component_definitions"][number]["asset_3d"]): asset is GlbAsset {
   return Boolean(
     asset &&
-      (asset.format === undefined || asset.format === "wrl") &&
-      /^\/models\/mcu\/[a-z0-9][a-z0-9-]*\.wrl$/.test(asset.uri) &&
+      (asset.format === undefined || asset.format === "glb") &&
+      /^\/models\/mcu\/[a-z0-9][a-z0-9-]*\.glb$/.test(asset.uri) &&
       /^[a-f0-9]{64}$/.test(asset.sha256),
   );
 }
 
-function loadVrmlModel(uri: string) {
+function loadGlbModel(uri: string) {
   const existing = modelCache.get(uri);
   if (existing) return existing;
   const pending = new Promise<THREE.Object3D>((resolve, reject) => {
-    new VRMLLoader().load(uri, resolve, undefined, reject);
+    new GLTFLoader().load(uri, (gltf) => resolve(gltf.scene), undefined, reject);
   });
   modelCache.set(uri, pending);
   pending.catch(() => modelCache.delete(uri));
@@ -296,7 +296,7 @@ export function PcbThreeView({ board }: { board: CanonicalBoard }) {
       }
       scene.add(mesh);
       const asset = definition?.asset_3d;
-      if (isVrmlAsset(asset)) void loadVrmlModel(asset.uri).then(
+      if (isGlbAsset(asset)) void loadGlbModel(asset.uri).then(
         (template) => {
           if (disposed) return;
           const model = template.clone(true);
