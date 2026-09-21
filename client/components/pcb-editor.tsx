@@ -731,7 +731,7 @@ export function PcbEditor({
   const graphicStart = useRef<PointNm | null>(null);
   const measureStart = useRef<PointNm | null>(null);
   const selectionDrag = useRef<PointNm | null>(null);
-  const componentDrag = useRef<{ id: string; offset: PointNm } | null>(null);
+  const componentDrag = useRef<{ id: string; offset: PointNm; origin: PointNm; moved: boolean } | null>(null);
   const [previewPoint, setPreviewPoint] = useState<PointNm | null>(null);
   const panDrag = useRef<{
     clientX: number;
@@ -1398,6 +1398,18 @@ export function PcbEditor({
       return;
     }
     if (tool === "select") {
+      // A click that did not become a pointer drag leaves the component attached
+      // to the cursor.  The next selector click is the explicit placement click.
+      if (componentDrag.current) {
+        const drag = componentDrag.current;
+        moveComponent(drag.id, {
+          x: Math.round((point.x - drag.offset.x) / 100_000) * 100_000,
+          y: Math.round((point.y - drag.offset.y) / 100_000) * 100_000,
+        });
+        componentDrag.current = null;
+        setPreviewPoint(null);
+        return;
+      }
       const selected = envelope.board.components.find(
         (item) => item.id === selectedComponentId,
       );
@@ -1425,11 +1437,16 @@ export function PcbEditor({
       if (closest) {
         setPreviewPoint(null);
         const hit = envelope.board.components.find(c => c.id === closest.id)!;
-        if (!hit.locked) componentDrag.current = { id: hit.id, offset: { x: point.x - hit.position.x, y: point.y - hit.position.y } };
+        if (!hit.locked) componentDrag.current = {
+          id: hit.id,
+          offset: { x: point.x - hit.position.x, y: point.y - hit.position.y },
+          origin: hit.position,
+          moved: false,
+        };
         setSelectedComponentId(closest.id);
         setSelectedComponentIds(new Set([closest.id]));
         setError(
-          `Selected ${envelope.board.components.find((item) => item.id === closest.id)?.reference ?? "component"}. Drag to move; R rotates, F flips, Esc cancels.`,
+          `Selected ${envelope.board.components.find((item) => item.id === closest.id)?.reference ?? "component"}. Drag to move, or click again to place; R rotates, F flips, Esc cancels.`,
         );
         return;
       }
@@ -1656,8 +1673,10 @@ export function PcbEditor({
     const point = canvasPoint(event);
     if (!point) return;
     if (componentDrag.current) {
-      const offset = componentDrag.current.offset;
-      setPreviewPoint({ x: Math.round((point.x-offset.x)/100_000)*100_000, y: Math.round((point.y-offset.y)/100_000)*100_000 });
+      const drag = componentDrag.current;
+      const preview = { x: Math.round((point.x-drag.offset.x)/100_000)*100_000, y: Math.round((point.y-drag.offset.y)/100_000)*100_000 };
+      drag.moved ||= preview.x !== drag.origin.x || preview.y !== drag.origin.y;
+      setPreviewPoint(preview);
       return;
     }
     if (tool === "place") setPreviewPoint(point);
@@ -1673,10 +1692,15 @@ export function PcbEditor({
       event.currentTarget.releasePointerCapture(event.pointerId);
     if (componentDrag.current) {
       const point = canvasPoint(event);
-      const offset = componentDrag.current.offset;
-      if (point) moveComponent(componentDrag.current.id, { x: Math.round((point.x-offset.x)/100_000)*100_000, y: Math.round((point.y-offset.y)/100_000)*100_000 });
-      componentDrag.current = null;
-      setPreviewPoint(null);
+      const drag = componentDrag.current;
+      if (drag.moved && point) {
+        moveComponent(drag.id, { x: Math.round((point.x-drag.offset.x)/100_000)*100_000, y: Math.round((point.y-drag.offset.y)/100_000)*100_000 });
+        componentDrag.current = null;
+        setPreviewPoint(null);
+      } else {
+        setPreviewPoint(drag.origin);
+        setError("Component attached to cursor. Click again to place; Esc cancels.");
+      }
       return;
     }
     if (!selectionDrag.current || !envelope || tool !== "select") return;
