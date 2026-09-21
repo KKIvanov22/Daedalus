@@ -2874,7 +2874,7 @@ export function PcbEditor({
           <h2>Electric flow</h2>
           <p className="pcb-simulation-copy">
             {simulationState === "completed"
-              ? "Conventional current is animated from each branch’s positive pin. Values are the DC operating point."
+              ? "Warm nets are positive and cool nets negative; pulses mark active copper. Signed branch current defines direction."
               : "Save and run a DC operating point to inspect voltage, current direction, and power."}
           </p>
           {simulation?.diagnostics.length ? (
