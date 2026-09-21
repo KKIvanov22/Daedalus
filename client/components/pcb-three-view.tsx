@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { CanonicalBoard, PointNm } from "@/lib/contracts";
+import { footprintBounds } from "./placement-geometry";
 
 const NM_PER_MM = 1_000_000;
 const TOP_COPPER_Z = 0.055;
@@ -34,37 +35,15 @@ function loadGlbModel(uri: string) {
 }
 
 function boardShaderMaterial() {
-  return new THREE.ShaderMaterial({
-    uniforms: { base: { value: new THREE.Color("#173b31") } },
-    vertexShader: "varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}",
-    fragmentShader: "uniform vec3 base; varying vec2 vUv; void main(){float weave=sin(vUv.x*420.0)*sin(vUv.y*420.0)*0.035; gl_FragColor=vec4(base+weave,1.0);}",
-  });
+  return new THREE.MeshStandardMaterial({ color: "#173b31", roughness: .75, metalness: .05 });
 }
 
 function solderMaskShaderMaterial() {
-  return new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    uniforms: {
-      base: { value: new THREE.Color("#176348") },
-      opacity: { value: 0.64 },
-    },
-    vertexShader:
-      "varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}",
-    fragmentShader:
-      "uniform vec3 base; uniform float opacity; varying vec2 vUv; void main(){float grain=sin(vUv.x*340.0+sin(vUv.y*23.0))*sin(vUv.y*280.0)*0.018; float gloss=pow(1.0-abs(vUv.y*2.0-1.0),3.0)*0.035; gl_FragColor=vec4(base+grain+gloss,opacity);}",
-  });
+  return new THREE.MeshPhysicalMaterial({ color: "#176348", roughness: .4, metalness: .08, clearcoat: .65, clearcoatRoughness: .3, side: THREE.DoubleSide });
 }
 
 function copperShaderMaterial() {
-  return new THREE.ShaderMaterial({
-    uniforms: { base: { value: new THREE.Color("#d69e52") } },
-    vertexShader:
-      "varying vec3 vNormal; varying vec3 vViewPosition; void main(){vNormal=normalize(normalMatrix*normal);vec4 viewPosition=modelViewMatrix*vec4(position,1.0);vViewPosition=-viewPosition.xyz;gl_Position=projectionMatrix*viewPosition;}",
-    fragmentShader:
-      "uniform vec3 base; varying vec3 vNormal; varying vec3 vViewPosition; void main(){float facing=clamp(dot(normalize(vNormal),normalize(vViewPosition)),0.0,1.0);float highlight=pow(1.0-facing,3.0)*0.42;vec3 copper=base*(0.72+facing*0.38)+highlight;gl_FragColor=vec4(copper,1.0);}",
-  });
+  return new THREE.MeshStandardMaterial({ color: "#d69e52", metalness: .65, roughness: .3 });
 }
 
 function lineGeometry(
@@ -108,17 +87,26 @@ function boardShape(board: CanonicalBoard, minX: number, minY: number) {
   return shape;
 }
 
-export function PcbThreeView({ board }: { board: CanonicalBoard }) {
+type Props = { board: CanonicalBoard; selectedId: string | null; onSelect: (id: string | null) => void; onMove: (id: string, position: PointNm) => void; onPlace: (position: PointNm) => void; onSurfaceAction?: (position: PointNm) => void; routeAnchor?: PointNm | null; placementFootprint?: CanonicalBoard["footprint_definitions"][number] };
+export function PcbThreeView({ board, selectedId, onSelect, onMove, onPlace, onSurfaceAction, routeAnchor, placementFootprint }: Props) {
   const host = useRef<HTMLDivElement>(null);
+  const callbacks = useRef({ onSelect, onMove, onPlace, onSurfaceAction, routeAnchor });
+  const selectionId = useRef(selectedId);
+  const selectObject = useRef<(id: string | null) => void>(() => {});
+  const cameraState = useRef<{ position: THREE.Vector3; target: THREE.Vector3 } | null>(null);
+  useEffect(() => { callbacks.current = { onSelect, onMove, onPlace, onSurfaceAction, routeAnchor }; }, [onSelect, onMove, onPlace, onSurfaceAction, routeAnchor]);
+  useEffect(() => { selectionId.current = selectedId; selectObject.current(selectedId); }, [selectedId]);
   useEffect(() => {
     const element = host.current;
     if (!element || board.outline.vertices.length < 3) return;
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
     element.replaceChildren(renderer.domElement);
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color("#101817");
+    scene.background = new THREE.Color("#ffffff");
     const xs = board.outline.vertices.map((point) => point.x),
       ys = board.outline.vertices.map((point) => point.y),
       minX = Math.min(...xs),
@@ -130,19 +118,24 @@ export function PcbThreeView({ board }: { board: CanonicalBoard }) {
       centerX = width / 2,
       centerY = height / 2;
     const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 1_000);
+    camera.up.set(0, 0, 1);
     camera.position.set(
       width * 0.8,
       -height * 1.1,
       Math.max(width, height) * 1.15,
     );
     camera.lookAt(centerX, centerY, -0.6);
-    scene.add(new THREE.HemisphereLight("#d7fbe8", "#0a1511", 2));
+    scene.add(new THREE.HemisphereLight("#ffffff", "#b8c3cc", 2.4));
     const light = new THREE.DirectionalLight("#ffffff", 2);
     light.position.set(width, -height, Math.max(width, height));
     scene.add(light);
+    const fill = new THREE.DirectionalLight("#e3edff", 1.5);
+    fill.position.set(-width, height, 30);
+    scene.add(fill);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.target.set(centerX, centerY, -0.6);
-    controls.enableDamping = true;
+    controls.enableDamping = false;
+    if (cameraState.current) { camera.position.copy(cameraState.current.position); controls.target.copy(cameraState.current.target); }
     const render = () => renderer.render(scene, camera);
     controls.addEventListener("change", render);
     controls.update();
@@ -163,6 +156,16 @@ export function PcbThreeView({ board }: { board: CanonicalBoard }) {
       copperMaterial = new THREE.LineBasicMaterial({ color: "#d69e52" }),
       silkMaterial = new THREE.LineBasicMaterial({ color: "#edf7f1" });
     let disposed = false;
+    const componentObjects = new Map<string, THREE.Object3D>();
+    const selection = new THREE.BoxHelper(new THREE.Object3D(), 0x007d99);
+    selection.visible = false;
+    scene.add(selection);
+    selectObject.current = (id) => {
+      const object = id ? componentObjects.get(id) : undefined;
+      selection.visible = Boolean(object);
+      if (object) selection.setFromObject(object);
+      render();
+    };
     const copperLayers = board.layers
       .filter((layer) => layer.enabled && layer.kind.startsWith("copper"))
       .sort((left, right) => left.order - right.order);
@@ -199,6 +202,7 @@ export function PcbThreeView({ board }: { board: CanonicalBoard }) {
         (terminal.position.y - minY) / NM_PER_MM,
         TOP_COPPER_Z,
       );
+      pad.rotation.x = Math.PI / 2;
       scene.add(pad);
     }
     for (const via of board.vias) {
@@ -212,6 +216,7 @@ export function PcbThreeView({ board }: { board: CanonicalBoard }) {
         (via.position.y - minY) / NM_PER_MM,
         -0.8,
       );
+      barrel.rotation.x = Math.PI / 2;
       scene.add(barrel);
     }
     for (const graphic of board.graphics ?? []) {
@@ -271,13 +276,15 @@ export function PcbThreeView({ board }: { board: CanonicalBoard }) {
         roughness: 0.55,
       });
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), material);
-      mesh.position.set(
+      const root = new THREE.Group();
+      root.position.set(
         (component.position.x - minX) / NM_PER_MM,
         (component.position.y - minY) / NM_PER_MM,
-        component.side === "bottom" ? -1.6 - size[2] / 2 : size[2] / 2,
+        component.side === "bottom" ? -1.6 : 0,
       );
-      mesh.rotation.z = (component.rotation_degrees * Math.PI) / 180;
-      if (component.side === "bottom") mesh.rotation.y = Math.PI;
+      root.rotation.z = (component.rotation_degrees * Math.PI) / 180;
+      if (component.side === "bottom") root.rotation.y = Math.PI;
+      mesh.position.z = size[2] / 2;
       if (isModule) {
         const detailMaterial = new THREE.MeshStandardMaterial({ color: "#111827", roughness: 0.72 });
         const metalMaterial = new THREE.MeshStandardMaterial({ color: "#b7bec5", metalness: 0.8, roughness: 0.38 });
@@ -294,21 +301,26 @@ export function PcbThreeView({ board }: { board: CanonicalBoard }) {
           mesh.add(header);
         }
       }
-      scene.add(mesh);
+      root.add(mesh);
+      scene.add(root);
+      root.userData.componentId = component.id;
+      componentObjects.set(component.id, root);
       const asset = definition?.asset_3d;
       if (isGlbAsset(asset)) void loadGlbModel(asset.uri).then(
         (template) => {
           if (disposed) return;
           const model = template.clone(true);
+          model.traverse(node => { if (node instanceof THREE.Mesh) { node.geometry = node.geometry.clone(); node.material = Array.isArray(node.material) ? node.material.map(m => m.clone()) : node.material.clone(); } });
           const [tx, ty, tz] = asset.translation_mm ?? [0, 0, 0];
           const [rx, ry, rz] = asset.rotation_deg ?? [0, 0, 0];
           const [sx, sy, sz] = asset.scale ?? [1, 1, 1];
-          model.position.set(mesh.position.x + tx, mesh.position.y + ty, mesh.position.z + tz);
-          model.rotation.set((rx * Math.PI) / 180, (ry * Math.PI) / 180, (component.rotation_degrees + rz) * Math.PI / 180);
-          model.scale.set(sx, sy, component.side === "bottom" ? -sz : sz);
+          model.position.set(tx, ty, tz);
+          model.rotation.set((rx * Math.PI) / 180, (ry * Math.PI) / 180, rz * Math.PI / 180);
+          model.scale.set(sx, sy, sz);
           model.traverse((node) => { if (node instanceof THREE.Mesh) { node.castShadow = true; node.receiveShadow = true; } });
-          scene.remove(mesh);
-          scene.add(model);
+          mesh.visible = false;
+          root.add(model);
+          selectObject.current(selectionId.current);
           render();
         },
         () => render(),
@@ -324,13 +336,100 @@ export function PcbThreeView({ board }: { board: CanonicalBoard }) {
             side: THREE.DoubleSide,
           }),
         );
-        halo.position.set(mesh.position.x, mesh.position.y, TOP_COPPER_Z + 0.01);
-        scene.add(halo);
+        halo.position.set(0, 0, TOP_COPPER_Z + 0.01);
+        root.add(halo);
         const ledLight = new THREE.PointLight("#b8ff6b", 4, 16, 2);
-        ledLight.position.set(mesh.position.x, mesh.position.y, mesh.position.z + 5);
-        scene.add(ledLight);
+        ledLight.position.set(0, 0, mesh.position.z + 5);
+        root.add(ledLight);
       }
     }
+    selectObject.current(selectionId.current);
+    const raycaster = new THREE.Raycaster();
+    const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+    let drag: { id: string; object: THREE.Object3D; origin: THREE.Vector3; offset: THREE.Vector3; startX: number; startY: number } | null = null;
+    const bounds = footprintBounds(placementFootprint);
+    const ghost = new THREE.Mesh(new THREE.BoxGeometry((bounds.maxX-bounds.minX)/NM_PER_MM, (bounds.maxY-bounds.minY)/NM_PER_MM, 1.6), new THREE.MeshStandardMaterial({ color: 0x009b85, transparent: true, opacity: .4, depthWrite: false }));
+    ghost.visible = false;
+    scene.add(ghost);
+    const project = (event: { clientX: number; clientY: number }) => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      raycaster.setFromCamera(new THREE.Vector2((event.clientX-rect.left)/rect.width*2-1, -(event.clientY-rect.top)/rect.height*2+1), camera);
+      return raycaster.ray.intersectPlane(plane, new THREE.Vector3());
+    };
+    const canonical = (p: THREE.Vector3) => ({ x: Math.round((p.x*NM_PER_MM+minX)/100_000)*100_000, y: Math.round((p.y*NM_PER_MM+minY)/100_000)*100_000 });
+    const down = (event: globalThis.PointerEvent) => {
+      if (event.button !== 0) return;
+      const point = project(event);
+      if (!point) return;
+      element.focus();
+      if (placementFootprint) { event.stopImmediatePropagation(); callbacks.current.onPlace(canonical(point)); return; }
+      if (callbacks.current.onSurfaceAction) { event.stopImmediatePropagation(); callbacks.current.onSurfaceAction(canonical(point)); return; }
+      const hit = raycaster.intersectObjects([...componentObjects.values()], true).find(hit => {
+        let node: THREE.Object3D | null = hit.object;
+        while (node) { if (!node.visible) return false; node = node.parent; }
+        return true;
+      });
+      let object: THREE.Object3D | undefined = hit?.object;
+      while (object && !object.userData.componentId) object = object.parent ?? undefined;
+      if (!object) { callbacks.current.onSelect(null); selectObject.current(null); return; }
+      const id = object.userData.componentId as string;
+      callbacks.current.onSelect(id);
+      selectObject.current(id);
+      event.stopImmediatePropagation();
+      if (board.components.find(c => c.id === id)?.locked) return;
+      drag = { id, object, origin: object.position.clone(), offset: object.position.clone().sub(point), startX: event.clientX, startY: event.clientY };
+      controls.enabled = false;
+      renderer.domElement.setPointerCapture(event.pointerId);
+    };
+    const move = (event: globalThis.PointerEvent | DragEvent) => {
+      const point = project(event);
+      if (!point) return;
+      if (drag) {
+        const target = point.add(drag.offset);
+        drag.object.position.set(Math.round(target.x*10)/10, Math.round(target.y*10)/10, drag.origin.z);
+        selection.setFromObject(drag.object);
+      } else if (placementFootprint) {
+        ghost.visible = true;
+        ghost.position.set(Math.round(point.x*10)/10+(bounds.minX+bounds.maxX)/2/NM_PER_MM, Math.round(point.y*10)/10+(bounds.minY+bounds.maxY)/2/NM_PER_MM, 1);
+      }
+      guide.visible = Boolean(callbacks.current.routeAnchor);
+      if (callbacks.current.routeAnchor) {
+        const start = callbacks.current.routeAnchor;
+        guide.geometry.setFromPoints([new THREE.Vector3((start.x-minX)/NM_PER_MM,(start.y-minY)/NM_PER_MM,.1),new THREE.Vector3(point.x,point.y,.1)]);
+      }
+      render();
+    };
+    const end = (event: globalThis.PointerEvent) => {
+      if (!drag) return;
+      const current = drag;
+      drag = null;
+      controls.enabled = true;
+      if (renderer.domElement.hasPointerCapture(event.pointerId)) renderer.domElement.releasePointerCapture(event.pointerId);
+      if (event.type === "pointercancel" || Math.hypot(event.clientX-current.startX,event.clientY-current.startY)<3) current.object.position.copy(current.origin);
+      else {
+        const component = board.components.find(c => c.id === current.id)!;
+        callbacks.current.onMove(current.id, { x: Math.round((component.position.x+(current.object.position.x-current.origin.x)*NM_PER_MM)/100_000)*100_000, y: Math.round((component.position.y+(current.object.position.y-current.origin.y)*NM_PER_MM)/100_000)*100_000 });
+      }
+      selection.setFromObject(current.object);
+      render();
+    };
+    const cancel = (event: KeyboardEvent) => { if (event.key === "Escape" && drag) { drag.object.position.copy(drag.origin); drag = null; controls.enabled = true; selection.visible = false; render(); } };
+    const leave = () => { ghost.visible = false; render(); };
+    const over = (event: DragEvent) => { if (placementFootprint && event.dataTransfer?.types.includes("application/x-pcb-component")) { event.preventDefault(); move(event); } };
+    const drop = (event: DragEvent) => { if (!placementFootprint || !event.dataTransfer?.types.includes("application/x-pcb-component")) return; event.preventDefault(); const p = project(event); if (p) callbacks.current.onPlace(canonical(p)); leave(); };
+    const canvas = renderer.domElement;
+    const guide = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: 0x007d99, dashSize: 1, gapSize: .5 }));
+    guide.visible = false;
+    scene.add(guide);
+    canvas.addEventListener("pointerdown", down, true);
+    canvas.addEventListener("pointermove", move);
+    canvas.addEventListener("pointerup", end);
+    canvas.addEventListener("pointercancel", end);
+    canvas.addEventListener("pointerleave", leave);
+    canvas.addEventListener("dragover", over);
+    canvas.addEventListener("dragleave", leave);
+    canvas.addEventListener("drop", drop);
+    window.addEventListener("keydown", cancel);
     const resize = () => {
       const rect = element.getBoundingClientRect();
       renderer.setSize(
@@ -347,14 +446,25 @@ export function PcbThreeView({ board }: { board: CanonicalBoard }) {
     resize();
     return () => {
       disposed = true;
+      cameraState.current = { position: camera.position.clone(), target: controls.target.clone() };
+      canvas.removeEventListener("pointerdown", down, true);
+      canvas.removeEventListener("pointermove", move);
+      canvas.removeEventListener("pointerup", end);
+      canvas.removeEventListener("pointercancel", end);
+      canvas.removeEventListener("pointerleave", leave);
+      canvas.removeEventListener("dragover", over);
+      canvas.removeEventListener("dragleave", leave);
+      canvas.removeEventListener("drop", drop);
+      window.removeEventListener("keydown", cancel);
       observer.disconnect();
       controls.removeEventListener("change", render);
       controls.dispose();
+      scene.traverse(node => { if (node instanceof THREE.Mesh || node instanceof THREE.Line) { node.geometry.dispose(); const materials = Array.isArray(node.material) ? node.material : [node.material]; materials.forEach(m => m.dispose()); } });
       renderer.dispose();
       element.replaceChildren();
     };
-  }, [board]);
+  }, [board, placementFootprint]);
   return (
-    <div aria-label="WebGL 3D PCB view" className="pcb-three-view" ref={host} />
+    <div aria-label="3D PCB editor: drag components to move, drag empty space to orbit, right-drag to pan, scroll to zoom" tabIndex={0} className="pcb-three-view" ref={host} />
   );
 }

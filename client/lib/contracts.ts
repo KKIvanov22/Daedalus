@@ -189,7 +189,7 @@ export type ProjectFootprintDefinitionVersion = {
   footprint_definition_version_id: string;
   name: string;
   version: number;
-  payload: { name: string; pads: Array<{ pad_id: string; number: string }> };
+  payload: CreateProjectFootprintDefinition["payload"];
 };
 export type CreateProjectComponentDefinition = {
   name: string;

@@ -7,6 +7,7 @@ import {
   useCallback,
   useEffect,
   useRef,
+  useMemo,
   useState,
 } from "react";
 import { useRouter } from "next/navigation";
@@ -27,10 +28,11 @@ import {
 } from "@/lib/pcb-draft";
 import { PcbThreeView } from "@/components/pcb-three-view";
 import { ComponentCatalog } from "@/components/component-catalog";
+import { componentContains, footprintBounds, movedBoard, inversePlacementOperations } from "./placement-geometry";
 
 type Tool = "select" | "route" | "place" | "via" | "graphic" | "measure";
 type LeftTab = "parts" | "connectivity" | "board";
-type HistoryItem = { board: CanonicalBoard; operations: PcbOperation[] };
+type HistoryItem = { board: CanonicalBoard; operations: PcbOperation[]; forward?: PcbOperation[]; inverse?: PcbOperation[]; committed?: boolean };
 type PanOffset = { x: number; y: number };
 type ViewMode = "2d" | "2_5d";
 type SelectionBox = { start: PointNm; end: PointNm };
@@ -184,6 +186,7 @@ function draw(
   viewMode: ViewMode,
   hiddenLayerIds: ReadonlySet<string>,
   focusedPinId: string | null,
+  preview: { point: PointNm; footprint: CanonicalBoard["footprint_definitions"][number]; rotation: number } | null,
 ) {
   const rect = canvas.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
@@ -383,7 +386,10 @@ function draw(
     const componentTerminals = board.terminals.filter((terminal) => terminal.component_id === component.id);
     const invalid = structuralErrorEntityIds.has(component.id) || componentTerminals.some((terminal) => structuralErrorEntityIds.has(terminal.id));
     const poweredLed = genericType === "led" && componentTerminals.length === 2 && componentTerminals.every((terminal) => terminal.net_id) && !invalid;
-    const dimensions =
+    const bodyBounds = footprintBounds(footprint);
+    const dimensions = footprint?.pads?.length
+      ? { width: (bodyBounds.maxX-bodyBounds.minX)*scale, height: (bodyBounds.maxY-bodyBounds.minY)*scale, elevation: 10, color: genericType === "led" ? "#ef4444" : "#d69e52" }
+      :
       genericType === "resistor"
         ? { width: 24, height: 10, elevation: 8, color: "#d69e52" }
         : genericType === "capacitor"
@@ -395,6 +401,10 @@ function draw(
     context.translate(p.x, p.y);
     context.rotate((component.rotation_degrees * Math.PI) / 180);
     if (component.side === "bottom") context.scale(-1, 1);
+    for (const pad of footprint?.pads ?? []) {
+      context.fillStyle = "#d69e52";
+      context.fillRect((pad.local_position.x-pad.size_x_nm/2)*scale, (pad.local_position.y-pad.size_y_nm/2)*scale, pad.size_x_nm*scale, pad.size_y_nm*scale);
+    }
     if (isModule && footprint?.body_outline) {
       context.beginPath();
       footprint.body_outline.vertices.forEach((vertex, index) => {
@@ -407,6 +417,11 @@ function draw(
       context.strokeStyle = "#dff7e9";
       context.lineWidth = 1.5;
       context.stroke();
+      for (const pad of footprint.pads ?? []) {
+        context.fillStyle = "#d69e52";
+        context.fillRect((pad.local_position.x-pad.size_x_nm/2)*scale, (pad.local_position.y-pad.size_y_nm/2)*scale, pad.size_x_nm*scale, pad.size_y_nm*scale);
+        if (pad.drill_nm) { context.fillStyle = "#101817"; context.beginPath(); context.arc(pad.local_position.x*scale,pad.local_position.y*scale,pad.drill_nm*scale/2,0,Math.PI*2); context.fill(); }
+      }
       for (const graphic of footprint.graphics ?? []) {
         if (graphic.kind === "text" || graphic.points.length < 1) continue;
         context.save();
@@ -498,6 +513,27 @@ function draw(
     context.font = "9px ui-monospace";
     context.textAlign = "center";
     context.fillText(component.reference, 0, 3);
+    context.restore();
+  }
+  if (preview) {
+    const b = footprintBounds(preview.footprint);
+    const p = point(preview.point);
+    context.save();
+    context.translate(p.x, p.y);
+    context.rotate(preview.rotation * Math.PI / 180);
+    context.fillStyle = "rgba(70, 200, 180, .24)";
+    context.strokeStyle = "#72ffe1";
+    context.lineWidth = 2;
+    context.setLineDash([6, 4]);
+    context.fillRect(b.minX * scale, b.minY * scale, (b.maxX - b.minX) * scale, (b.maxY - b.minY) * scale);
+    context.strokeRect(b.minX * scale, b.minY * scale, (b.maxX - b.minX) * scale, (b.maxY - b.minY) * scale);
+    context.setLineDash([]);
+    for (const pad of preview.footprint.pads ?? []) {
+      context.strokeRect((pad.local_position.x - pad.size_x_nm / 2) * scale, (pad.local_position.y - pad.size_y_nm / 2) * scale, pad.size_x_nm * scale, pad.size_y_nm * scale);
+    }
+    context.fillStyle = "#ffffff";
+    context.font = "12px ui-monospace";
+    context.fillText(`${((b.maxX-b.minX)/NM_PER_MM).toFixed(1)} × ${((b.maxY-b.minY)/NM_PER_MM).toFixed(1)} mm`, b.minX * scale, b.minY * scale - 9);
     context.restore();
   }
   const entityPositions = new Map<string, PointNm>();
@@ -695,6 +731,8 @@ export function PcbEditor({
   const graphicStart = useRef<PointNm | null>(null);
   const measureStart = useRef<PointNm | null>(null);
   const selectionDrag = useRef<PointNm | null>(null);
+  const componentDrag = useRef<{ id: string; offset: PointNm } | null>(null);
+  const [previewPoint, setPreviewPoint] = useState<PointNm | null>(null);
   const panDrag = useRef<{
     clientX: number;
     clientY: number;
@@ -748,6 +786,12 @@ export function PcbEditor({
   const [validationState, setValidationState] = useState<"idle" | "valid" | "issues">("idle");
   const [focusedPinId, setFocusedPinId] = useState<string | null>(null);
   const [pinFilter, setPinFilter] = useState("");
+  const dragComponent = envelope?.board.components.find(c => c.id === componentDrag.current?.id);
+  const catalogPreviewFootprint = useMemo(() => {
+    const entry = catalogFootprints.find(f => f.footprint_definition_version_id === catalogFootprintVersionId);
+    return entry ? { id: entry.footprint_definition_version_id, name: entry.name, pads: entry.payload.pads.map(p => ({id:p.pad_id,number:p.number,local_position:{x:p.x_nm,y:p.y_nm},size_x_nm:p.size_x_nm,size_y_nm:p.size_y_nm,drill_nm:p.drill_nm})) } : undefined;
+  }, [catalogFootprints, catalogFootprintVersionId]);
+  const previewFootprint = placeFromCatalog && !dragComponent ? catalogPreviewFootprint : envelope?.board.footprint_definitions.find(f => dragComponent ? f.id === dragComponent.footprint_id : f.name.startsWith(`${componentType}_`));
   useEffect(() => {
     let live = true;
     void Promise.all([
@@ -843,6 +887,7 @@ export function PcbEditor({
         viewMode,
         hiddenLayerIds,
         focusedPinId,
+        previewPoint && previewFootprint && (tool === "place" || componentDrag.current) ? { point: previewPoint, footprint: previewFootprint, rotation: dragComponent?.rotation_degrees ?? 0 } : null,
       );
     const observer = new ResizeObserver(render);
     observer.observe(canvas);
@@ -855,6 +900,10 @@ export function PcbEditor({
     routeAnchor,
     activeNetId,
     selectedComponentIds,
+    previewPoint,
+    previewFootprint,
+    dragComponent,
+    tool,
     selectionBox,
     measurement,
     issues,
@@ -884,6 +933,9 @@ export function PcbEditor({
   useEffect(() => {
     const cancelTransientTool = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      componentDrag.current = null;
+      setPreviewPoint(null);
+      setTool("select");
       if (routeStart.current || graphicStart.current) {
         routeStart.current = null;
         graphicStart.current = null;
@@ -917,7 +969,7 @@ export function PcbEditor({
       const operations = Array.isArray(operation) ? operation : [operation];
       setUndo((items) => [
         ...items,
-        { board: envelope.board, operations: pending },
+        { board: envelope.board, operations: pending, forward: operations, inverse: inversePlacementOperations(envelope.board, operations) },
       ]);
       setRedo([]);
       setPending((items) => [...items, ...operations]);
@@ -1153,7 +1205,7 @@ export function PcbEditor({
       },
     );
   }
-  function canvasPoint(event: PointerEvent<HTMLCanvasElement>) {
+  function canvasPoint(event: { clientX: number; clientY: number }) {
     if (!envelope || !canvasRef.current) return null;
     const rect = canvasRef.current.getBoundingClientRect(),
       bounds = boardSize(envelope.board),
@@ -1179,13 +1231,6 @@ export function PcbEditor({
         Math.round((event.clientY - rect.top - originY) / scale / 100_000) *
         100_000,
       point = { x, y };
-    if (
-      event.type === "pointerdown" &&
-      tool === "place" &&
-      placeFromCatalog &&
-      queueCatalogPlacement(point)
-    )
-      return null;
     return point;
   }
   function queueCatalogPlacement(position: PointNm) {
@@ -1260,7 +1305,7 @@ export function PcbEditor({
         ? envelope.board.footprint_definitions
         : [
             ...envelope.board.footprint_definitions,
-            { id: footprintId, name: footprint.payload.name },
+            { id: footprintId, name: footprint.payload.name, pads: footprint.payload.pads.map(p => ({id:p.pad_id,number:p.number,local_position:{x:p.x_nm,y:p.y_nm},size_x_nm:p.size_x_nm,size_y_nm:p.size_y_nm,drill_nm:p.drill_nm})) },
           ],
       components: [
         ...envelope.board.components,
@@ -1331,6 +1376,7 @@ export function PcbEditor({
     setError("Track queued for removal.");
   }
   function pointerDown(event: PointerEvent<HTMLCanvasElement>) {
+    if (event.button !== 0) return;
     event.currentTarget.focus();
     event.currentTarget.setPointerCapture(event.pointerId);
     if (!envelope) return;
@@ -1360,18 +1406,7 @@ export function PcbEditor({
           setError(`${selected.reference} is locked.`);
           return;
         }
-        const operation: PcbOperation = {
-          operation_id: uuid(),
-          operation_version: 1,
-          type: "move_component",
-          payload: { component_id: selected.id, position: point },
-        };
-        enqueue(operation, {
-          ...envelope.board,
-          components: envelope.board.components.map((item) =>
-            item.id === selected.id ? { ...item, position: point } : item,
-          ),
-        });
+        moveComponent(selected.id, point);
         setError(`Moved ${selected.reference}.`);
         return;
       }
@@ -1383,15 +1418,18 @@ export function PcbEditor({
           component.position.x - point.x,
           component.position.y - point.y,
         );
-        return distance <= 1_500_000 && (!best || distance < best.distance)
+        return componentContains(envelope.board, component, point) && (!best || distance < best.distance)
           ? { id: component.id, distance }
           : best;
       }, null);
       if (closest) {
+        setPreviewPoint(null);
+        const hit = envelope.board.components.find(c => c.id === closest.id)!;
+        if (!hit.locked) componentDrag.current = { id: hit.id, offset: { x: point.x - hit.position.x, y: point.y - hit.position.y } };
         setSelectedComponentId(closest.id);
         setSelectedComponentIds(new Set([closest.id]));
         setError(
-          `Selected ${envelope.board.components.find((item) => item.id === closest.id)?.reference ?? "component"}. Shift+click to move.`,
+          `Selected ${envelope.board.components.find((item) => item.id === closest.id)?.reference ?? "component"}. Drag to move; R rotates, F flips, Esc cancels.`,
         );
         return;
       }
@@ -1402,7 +1440,20 @@ export function PcbEditor({
       setError("Drag to box-select components.");
       return;
     }
-    if (tool === "place") {
+    if (tool === "place") { placeAt(point); return; }
+    continuePointerTool(point);
+  }
+  function moveComponent(id: string, position: PointNm) {
+    if (!envelope) return;
+    const component = envelope.board.components.find(c => c.id === id);
+    if (!component || component.locked || (component.position.x === position.x && component.position.y === position.y)) return;
+    enqueue({ operation_id: uuid(), operation_version: 1, type: "move_component", payload: { component_id: id, position } }, movedBoard(envelope.board, id, position));
+    setError(`Moved ${component.reference}.`);
+  }
+  function placeAt(point: PointNm) {
+    if (!envelope) return;
+    if (placeFromCatalog) { queueCatalogPlacement(point); return; }
+    {
       const definition = envelope.board.component_definitions.find(
         (item) => item.generic_type === componentType,
       );
@@ -1452,6 +1503,14 @@ export function PcbEditor({
           },
         ],
       });
+      return;
+    }
+  }
+  function continuePointerTool(point: PointNm) {
+    if (!envelope) return;
+    if (tool === "measure") {
+      if (!measureStart.current) { measureStart.current = point; setMeasurement(null); setError("Measurement: choose the end point."); }
+      else { const start = measureStart.current; measureStart.current = null; setMeasurement({start,end:point}); setError(`Measured ${(Math.hypot(point.x-start.x,point.y-start.y)/NM_PER_MM).toFixed(3)} mm.`); }
       return;
     }
     if (tool === "graphic") {
@@ -1596,6 +1655,12 @@ export function PcbEditor({
   function pointerMove(event: PointerEvent<HTMLCanvasElement>) {
     const point = canvasPoint(event);
     if (!point) return;
+    if (componentDrag.current) {
+      const offset = componentDrag.current.offset;
+      setPreviewPoint({ x: Math.round((point.x-offset.x)/100_000)*100_000, y: Math.round((point.y-offset.y)/100_000)*100_000 });
+      return;
+    }
+    if (tool === "place") setPreviewPoint(point);
     if (tool === "measure" && measureStart.current) {
       setMeasurement({ start: measureStart.current, end: point });
       return;
@@ -1606,6 +1671,14 @@ export function PcbEditor({
   function pointerUp(event: PointerEvent<HTMLCanvasElement>) {
     if (event.currentTarget.hasPointerCapture(event.pointerId))
       event.currentTarget.releasePointerCapture(event.pointerId);
+    if (componentDrag.current) {
+      const point = canvasPoint(event);
+      const offset = componentDrag.current.offset;
+      if (point) moveComponent(componentDrag.current.id, { x: Math.round((point.x-offset.x)/100_000)*100_000, y: Math.round((point.y-offset.y)/100_000)*100_000 });
+      componentDrag.current = null;
+      setPreviewPoint(null);
+      return;
+    }
     if (!selectionDrag.current || !envelope || tool !== "select") return;
     const start = selectionDrag.current,
       end = canvasPoint(event);
@@ -1896,28 +1969,28 @@ export function PcbEditor({
   }
   function undoEdit() {
     const item = undo.at(-1);
-    if (!item || !envelope) return;
+    if (!item || !envelope || saving) return;
     setRedo((items) => [
       ...items,
-      { board: envelope.board, operations: pending },
+      { ...item, board: envelope.board, operations: pending },
     ]);
     setEnvelope({ ...envelope, board: item.board });
-    setPending(item.operations);
+    setPending(item.committed ? [...pending, ...(item.inverse ?? []).map(operation => ({ ...operation, operation_id: uuid() }))] : item.operations);
     setUndo((items) => items.slice(0, -1));
   }
   function redoEdit() {
     const item = redo.at(-1);
-    if (!item || !envelope) return;
+    if (!item || !envelope || saving) return;
     setUndo((items) => [
       ...items,
-      { board: envelope.board, operations: pending },
+      { ...item, board: envelope.board, operations: pending },
     ]);
     setEnvelope({ ...envelope, board: item.board });
-    setPending(item.operations);
+    setPending(item.committed ? [...pending, ...(item.forward ?? []).map(operation => ({ ...operation, operation_id: uuid() }))] : item.operations);
     setRedo((items) => items.slice(0, -1));
   }
   async function save() {
-    if (!envelope || pending.length === 0) return;
+    if (!envelope || pending.length === 0 || saving) return;
     setSaving(true);
     setError("");
     try {
@@ -1926,6 +1999,7 @@ export function PcbEditor({
         envelope.revision_id,
         pending,
       );
+      const savedIds = new Set(pending.map(operation => operation.operation_id));
       setEnvelope((current) =>
         current
           ? {
@@ -1936,9 +2010,13 @@ export function PcbEditor({
             }
           : current,
       );
-      setPending([]);
-      setUndo([]);
-      setRedo([]);
+      setPending(current => current.filter(operation => !savedIds.has(operation.operation_id)));
+      setUndo(items => {
+        // A committed non-reversible edit is a history boundary; older snapshots
+        // must not roll back unrelated net/property changes on the client.
+        const boundary = items.findLastIndex(item => !item.inverse);
+        return items.slice(boundary + 1).map(item => ({ ...item, committed: item.committed || item.forward?.every(operation => savedIds.has(operation.operation_id)) }));
+      });
       void clearBoardDraft(boardId).catch(() => undefined);
     } catch (cause) {
       setError(
@@ -2146,14 +2224,14 @@ export function PcbEditor({
           <button
             className="pcb-tool"
             onClick={undoEdit}
-            disabled={undo.length === 0}
+            disabled={saving || undo.length === 0}
           >
             Undo
           </button>
           <button
             className="pcb-tool"
             onClick={redoEdit}
-            disabled={redo.length === 0}
+            disabled={saving || redo.length === 0}
           >
             Redo
           </button>
@@ -2402,19 +2480,26 @@ export function PcbEditor({
       </aside>
       <section className="pcb-canvas-wrap">
         {viewMode === "2_5d" ? (
-          <PcbThreeView board={envelope.board} />
+          <PcbThreeView board={envelope.board} selectedId={selectedComponentId} onSelect={(id) => { setSelectedComponentId(id); setSelectedComponentIds(new Set(id ? [id] : [])); }} onMove={moveComponent} onPlace={placeAt} onSurfaceAction={tool !== "select" && tool !== "place" ? continuePointerTool : undefined} routeAnchor={routeAnchor ?? measureStart.current} placementFootprint={tool === "place" ? previewFootprint : undefined} />
         ) : (
           <canvas
+            tabIndex={0}
             ref={canvasRef}
             className="pcb-canvas"
             onPointerDown={pointerDown}
             onPointerMove={pointerMove}
             onPointerUp={pointerUp}
+            onPointerCancel={() => { componentDrag.current = null; setPreviewPoint(null); selectionDrag.current = null; setSelectionBox(null); }}
+            onPointerLeave={() => { if (!componentDrag.current) setPreviewPoint(null); }}
+            onDragOver={(event) => { if (!event.dataTransfer.types.includes("application/x-pcb-component")) return; event.preventDefault(); setPreviewPoint(canvasPoint(event)); }}
+            onDragLeave={() => setPreviewPoint(null)}
+            onDrop={(event) => { event.preventDefault(); const point = canvasPoint(event); if (event.dataTransfer.getData("application/x-pcb-component") === componentType && point) placeAt(point); setPreviewPoint(null); }}
             onWheel={wheel}
             aria-label="PCB editor canvas"
             role="application"
           />
         )}
+        {tool === "place" && previewFootprint ? <p className="pcb-placement-hint">{previewFootprint.name} · {((footprintBounds(previewFootprint).maxX-footprintBounds(previewFootprint).minX)/NM_PER_MM).toFixed(1)} × {((footprintBounds(previewFootprint).maxY-footprintBounds(previewFootprint).minY)/NM_PER_MM).toFixed(1)} mm · Click or drop to place · Esc cancels</p> : viewMode === "2_5d" ? <p className="pcb-placement-hint">Drag a part to move · Drag empty space to orbit · Right-drag to pan · R rotate · F flip · L lock</p> : null}
         <p className="pcb-status" aria-live="polite">
           {error ||
             `${tool === "route" ? "Route: click start and end points" : tool === "place" ? `Place ${componentType}: click a position` : tool === "via" ? "Place via: click a position" : tool === "graphic" ? "Graphic: click start and end points" : tool === "measure" ? "Measure: click two points" : "Select tool"} · ${activeLayer ? `Layer ${activeLayer.name} · ` : ""}Grid 0.1 mm · Zoom ${Math.round(zoom * 100)}%`}

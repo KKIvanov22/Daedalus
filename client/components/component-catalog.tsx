@@ -69,6 +69,12 @@ export function ComponentCatalog({ components, selectedType, onSelect }: Compone
                   type="button"
                   aria-pressed={selected}
                   onClick={() => onSelect(component.generic_type)}
+                  draggable
+                  onDragStart={(event) => {
+                    event.dataTransfer.setData("application/x-pcb-component", component.generic_type);
+                    event.dataTransfer.effectAllowed = "copy";
+                    onSelect(component.generic_type);
+                  }}
                 >
                   <strong>{label}</strong>
                   <span>{component.description || component.default_value || component.generic_type}</span>
