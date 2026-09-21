@@ -731,6 +731,7 @@ export function PcbEditor({
   const graphicStart = useRef<PointNm | null>(null);
   const measureStart = useRef<PointNm | null>(null);
   const selectionDrag = useRef<PointNm | null>(null);
+  const componentsSelectorRef = useRef<HTMLDivElement>(null);
   const componentDrag = useRef<{ id: string; offset: PointNm; origin: PointNm; moved: boolean } | null>(null);
   const [previewPoint, setPreviewPoint] = useState<PointNm | null>(null);
   const panDrag = useRef<{
@@ -1691,6 +1692,19 @@ export function PcbEditor({
     if (event.currentTarget.hasPointerCapture(event.pointerId))
       event.currentTarget.releasePointerCapture(event.pointerId);
     if (componentDrag.current) {
+      const selectorBounds = componentsSelectorRef.current?.getBoundingClientRect();
+      if (
+        selectorBounds &&
+        event.clientX >= selectorBounds.left &&
+        event.clientX <= selectorBounds.right &&
+        event.clientY >= selectorBounds.top &&
+        event.clientY <= selectorBounds.bottom
+      ) {
+        componentDrag.current = null;
+        setPreviewPoint(null);
+        setError("Move cancelled in the Components selector.");
+        return;
+      }
       const point = canvasPoint(event);
       const drag = componentDrag.current;
       if (drag.moved && point) {
@@ -2283,7 +2297,11 @@ export function PcbEditor({
             </button>
           ))}
         </div>
-        {leftTab === "parts" ? <ComponentCatalog
+        {leftTab === "parts" ? <div
+          ref={componentsSelectorRef}
+          className={componentDrag.current ? "pcb-components-drop-target is-active" : "pcb-components-drop-target"}
+          aria-label="Components selector: release a held component here to cancel its move"
+        ><ComponentCatalog
           components={envelope.board.component_definitions}
           selectedType={componentType}
           onSelect={(genericType) => {
@@ -2292,7 +2310,7 @@ export function PcbEditor({
             setTool("place");
             setError(`Place ${envelope.board.component_definitions.find((item) => item.generic_type === genericType)?.name ?? genericType}: click the board.`);
           }}
-        /> : null}
+        /></div> : null}
         {leftTab === "connectivity" ? <>
         <h2>Connectivity</h2>
         <div className="pcb-net-create">
