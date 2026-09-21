@@ -24,6 +24,8 @@ def built_in_library(layers: list[Layer]) -> tuple[list[ComponentDefinition], li
 
     passive_2 = (("1", "1", PinElectricalType.PASSIVE), ("2", "2", PinElectricalType.PASSIVE))
     add("resistor", "Resistor", "Passives", "R", "1k", passive_2, (("1", -1_270_000, 0, "1"), ("2", 1_270_000, 0, "2")))
+    add("voltage_source", "DC voltage source", "Simulation", "V", "5V", (("1", "+", PinElectricalType.POWER_OUT), ("2", "-", PinElectricalType.GROUND)), (("1", -1_270_000, 0, "1"), ("2", 1_270_000, 0, "2")))
+    add("ground", "Ground reference", "Simulation", "GND", "0V", (("1", "GND", PinElectricalType.GROUND),), (("1", 0, 0, "1"),), pad_size=2_200_000, drill=1_000_000)
     add("capacitor", "Capacitor", "Passives", "C", "100nF", passive_2, (("1", -1_270_000, 0, "1"), ("2", 1_270_000, 0, "2")))
     add("led", "LED", "Optoelectronics", "D", "LED", (("1", "Anode", PinElectricalType.INPUT), ("2", "Cathode", PinElectricalType.PASSIVE)), (("1", -1_270_000, 0, "1"), ("2", 1_270_000, 0, "2")))
     add("diode", "Diode", "Semiconductors", "D", "1N4148", passive_2, (("1", -5_080_000, 0, "1"), ("2", 5_080_000, 0, "2")))

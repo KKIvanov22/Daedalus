@@ -17,6 +17,7 @@ from server.models import ProjectComponentDefinitionVersion, ProjectFootprintDef
 from server.services.pcb_catalog_service import CatalogNotFoundError, PcbCatalogService
 from server.domain.bom import build_bom
 from server.domain.serialization import from_payload, CanonicalPayloadError
+from server.domain.simulation import simulate_dc
 
 router = APIRouter(tags=["pcb"])
 _NAME = re.compile(r"^[^/\\\x00]{1,255}$")
@@ -170,6 +171,34 @@ def validate(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
     if revision is None: raise HTTPException(status.HTTP_404_NOT_FOUND, "Board not found")
     run = db.scalar(select(ValidationRun).where(ValidationRun.board_revision_id == revision.revision_id).order_by(ValidationRun.created_at.desc()))
     return {"validation_run_id": str(run.validation_run_id), "status": run.status, "revision": revision.revision}
+
+
+@router.post("/boards/{board_id}/simulate/dc")
+def simulate_dc_operating_point(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
+    """Run a deterministic DC operating-point solve against the saved revision."""
+    service = PcbService(db); board = service.board_for_owner(board_id, current_user.user_id)
+    revision = service.revision_for_board(board) if board else None
+    if revision is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Board not found")
+    try:
+        result = simulate_dc(from_payload(revision.canonical_payload))
+    except CanonicalPayloadError as error:
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "Stored board revision is invalid") from error
+    return {
+        "revision_id": str(revision.revision_id),
+        "revision": revision.revision,
+        "status": result.status,
+        "reference_net_id": str(result.reference_net_id) if result.reference_net_id else None,
+        "diagnostics": [
+            {"severity": item.severity, "code": item.code, "message": item.message, "entity_ids": [str(entity_id) for entity_id in item.entity_ids]}
+            for item in result.diagnostics
+        ],
+        "nodes": [{"net_id": str(item.net_id), "voltage_v": item.voltage_v} for item in result.nodes],
+        "branches": [
+            {"component_id": str(item.component_id), "reference": item.reference, "model": item.model, "positive_net_id": str(item.positive_net_id), "negative_net_id": str(item.negative_net_id), "current_a": item.current_a, "power_w": item.power_w}
+            for item in result.branches
+        ],
+    }
 
 @router.get("/validation-runs/{run_id}")
 def get_run(run_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
