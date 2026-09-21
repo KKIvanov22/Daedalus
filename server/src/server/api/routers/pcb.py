@@ -18,6 +18,7 @@ from server.services.pcb_catalog_service import CatalogNotFoundError, PcbCatalog
 from server.domain.bom import build_bom
 from server.domain.serialization import from_payload, CanonicalPayloadError
 from server.domain.simulation import simulate_dc
+from server.domain.validation import Severity, validate_board
 
 router = APIRouter(tags=["pcb"])
 _NAME = re.compile(r"^[^/\\\x00]{1,255}$")
@@ -181,9 +182,16 @@ def simulate_dc_operating_point(board_id: uuid.UUID, current_user: CurrentUser, 
     if revision is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Board not found")
     try:
-        result = simulate_dc(from_payload(revision.canonical_payload))
+        canonical = from_payload(revision.canonical_payload)
     except CanonicalPayloadError as error:
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "Stored board revision is invalid") from error
+    blocking = [item for item in validate_board(canonical).violations if item.severity in {Severity.ERROR, Severity.FATAL}]
+    if blocking:
+        return {
+            "revision_id": str(revision.revision_id), "revision": revision.revision, "status": "blocked", "reference_net_id": None, "nodes": [], "branches": [],
+            "diagnostics": [{"severity": "error", "code": item.message_code, "message": item.human_message, "entity_ids": [str(entity_id) for entity_id in item.entity_ids]} for item in blocking],
+        }
+    result = simulate_dc(canonical)
     return {
         "revision_id": str(revision.revision_id),
         "revision": revision.revision,
