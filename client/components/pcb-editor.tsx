@@ -16,6 +16,7 @@ import { clientApi, ClientApiError } from "@/lib/client-api";
 import type {
   BoardEnvelope,
   CanonicalBoard,
+  DcSimulationResult,
   PcbOperation,
   PointNm,
   ProjectComponentDefinitionVersion,
@@ -43,6 +44,7 @@ type ValidationIssue = {
   entity_ids?: string[];
   location?: [number, number] | null;
 };
+type SimulationState = "idle" | "running" | "completed" | "blocked" | "failed";
 const NM_PER_MM = 1_000_000;
 
 function uuid() {
@@ -183,6 +185,8 @@ function draw(
   selectionBox: SelectionBox | null,
   measurement: SelectionBox | null,
   issues: readonly ValidationIssue[],
+  simulation: DcSimulationResult | null,
+  flowPhase: number,
   viewMode: ViewMode,
   hiddenLayerIds: ReadonlySet<string>,
   focusedPinId: string | null,
@@ -330,10 +334,26 @@ function draw(
       )
       .flatMap((issue) => issue.entity_ids ?? []),
   );
+  const nodeVoltages = new Map(simulation?.nodes.map((node) => [node.net_id, node.voltage_v]) ?? []);
+  const branchByComponent = new Map(simulation?.branches.map((branch) => [branch.component_id, branch]) ?? []);
+  const branchByNet = new Map<string, NonNullable<DcSimulationResult["branches"]>[number]>();
+  for (const branch of simulation?.branches ?? []) {
+    branchByNet.set(branch.positive_net_id, branch);
+    branchByNet.set(branch.negative_net_id, branch);
+  }
+  const maxVoltage = Math.max(1, ...[...nodeVoltages.values()].map((value) => Math.abs(value)));
+  const netColor = (netId: string) => {
+    const voltage = nodeVoltages.get(netId);
+    if (voltage === undefined) return null;
+    const normalized = Math.min(1, Math.abs(voltage) / maxVoltage);
+    return voltage >= 0
+      ? `hsl(${Math.round(190 - normalized * 150)} 90% ${Math.round(48 + normalized * 12)}%)`
+      : `hsl(${Math.round(230 + normalized * 45)} 90% ${Math.round(52 + normalized * 10)}%)`;
+  };
   for (const track of board.traces) {
     if (hiddenLayerIds.has(track.layer_id)) continue;
     const invalid = structuralErrorEntityIds.has(track.id);
-    context.strokeStyle = invalid ? "#ff4d5e" : track.net_id === activeNetId ? "#b8ff6b" : "#52d69c";
+    context.strokeStyle = invalid ? "#ff4d5e" : netColor(track.net_id) ?? (track.net_id === activeNetId ? "#b8ff6b" : "#52d69c");
     context.shadowColor = invalid ? "rgba(255, 77, 94, .55)" : "rgba(82, 214, 156, .35)";
     context.shadowBlur = invalid ? 8 : 4;
     context.lineWidth = Math.max(2, track.width_nm * scale);
@@ -345,6 +365,17 @@ function draw(
       context.moveTo(start.x, start.y);
       context.lineTo(end.x, end.y);
       context.stroke();
+      const branch = branchByNet.get(track.net_id);
+      if (branch && Math.abs(branch.current_a) > 1e-12) {
+        const direction = branch.positive_net_id === track.net_id ? 1 : -1;
+        const length = Math.hypot(end.x - start.x, end.y - start.y);
+        if (length > 18) {
+          const progress = ((flowPhase * Math.max(.25, Math.min(3, Math.abs(branch.current_a) * 1000)) + (direction > 0 ? 0 : .5)) % 1);
+          const x = start.x + (end.x - start.x) * progress, y = start.y + (end.y - start.y) * progress;
+          context.fillStyle = "#fff7b2";
+          context.beginPath(); context.arc(x, y, 3, 0, Math.PI * 2); context.fill();
+        }
+      }
     }
     context.shadowBlur = 0;
   }
@@ -385,7 +416,8 @@ function draw(
     const isModule = genericType === "esp32_devkit_v1" || genericType === "raspberry_pi_pico" || genericType === "arduino_nano";
     const componentTerminals = board.terminals.filter((terminal) => terminal.component_id === component.id);
     const invalid = structuralErrorEntityIds.has(component.id) || componentTerminals.some((terminal) => structuralErrorEntityIds.has(terminal.id));
-    const poweredLed = genericType === "led" && componentTerminals.length === 2 && componentTerminals.every((terminal) => terminal.net_id) && !invalid;
+    const branch = branchByComponent.get(component.id);
+    const poweredLed = genericType === "led" && componentTerminals.length === 2 && componentTerminals.every((terminal) => terminal.net_id) && !invalid && (branch ? Math.abs(branch.current_a) > 1e-12 : true);
     const bodyBounds = footprintBounds(footprint);
     const dimensions = footprint?.pads?.length
       ? { width: (bodyBounds.maxX-bodyBounds.minX)*scale, height: (bodyBounds.maxY-bodyBounds.minY)*scale, elevation: 10, color: genericType === "led" ? "#ef4444" : "#d69e52" }
@@ -513,6 +545,11 @@ function draw(
     context.font = "9px ui-monospace";
     context.textAlign = "center";
     context.fillText(component.reference, 0, 3);
+    if (branch && zoom >= .85) {
+      context.fillStyle = "#fff7b2";
+      context.font = "bold 8px ui-monospace";
+      context.fillText(`${(branch.current_a * 1000).toFixed(2)} mA`, 0, dimensions.height / 2 + 13);
+    }
     context.restore();
   }
   if (preview) {
@@ -731,6 +768,7 @@ export function PcbEditor({
   const graphicStart = useRef<PointNm | null>(null);
   const measureStart = useRef<PointNm | null>(null);
   const selectionDrag = useRef<PointNm | null>(null);
+  const simulationRunRef = useRef(0);
   const componentsSelectorRef = useRef<HTMLDivElement>(null);
   const componentDrag = useRef<{ id: string; offset: PointNm; origin: PointNm; moved: boolean } | null>(null);
   const [previewPoint, setPreviewPoint] = useState<PointNm | null>(null);
@@ -783,6 +821,8 @@ export function PcbEditor({
   const [saving, setSaving] = useState(false);
   const [newNet, setNewNet] = useState("");
   const [issues, setIssues] = useState<ValidationIssue[]>([]);
+  const [simulation, setSimulation] = useState<DcSimulationResult | null>(null);
+  const [simulationState, setSimulationState] = useState<SimulationState>("idle");
   const [leftTab, setLeftTab] = useState<LeftTab>("parts");
   const [validationState, setValidationState] = useState<"idle" | "valid" | "issues">("idle");
   const [focusedPinId, setFocusedPinId] = useState<string | null>(null);
@@ -873,7 +913,7 @@ export function PcbEditor({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !envelope) return;
-    const render = () =>
+    const render = (time = performance.now()) =>
       draw(
         canvas,
         envelope.board,
@@ -885,15 +925,27 @@ export function PcbEditor({
         selectionBox,
         measurement,
         issues,
+        simulation,
+        time / 1000,
         viewMode,
         hiddenLayerIds,
         focusedPinId,
         previewPoint && previewFootprint && (tool === "place" || componentDrag.current) ? { point: previewPoint, footprint: previewFootprint, rotation: dragComponent?.rotation_degrees ?? 0 } : null,
       );
-    const observer = new ResizeObserver(render);
+    const observer = new ResizeObserver(() => render());
     observer.observe(canvas);
     render();
-    return () => observer.disconnect();
+    let frame = 0;
+    const animate = (time: number) => {
+      render(time);
+      frame = window.requestAnimationFrame(animate);
+    };
+    if (simulation?.status === "completed")
+      frame = window.requestAnimationFrame(animate);
+    return () => {
+      observer.disconnect();
+      window.cancelAnimationFrame(frame);
+    };
   }, [
     envelope,
     zoom,
@@ -908,6 +960,7 @@ export function PcbEditor({
     selectionBox,
     measurement,
     issues,
+    simulation,
     viewMode,
     hiddenLayerIds,
     focusedPinId,
@@ -977,6 +1030,9 @@ export function PcbEditor({
       setEnvelope((current) =>
         current ? { ...current, board: nextBoard } : current,
       );
+      simulationRunRef.current += 1;
+      setSimulation(null);
+      setSimulationState("idle");
     },
     [envelope, pending],
   );
@@ -1901,9 +1957,15 @@ export function PcbEditor({
     const values = new FormData(event.currentTarget),
       value = String(values.get("value") ?? ""),
       manufacturer = String(values.get("manufacturer") ?? "").trim(),
+      simulationModel = String(values.get("simulation_model") ?? "").trim(),
+      dcValue = String(values.get("dc_value") ?? "").trim(),
       properties = { ...component.properties };
     if (manufacturer) properties.manufacturer = manufacturer;
     else delete properties.manufacturer;
+    if (simulationModel) properties.simulation_model = simulationModel;
+    else delete properties.simulation_model;
+    if (dcValue) properties.dc_value = dcValue;
+    else delete properties.dc_value;
     const operation: PcbOperation = {
       operation_id: uuid(),
       operation_version: 1,
@@ -2013,6 +2075,9 @@ export function PcbEditor({
       { ...item, board: envelope.board, operations: pending },
     ]);
     setEnvelope({ ...envelope, board: item.board });
+    simulationRunRef.current += 1;
+    setSimulation(null);
+    setSimulationState("idle");
     setPending(item.committed ? [...pending, ...(item.inverse ?? []).map(operation => ({ ...operation, operation_id: uuid() }))] : item.operations);
     setUndo((items) => items.slice(0, -1));
   }
@@ -2024,11 +2089,14 @@ export function PcbEditor({
       { ...item, board: envelope.board, operations: pending },
     ]);
     setEnvelope({ ...envelope, board: item.board });
+    simulationRunRef.current += 1;
+    setSimulation(null);
+    setSimulationState("idle");
     setPending(item.committed ? [...pending, ...(item.forward ?? []).map(operation => ({ ...operation, operation_id: uuid() }))] : item.operations);
     setRedo((items) => items.slice(0, -1));
   }
-  async function save() {
-    if (!envelope || pending.length === 0 || saving) return;
+  async function save(): Promise<boolean> {
+    if (!envelope || pending.length === 0 || saving) return pending.length === 0;
     setSaving(true);
     setError("");
     try {
@@ -2056,6 +2124,7 @@ export function PcbEditor({
         return items.slice(boundary + 1).map(item => ({ ...item, committed: item.committed || item.forward?.every(operation => savedIds.has(operation.operation_id)) }));
       });
       void clearBoardDraft(boardId).catch(() => undefined);
+      return true;
     } catch (cause) {
       setError(
         cause instanceof ClientApiError && cause.status === 409
@@ -2064,6 +2133,7 @@ export function PcbEditor({
             ? cause.message
             : "Unable to save board.",
       );
+      return false;
     } finally {
       setSaving(false);
     }
@@ -2084,6 +2154,30 @@ export function PcbEditor({
       setError(
         cause instanceof Error ? cause.message : "Unable to validate board.",
       );
+    }
+  }
+  async function runDcSimulation() {
+    if (saving) return;
+    if (pending.length && !(await save())) return;
+    const runId = simulationRunRef.current + 1;
+    simulationRunRef.current = runId;
+    setSimulationState("running");
+    setSimulation(null);
+    try {
+      const result = await clientApi.simulateDc(boardId);
+      if (simulationRunRef.current !== runId) return;
+      setSimulation(result);
+      setSimulationState(result.status);
+      const errors = result.diagnostics.filter((item) => item.severity === "error");
+      setError(
+        result.status === "completed"
+          ? `DC operating point complete: ${result.nodes.length} nodes, ${result.branches.length} measured branches.`
+          : `${errors.length || result.diagnostics.length} simulation problem(s) need attention.`,
+      );
+    } catch (cause) {
+      if (simulationRunRef.current !== runId) return;
+      setSimulationState("failed");
+      setError(cause instanceof Error ? cause.message : "Unable to run DC analysis.");
     }
   }
   function wheel(event: WheelEvent<HTMLCanvasElement>) {
@@ -2275,6 +2369,13 @@ export function PcbEditor({
           </button>
           <button className={`pcb-tool pcb-validate is-${validationState}`} onClick={() => void validate()}>
             {validationState === "valid" ? "Validated" : validationState === "issues" ? "Issues found" : "Validate"}
+          </button>
+          <button
+            className={`pcb-tool pcb-simulate is-${simulationState}`}
+            onClick={() => void runDcSimulation()}
+            disabled={saving || simulationState === "running"}
+          >
+            {simulationState === "running" ? "Solving…" : "Run DC"}
           </button>
           <button
             className="button button-primary"
@@ -2643,6 +2744,28 @@ export function PcbEditor({
                 maxLength={1000}
               />
             </label>
+            <label className="field">
+              <span>
+                Simulation model <em>Optional</em>
+              </span>
+              <input
+                name="simulation_model"
+                defaultValue={selectedComponent.properties.simulation_model ?? ""}
+                placeholder="resistor or voltage_source"
+                maxLength={160}
+              />
+            </label>
+            <label className="field">
+              <span>
+                DC value <em>Optional override</em>
+              </span>
+              <input
+                name="dc_value"
+                defaultValue={selectedComponent.properties.dc_value ?? ""}
+                placeholder="5V or 1k"
+                maxLength={160}
+              />
+            </label>
             <button className="pcb-tool" type="submit">
               Queue properties
             </button>
@@ -2747,6 +2870,52 @@ export function PcbEditor({
         ) : (
           <p>Run validation to inspect the authoritative results.</p>
         )}
+        <section className="pcb-simulation-panel" aria-label="DC operating-point results">
+          <h2>Electric flow</h2>
+          <p className="pcb-simulation-copy">
+            {simulationState === "completed"
+              ? "Conventional current is animated from each branch’s positive pin. Values are the DC operating point."
+              : "Save and run a DC operating point to inspect voltage, current direction, and power."}
+          </p>
+          {simulation?.diagnostics.length ? (
+            <ul className="pcb-issues">
+              {simulation.diagnostics.map((diagnostic) => (
+                <li key={`${diagnostic.code}-${diagnostic.entity_ids.join("-")}`}>
+                  <button
+                    type="button"
+                    onClick={() => focusIssue({ human_message: diagnostic.message, severity: diagnostic.severity, message_code: diagnostic.code, entity_ids: diagnostic.entity_ids })}
+                  >
+                    {diagnostic.severity}: {diagnostic.message}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {simulation?.status === "completed" ? (
+            <>
+              <h3>Nodes</h3>
+              <ul className="pcb-simulation-readings">
+                {simulation.nodes.map((node) => (
+                  <li key={node.net_id}>
+                    <button type="button" onClick={() => setActiveNetId(node.net_id)}>
+                      {envelope.board.nets.find((net) => net.id === node.net_id)?.name ?? node.net_id.slice(0, 8)} <strong>{node.voltage_v.toFixed(3)} V</strong>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <h3>Branches</h3>
+              <ul className="pcb-simulation-readings">
+                {simulation.branches.map((branch) => (
+                  <li key={branch.component_id}>
+                    <button type="button" onClick={() => focusIssue({ human_message: branch.reference, severity: "info", message_code: "measurement", entity_ids: [branch.component_id] })}>
+                      {branch.reference} <strong>{(branch.current_a * 1000).toFixed(3)} mA · {(branch.power_w * 1000).toFixed(3)} mW</strong>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+        </section>
         <p>All changes remain local until saved as an immutable revision.</p>
       </aside>
     </main>

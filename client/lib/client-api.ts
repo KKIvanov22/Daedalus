@@ -1,5 +1,6 @@
 import type {
   BoardEnvelope,
+  DcSimulationResult,
   CreateProjectComponentDefinition,
   CreateProjectFootprintDefinition,
   PcbOperation,
@@ -170,6 +171,10 @@ export const clientApi = {
         location?: [number, number] | null;
       }>;
     }>(`/api/validation-runs/${runId}`),
+  simulateDc: (boardId: string) =>
+    request<DcSimulationResult>(`/api/boards/${boardId}/simulate/dc`, {
+      method: "POST",
+    }),
   importKicad: async (projectId: string, file: File) => {
     let response: Response;
     try {

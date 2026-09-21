@@ -157,6 +157,29 @@ export type BoardEnvelope = {
     }>;
   };
 };
+export type SimulationDiagnostic = {
+  severity: "error" | "warning" | "info";
+  code: string;
+  message: string;
+  entity_ids: string[];
+};
+export type DcSimulationResult = {
+  revision_id: string;
+  revision: number;
+  status: "completed" | "blocked" | "failed";
+  reference_net_id: string | null;
+  diagnostics: SimulationDiagnostic[];
+  nodes: Array<{ net_id: string; voltage_v: number }>;
+  branches: Array<{
+    component_id: string;
+    reference: string;
+    model: string;
+    positive_net_id: string;
+    negative_net_id: string;
+    current_a: number;
+    power_w: number;
+  }>;
+};
 export type ProjectBoard = {
   board_id: string;
   name: string;
