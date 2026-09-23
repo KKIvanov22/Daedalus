@@ -161,10 +161,12 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
         result.outline = outline; result.cutouts = cutouts
     elif kind == "add_catalog_library_entry":
         definition, footprint = _catalog_entry(payload)
-        if any(item.id == definition.id for item in result.component_definitions) or any(item.id == footprint.id for item in result.footprint_definitions): raise CommandError("Catalog version is already available on this board")
+        existing_definition = next((item for item in result.component_definitions if item.id == definition.id), None)
+        existing_footprint = next((item for item in result.footprint_definitions if item.id == footprint.id), None)
+        if (existing_definition is not None and existing_definition != definition) or (existing_footprint is not None and existing_footprint != footprint): raise CommandError("Catalog version conflicts with the board library")
         if any(result.layer(layer_id) is None for pad in footprint.pads for layer_id in pad.copper_layer_ids): raise CommandError("Catalog pad references a board layer that does not exist")
-        result.component_definitions = [*result.component_definitions, definition]
-        result.footprint_definitions = [*result.footprint_definitions, footprint]
+        if existing_definition is None: result.component_definitions = [*result.component_definitions, definition]
+        if existing_footprint is None: result.footprint_definitions = [*result.footprint_definitions, footprint]
     elif kind == "add_graphic":
         graphic_id, layer_id = _id(payload.get("graphic_id"), "graphic_id"), _id(payload.get("layer_id"), "layer_id")
         raw_points = payload.get("points")

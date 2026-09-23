@@ -143,18 +143,24 @@ export const clientApi = {
     boardId: string,
     baseRevisionId: string,
     operations: PcbOperation[],
+    clientCommitId: string,
   ) =>
-    request<{ revision_id: string; revision: number; issues: unknown[] }>(
+    request<{ revision_id: string; revision: number; board: BoardEnvelope["board"]; issues: Array<{ human_message: string; severity: string; message_code: string; entity_ids?: string[]; location?: [number, number] | null }> }>(
       `/api/boards/${boardId}/commits`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           base_revision_id: baseRevisionId,
-          client_commit_id: crypto.randomUUID(),
+          client_commit_id: clientCommitId,
           operations,
         }),
       },
+    ),
+  previewBoard: (boardId: string, baseRevisionId: string, operations: PcbOperation[]) =>
+    request<{ base_revision_id: string; board: BoardEnvelope["board"]; issues: Array<{ human_message: string; severity: string; message_code: string; entity_ids?: string[]; location?: [number, number] | null }> }>(
+      `/api/boards/${boardId}/preview`,
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ base_revision_id: baseRevisionId, operations }) },
     ),
   validateBoard: (boardId: string) =>
     request<{ validation_run_id: string; status: string; revision: number }>(

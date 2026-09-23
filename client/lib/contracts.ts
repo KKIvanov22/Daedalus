@@ -96,6 +96,7 @@ export type CanonicalBoard = {
     net_id: string | null;
     position: PointNm;
     radius_nm: number;
+    layer_ids: string[];
   }>;
   traces: BoardTrack[];
   vias: Array<{
@@ -134,7 +135,7 @@ export type CanonicalBoard = {
     asset_3d?: { id: string; version: number; uri: string; sha256: string; format?: "glb"; translation_mm?: [number, number, number]; rotation_deg?: [number, number, number]; scale?: [number, number, number]; source_url?: string | null; license?: string | null; attribution?: string | null } | null;
     pins?: Array<{ id: string; number: string; name: string; pad_number?: string | null; aliases?: string[]; capabilities?: string[]; electrical_type?: string; notes?: string | null }>;
   }>;
-  footprint_definitions: Array<{ id: string; name: string; version?: number; body_outline?: BoardPolygon | null; pads?: Array<{ id: string; number: string; local_position: PointNm; size_x_nm: number; size_y_nm: number; drill_nm?: number | null }>; graphics?: Array<{ kind: string; layer: string; points: PointNm[]; text?: string | null }> }>;
+  footprint_definitions: Array<{ id: string; name: string; version?: number; body_outline?: BoardPolygon | null; pads?: Array<{ id: string; number: string; terminal_number?: string | null; local_position: PointNm; size_x_nm: number; size_y_nm: number; drill_nm?: number | null; copper_layer_ids?: string[] }>; graphics?: Array<{ kind: string; layer: string; points: PointNm[]; text?: string | null }> }>;
 };
 export type BoardEnvelope = {
   board_id: string;
@@ -204,7 +205,7 @@ export type ProjectComponentDefinitionVersion = {
   version: number;
   payload: {
     generic_type: string;
-    pins: Array<{ pin_id: string; number: string }>;
+    pins: Array<{ pin_id: string; number: string; name?: string; electrical_type?: string; required?: boolean }>;
   };
 };
 export type ProjectFootprintDefinitionVersion = {

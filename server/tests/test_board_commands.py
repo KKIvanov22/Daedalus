@@ -133,6 +133,15 @@ class BoardCommandTests(unittest.TestCase):
         self.assertEqual(placed.components[0].definition_id, definition_id)
         self.assertEqual(placed.terminals[0].pin_id, pin_id)
 
+    def test_catalog_entry_can_add_another_footprint_for_an_existing_component_version(self) -> None:
+        definition = {"id": str(uuid.uuid4()), "generic_type": "connector", "pins": [{"id": str(uuid.uuid4()), "number": "1"}]}
+        def entry(footprint_id: uuid.UUID) -> dict:
+            return self.operation("add_catalog_library_entry", {"component_definition": definition, "footprint_definition": {"id": str(footprint_id), "name": "Connector-1", "pads": [{"id": str(uuid.uuid4()), "number": "1", "local_position": {"x": 0, "y": 0}, "size_x_nm": 1_000_000, "size_y_nm": 1_000_000, "copper_layer_ids": [str(self.layer_id)]}]}})
+        first = apply_operations(self.board, [entry(uuid.uuid4())])
+        second = apply_operations(first, [entry(uuid.uuid4())])
+        self.assertEqual(len(second.component_definitions), len(first.component_definitions))
+        self.assertEqual(len(second.footprint_definitions), len(first.footprint_definitions) + 1)
+
     def test_rejects_catalog_entry_with_incompatible_pin_mapping(self) -> None:
         entry = self.operation("add_catalog_library_entry", {"component_definition": {"id": str(uuid.uuid4()), "generic_type": "connector", "pins": [{"id": str(uuid.uuid4()), "number": "1"}]}, "footprint_definition": {"id": str(uuid.uuid4()), "name": "bad", "pads": [{"id": str(uuid.uuid4()), "number": "2", "local_position": {"x": 0, "y": 0}, "size_x_nm": 1, "size_y_nm": 1, "copper_layer_ids": [str(self.layer_id)]}]}})
         with self.assertRaisesRegex(CommandError, "map exactly"):

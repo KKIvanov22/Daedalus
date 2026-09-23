@@ -29,7 +29,7 @@ import {
 } from "@/lib/pcb-draft";
 import { PcbThreeView } from "@/components/pcb-three-view";
 import { ComponentCatalog } from "@/components/component-catalog";
-import { componentContains, footprintBounds, movedBoard, inversePlacementOperations } from "./placement-geometry";
+import { componentContains, deletedBoard, footprintBounds, movedBoard, placedBoard, transformedBoard, inversePlacementOperations } from "./placement-geometry";
 
 type Tool = "select" | "route" | "place" | "via" | "graphic" | "measure";
 type LeftTab = "parts" | "connectivity" | "board";
@@ -49,6 +49,12 @@ const NM_PER_MM = 1_000_000;
 
 function uuid() {
   return crypto.randomUUID();
+}
+function nextReference(board: CanonicalBoard, prefix: string) {
+  const used = new Set(board.components.map(component => component.reference.toLowerCase()));
+  let number = 1;
+  while (used.has(`${prefix}${number}`.toLowerCase())) number += 1;
+  return `${prefix}${number}`;
 }
 function boardSize(board: CanonicalBoard) {
   const xs = board.outline.vertices.map((point) => point.x);
@@ -769,6 +775,8 @@ export function PcbEditor({
   const measureStart = useRef<PointNm | null>(null);
   const selectionDrag = useRef<PointNm | null>(null);
   const simulationRunRef = useRef(0);
+  const pendingRef = useRef<PcbOperation[]>([]);
+  const commitAttemptRef = useRef<{ signature: string; id: string } | null>(null);
   const componentsSelectorRef = useRef<HTMLDivElement>(null);
   const componentDrag = useRef<{ id: string; offset: PointNm; origin: PointNm; moved: boolean } | null>(null);
   const [previewPoint, setPreviewPoint] = useState<PointNm | null>(null);
@@ -865,6 +873,7 @@ export function PcbEditor({
           setPending(
             draft?.baseRevisionId === value.revision_id ? draft.operations : [],
           );
+          pendingRef.current = draft?.baseRevisionId === value.revision_id ? draft.operations : [];
           setActiveNetId(restored.board.nets[0]?.id ?? null);
           setActiveCopperLayerId(
             restored.board.layers.find(
@@ -910,6 +919,23 @@ export function PcbEditor({
   // would continually restart an idle debounce while the editor renders.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [envelope, pending, saving]);
+  useEffect(() => {
+    if (!envelope || pending.length === 0) return;
+    const baseRevisionId = envelope.revision_id;
+    const signature = pending.map(operation => operation.operation_id).join(":");
+    const timer = window.setTimeout(() => {
+      void clientApi.previewBoard(boardId, baseRevisionId, pending).then(result => {
+        if (pendingRef.current.map(operation => operation.operation_id).join(":") !== signature) return;
+        setEnvelope(current => current?.revision_id === baseRevisionId ? { ...current, board: result.board } : current);
+      }).catch(cause => {
+        if (pendingRef.current.map(operation => operation.operation_id).join(":") !== signature) return;
+        setError(cause instanceof ClientApiError && cause.status === 409 ? "This board changed elsewhere. Review the newer revision before saving." : cause instanceof Error ? cause.message : "Unable to check the current draft.");
+      });
+    }, 180);
+    return () => window.clearTimeout(timer);
+  // Reconcile a command batch, not each replacement of its canonical board.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [boardId, envelope?.revision_id, pending]);
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !envelope) return;
@@ -1026,6 +1052,7 @@ export function PcbEditor({
         { board: envelope.board, operations: pending, forward: operations, inverse: inversePlacementOperations(envelope.board, operations) },
       ]);
       setRedo([]);
+      pendingRef.current = [...pendingRef.current, ...operations];
       setPending((items) => [...items, ...operations]);
       setEnvelope((current) =>
         current ? { ...current, board: nextBoard } : current,
@@ -1033,6 +1060,8 @@ export function PcbEditor({
       simulationRunRef.current += 1;
       setSimulation(null);
       setSimulationState("idle");
+      setValidationState("idle");
+      setIssues([]);
     },
     [envelope, pending],
   );
@@ -1306,20 +1335,23 @@ export function PcbEditor({
     }
     const definitionId = component.component_definition_version_id,
       footprintId = footprint.footprint_definition_version_id,
-      alreadyAvailable =
-        envelope.board.component_definitions.some(
-          (item) => item.id === definitionId,
-        ) &&
-        envelope.board.footprint_definitions.some(
-          (item) => item.id === footprintId,
-        ),
+      componentAvailable = envelope.board.component_definitions.some(item => item.id === definitionId),
+      footprintAvailable = envelope.board.footprint_definitions.some(item => item.id === footprintId),
+      alreadyAvailable = componentAvailable && footprintAvailable,
       prefix =
         component.payload.generic_type
           .replace(/[^A-Za-z]/g, "")
           .slice(0, 1)
           .toUpperCase() || "U",
-      reference = `${prefix}${envelope.board.components.filter((item) => item.reference.startsWith(prefix)).length + 1}`,
-      componentId = uuid();
+      reference = nextReference(envelope.board, prefix),
+      componentId = uuid(),
+      terminalIds = Object.fromEntries(footprint.payload.pads.map(pad => [pad.pad_id, uuid()]));
+    const copperLayers = envelope.board.layers.filter(layer => layer.enabled && layer.kind.startsWith("copper")).sort((a, b) => a.order - b.order);
+    const catalogPads = footprint.payload.pads.map(pad => ({
+      id: pad.pad_id, number: pad.number, local_position: { x: pad.x_nm, y: pad.y_nm },
+      size_x_nm: pad.size_x_nm, size_y_nm: pad.size_y_nm, drill_nm: pad.drill_nm,
+      copper_layer_ids: [...new Set(pad.copper_sides.map(side => side === "top" ? copperLayers[0]?.id : side === "bottom" ? copperLayers.at(-1)?.id : undefined).filter((id): id is string => Boolean(id)))],
+    }));
     const operations: PcbOperation[] = [
       ...(alreadyAvailable
         ? []
@@ -1347,40 +1379,31 @@ export function PcbEditor({
           rotation_degrees: 0,
           side: "top",
           value: component.name,
+          terminal_ids: terminalIds,
         },
       },
     ];
     const board = {
       ...envelope.board,
-      component_definitions: alreadyAvailable
+      component_definitions: componentAvailable
         ? envelope.board.component_definitions
         : [
             ...envelope.board.component_definitions,
-            { id: definitionId, generic_type: component.payload.generic_type },
+            { id: definitionId, generic_type: component.payload.generic_type, name: component.name, pins: component.payload.pins.map(pin => ({ id: pin.pin_id, number: pin.number, name: pin.name ?? "", electrical_type: pin.electrical_type ?? "passive" })) },
           ],
-      footprint_definitions: alreadyAvailable
+      footprint_definitions: footprintAvailable
         ? envelope.board.footprint_definitions
         : [
             ...envelope.board.footprint_definitions,
-            { id: footprintId, name: footprint.payload.name, pads: footprint.payload.pads.map(p => ({id:p.pad_id,number:p.number,local_position:{x:p.x_nm,y:p.y_nm},size_x_nm:p.size_x_nm,size_y_nm:p.size_y_nm,drill_nm:p.drill_nm})) },
+            { id: footprintId, name: footprint.payload.name, pads: catalogPads },
           ],
-      components: [
-        ...envelope.board.components,
-        {
-          id: componentId,
-          definition_id: definitionId,
-          footprint_id: footprintId,
-          reference,
-          position,
-          rotation_degrees: 0,
-          side: "top",
-          locked: false,
-          value: component.name,
-          properties: {},
-        },
-      ],
     };
-    enqueue(operations, board);
+    try {
+      enqueue(operations, placedBoard(board, { id: componentId, definition_id: definitionId, footprint_id: footprintId, reference, position, rotation_degrees: 0, side: "top", locked: false, value: component.name, properties: {} }, terminalIds));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to place component.");
+      return true;
+    }
     setError(`Queued ${component.name} v${component.version} as ${reference}.`);
     return true;
   }
@@ -1538,12 +1561,9 @@ export function PcbEditor({
         setError(`The trusted ${componentType} library entry is unavailable.`);
         return;
       }
-      const sequence =
-          envelope.board.components.filter((item) =>
-            item.reference.startsWith(definition.reference_prefix ?? "U"),
-          ).length + 1,
-        componentId = uuid(),
-        reference = `${definition.reference_prefix ?? "U"}${sequence}`;
+      const componentId = uuid(),
+        reference = nextReference(envelope.board, definition.reference_prefix ?? "U"),
+        terminalIds = Object.fromEntries((footprint.pads ?? []).map(pad => [pad.id, uuid()]));
       const operation: PcbOperation = {
         operation_id: uuid(),
         operation_version: 1,
@@ -1557,26 +1577,14 @@ export function PcbEditor({
           rotation_degrees: 0,
           side: "top",
           value: definition.default_value ?? definition.name ?? componentType,
+          terminal_ids: terminalIds,
         },
       };
-      enqueue(operation, {
-        ...envelope.board,
-        components: [
-          ...envelope.board.components,
-          {
-            id: componentId,
-            definition_id: definition.id,
-            footprint_id: footprint.id,
-            reference,
-            position: point,
-            rotation_degrees: 0,
-            side: "top",
-            locked: false,
-            value: definition.default_value ?? definition.name ?? componentType,
-            properties: {},
-          },
-        ],
-      });
+      try {
+        enqueue(operation, placedBoard(envelope.board, { id: componentId, definition_id: definition.id, footprint_id: footprint.id, reference, position: point, rotation_degrees: 0, side: "top", locked: false, value: definition.default_value ?? definition.name ?? componentType, properties: {} }, terminalIds));
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Unable to place component.");
+      }
       return;
     }
   }
@@ -1874,15 +1882,7 @@ export function PcbEditor({
           },
         }));
         enqueue(operations, {
-          ...envelope.board,
-          components: envelope.board.components.map((component) =>
-            selectedIds.has(component.id)
-              ? {
-                  ...component,
-                  rotation_degrees: (component.rotation_degrees + 90) % 360,
-                }
-              : component,
-          ),
+          ...components.reduce((board, component) => transformedBoard(board, component.id, (component.rotation_degrees + 90) % 360, component.side), envelope.board),
         });
       } else if (key === "f") {
         const operations = components.map((component) => ({
@@ -1892,15 +1892,7 @@ export function PcbEditor({
           payload: { component_id: component.id },
         }));
         enqueue(operations, {
-          ...envelope.board,
-          components: envelope.board.components.map((component) =>
-            selectedIds.has(component.id)
-              ? {
-                  ...component,
-                  side: component.side === "top" ? "bottom" : "top",
-                }
-              : component,
-          ),
+          ...components.reduce((board, component) => transformedBoard(board, component.id, component.rotation_degrees, component.side === "top" ? "bottom" : "top"), envelope.board),
         });
       } else if (key === "l") {
         const operations = components.map((component) => ({
@@ -1924,12 +1916,7 @@ export function PcbEditor({
           type: "delete_component" as const,
           payload: { component_id: component.id },
         }));
-        enqueue(operations, {
-          ...envelope.board,
-          components: envelope.board.components.filter(
-            (component) => !selectedIds.has(component.id),
-          ),
-        });
+        enqueue(operations, deletedBoard(envelope.board, selectedIds));
         setSelectedComponentId(null);
         setSelectedComponentIds(new Set());
       }
@@ -2078,7 +2065,11 @@ export function PcbEditor({
     simulationRunRef.current += 1;
     setSimulation(null);
     setSimulationState("idle");
-    setPending(item.committed ? [...pending, ...(item.inverse ?? []).map(operation => ({ ...operation, operation_id: uuid() }))] : item.operations);
+    setValidationState("idle");
+    setIssues([]);
+    const nextPending = item.committed ? [...pending, ...(item.inverse ?? []).map(operation => ({ ...operation, operation_id: uuid() }))] : item.operations;
+    pendingRef.current = nextPending;
+    setPending(nextPending);
     setUndo((items) => items.slice(0, -1));
   }
   function redoEdit() {
@@ -2092,7 +2083,11 @@ export function PcbEditor({
     simulationRunRef.current += 1;
     setSimulation(null);
     setSimulationState("idle");
-    setPending(item.committed ? [...pending, ...(item.forward ?? []).map(operation => ({ ...operation, operation_id: uuid() }))] : item.operations);
+    setValidationState("idle");
+    setIssues([]);
+    const nextPending = item.committed ? [...pending, ...(item.forward ?? []).map(operation => ({ ...operation, operation_id: uuid() }))] : item.operations;
+    pendingRef.current = nextPending;
+    setPending(nextPending);
     setRedo((items) => items.slice(0, -1));
   }
   async function save(): Promise<boolean> {
@@ -2100,30 +2095,44 @@ export function PcbEditor({
     setSaving(true);
     setError("");
     try {
+      const batch = pendingRef.current;
+      const signature = batch.map(operation => operation.operation_id).join(":");
+      if (commitAttemptRef.current?.signature !== signature)
+        commitAttemptRef.current = { signature, id: uuid() };
       const result = await clientApi.commitBoard(
         boardId,
         envelope.revision_id,
-        pending,
+        batch,
+        commitAttemptRef.current.id,
       );
-      const savedIds = new Set(pending.map(operation => operation.operation_id));
+      commitAttemptRef.current = null;
+      const savedIds = new Set(batch.map(operation => operation.operation_id));
+      pendingRef.current = pendingRef.current.filter(operation => !savedIds.has(operation.operation_id));
       setEnvelope((current) =>
         current
           ? {
               ...current,
               revision_id: result.revision_id,
               revision: result.revision,
-              board: { ...current.board, revision: result.revision },
+              board: pendingRef.current.length ? { ...current.board, revision: result.revision } : result.board,
             }
           : current,
       );
       setPending(current => current.filter(operation => !savedIds.has(operation.operation_id)));
+      if (!pendingRef.current.length) {
+        setIssues(result.issues);
+        setValidationState(result.issues.length ? "issues" : "valid");
+      } else {
+        setIssues([]);
+        setValidationState("idle");
+      }
       setUndo(items => {
         // A committed non-reversible edit is a history boundary; older snapshots
         // must not roll back unrelated net/property changes on the client.
         const boundary = items.findLastIndex(item => !item.inverse);
         return items.slice(boundary + 1).map(item => ({ ...item, committed: item.committed || item.forward?.every(operation => savedIds.has(operation.operation_id)) }));
       });
-      void clearBoardDraft(boardId).catch(() => undefined);
+      if (!pendingRef.current.length) void clearBoardDraft(boardId).catch(() => undefined);
       return true;
     } catch (cause) {
       setError(
@@ -2140,13 +2149,17 @@ export function PcbEditor({
   }
   async function validate() {
     try {
-      const run = await clientApi.validateBoard(boardId);
-      const result = await clientApi.validationRun(run.validation_run_id);
-      setIssues(result.violations);
-      setValidationState(result.violations.length ? "issues" : "valid");
+      if (!envelope) return;
+      const signature = pendingRef.current.map(operation => operation.operation_id).join(":");
+      const violations = pendingRef.current.length
+        ? (await clientApi.previewBoard(boardId, envelope.revision_id, pendingRef.current)).issues
+        : await clientApi.validateBoard(boardId).then(async run => (await clientApi.validationRun(run.validation_run_id)).violations);
+      if (pendingRef.current.map(operation => operation.operation_id).join(":") !== signature) return;
+      setIssues(violations);
+      setValidationState(violations.length ? "issues" : "valid");
       setError(
-        result.violations.length
-          ? `${result.violations.length} validation issue(s) found.`
+        violations.length
+          ? `${violations.length} validation issue(s) found.`
           : "Validation passed.",
       );
     } catch (cause) {

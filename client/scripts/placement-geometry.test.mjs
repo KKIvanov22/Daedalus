@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { componentContains, footprintBounds, movedBoard, inversePlacementOperations } from "../components/placement-geometry.ts";
+import { componentContains, deletedBoard, footprintBounds, movedBoard, placedBoard, transformedBoard, inversePlacementOperations } from "../components/placement-geometry.ts";
 
 const footprint = { id: "fp", body_outline: { vertices: [{ x: -10, y: -30 }, { x: 10, y: 30 }].map(p => ({ x: p.x * 1e6, y: p.y * 1e6 })) }, pads: [] };
 const component = { id: "part", footprint_id: "fp", position: { x: 50e6, y: 50e6 }, rotation_degrees: 90, side: "top", locked: false };
@@ -43,4 +43,19 @@ test("committed movement and rotation have compensating commands for persistent 
 });
 test("placement undo deletes only the placed instance", () => {
   assert.deepEqual(inversePlacementOperations(board, [{type:"place_component",payload:{component_id:"new"}}]), [{type:"delete_component",payload:{component_id:"new"}}]);
+});
+
+test("placement creates addressable terminals and rotation keeps their IDs and nets", () => {
+  const complete = { ...board, components: [], terminals: [], component_definitions: [{ id: "definition", pins: [{ id: "pin-1", number: "1" }] }], footprint_definitions: [{ id: "footprint", pads: [{ id: "pad-1", number: "1", local_position: { x: 1e6, y: 0 }, size_x_nm: 1e6, size_y_nm: 1e6, copper_layer_ids: ["top"] }] }], nets: [{ id: "power", terminal_ids: [] }] };
+  const part = { ...component, definition_id: "definition", footprint_id: "footprint", rotation_degrees: 0, position: { x: 5e6, y: 5e6 } };
+  const placed = placedBoard(complete, part, { "pad-1": "terminal-1" });
+  assert.deepEqual(placed.terminals[0].position, { x: 6e6, y: 5e6 });
+  const connected = { ...placed, terminals: [{ ...placed.terminals[0], net_id: "power" }], nets: [{ id: "power", terminal_ids: ["terminal-1"] }] };
+  const rotated = transformedBoard(connected, "part", 90, "top");
+  assert.equal(rotated.terminals[0].id, "terminal-1");
+  assert.equal(rotated.terminals[0].net_id, "power");
+  assert.deepEqual(rotated.terminals[0].position, { x: 5e6, y: 6e6 });
+  const deleted = deletedBoard(rotated, new Set(["part"]));
+  assert.deepEqual(deleted.terminals, []);
+  assert.deepEqual(deleted.nets[0].terminal_ids, []);
 });
