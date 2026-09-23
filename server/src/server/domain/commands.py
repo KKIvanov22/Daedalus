@@ -111,7 +111,7 @@ def _position(local: Point2D, origin: Point2D, rotation: int, side: str) -> Poin
     x = -local.x if side == "bottom" else local.x; angle = radians(rotation)
     return Point2D(origin.x + round(x * cos(angle) - local.y * sin(angle)), origin.y + round(x * sin(angle) + local.y * cos(angle)))
 
-def _component_terminals(board: Board, instance: ComponentInstance) -> list[PadTerminal]:
+def _component_terminals(board: Board, instance: ComponentInstance, terminal_ids: dict[uuid.UUID, uuid.UUID] | None = None) -> list[PadTerminal]:
     definition = next((item for item in board.component_definitions if item.id == instance.definition_id), None)
     footprint = next((item for item in board.footprint_definitions if item.id == instance.footprint_id), None)
     if definition is None or footprint is None: raise CommandError("Component library dependency is missing")
@@ -119,7 +119,7 @@ def _component_terminals(board: Board, instance: ComponentInstance) -> list[PadT
     for pad in footprint.pads:
         pin = pins.get(pad.terminal_number or pad.number)
         if pin is None: raise CommandError("Footprint pad does not map to a component terminal")
-        terminal_list.append(PadTerminal(uuid.uuid4(), instance.id, pin.id, pad.id, None, _position(pad.local_position, instance.position, instance.rotation_degrees, instance.side), pad.copper_layer_ids, max(pad.size_x_nm, pad.size_y_nm) // 2))
+        terminal_list.append(PadTerminal(terminal_ids[pad.id] if terminal_ids is not None else uuid.uuid4(), instance.id, pin.id, pad.id, None, _position(pad.local_position, instance.position, instance.rotation_degrees, instance.side), pad.copper_layer_ids, max(pad.size_x_nm, pad.size_y_nm) // 2))
     return terminal_list
 
 
@@ -225,7 +225,15 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
         footprint_version = _integer(payload.get("footprint_version", footprint.version), "footprint_version", minimum=1)
         if definition_version != definition.version or footprint_version != footprint.version: raise CommandError("Component definition or footprint version is unavailable")
         instance = ComponentInstance(component_id, definition_id, footprint_id, reference, position, rotation, side, value=_text(payload.get("value", ""), "value"), properties=_properties(payload.get("properties", {})), definition_version=definition_version, footprint_version=footprint_version)
-        terminals = _component_terminals(result, instance)
+        raw_terminal_ids = payload.get("terminal_ids")
+        terminal_ids = None
+        if raw_terminal_ids is not None:
+            if not isinstance(raw_terminal_ids, dict) or set(raw_terminal_ids) != {str(pad.id) for pad in footprint.pads}:
+                raise CommandError("Terminal IDs must map every footprint pad")
+            terminal_ids = {_id(pad_id, "pad_id"): _id(terminal_id, "terminal_id") for pad_id, terminal_id in raw_terminal_ids.items()}
+            if len(set(terminal_ids.values())) != len(terminal_ids) or any(terminal.id in terminal_ids.values() for terminal in result.terminals):
+                raise CommandError("Terminal IDs must be unique on the board")
+        terminals = _component_terminals(result, instance, terminal_ids)
         _validate_component_terminals(result, terminals)
         result.components = [*result.components, instance]; result.terminals = [*result.terminals, *terminals]
     elif kind == "move_component":

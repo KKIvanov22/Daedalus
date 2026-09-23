@@ -57,12 +57,12 @@ class PcbService:
     def commit(self, board: PcbBoard, base_revision_id: uuid.UUID, client_commit_id: uuid.UUID, operations: list[dict[str, Any]]) -> tuple[PcbBoardRevision, ValidationRun]:
         current = self.revision_for_board(board)
         if current is None: raise CommandError("Board has no current revision")
-        if current.revision_id != base_revision_id: raise StaleRevisionError(current.revision_id)
         existing = self.db.scalar(select(PcbBoardRevision).where(PcbBoardRevision.board_id == board.board_id, PcbBoardRevision.client_commit_id == client_commit_id))
         if existing:
             run = self.db.scalar(select(ValidationRun).where(ValidationRun.board_revision_id == existing.revision_id).order_by(ValidationRun.created_at.desc()))
             if run is None: raise CommandError("Existing commit has no validation result")
             return existing, run
+        if current.revision_id != base_revision_id: raise StaleRevisionError(current.revision_id)
         canonical = from_payload(current.canonical_payload)
         materialized_operations = self._materialize_catalog_operations(board.project_id, canonical, operations)
         next_board = apply_operations(canonical, materialized_operations)
@@ -78,6 +78,18 @@ class PcbService:
         board.current_revision = next_board.revision
         self.db.add_all((revision, run)); self.db.flush(); PcbArchiveService(self.db).enqueue(revision); self.db.commit(); self.db.refresh(revision); self.db.refresh(run)
         return revision, run
+
+    def preview(self, board: PcbBoard, base_revision_id: uuid.UUID, operations: list[dict[str, Any]]) -> tuple[Board, ValidationReport]:
+        current = self.revision_for_board(board)
+        if current is None: raise CommandError("Board has no current revision")
+        if current.revision_id != base_revision_id: raise StaleRevisionError(current.revision_id)
+        canonical = from_payload(current.canonical_payload)
+        if operations:
+            materialized = self._materialize_catalog_operations(board.project_id, canonical, operations)
+            canonical = apply_operations(canonical, materialized)
+            canonical.revision = current.revision
+        report = validate_board(canonical)
+        return canonical, report
 
     def _run(self, revision: PcbBoardRevision, report: ValidationReport) -> ValidationRun:
         run = ValidationRun(board_revision=revision)

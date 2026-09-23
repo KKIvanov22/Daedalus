@@ -35,3 +35,8 @@ class CommitBoardRequest(_StrictModel):
     base_revision_id: uuid.UUID
     client_commit_id: uuid.UUID
     operations: list[BoardOperation] = Field(min_length=1, max_length=1_000)
+
+
+class PreviewBoardRequest(_StrictModel):
+    base_revision_id: uuid.UUID
+    operations: list[BoardOperation] = Field(max_length=1_000)

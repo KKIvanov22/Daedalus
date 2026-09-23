@@ -6,6 +6,7 @@ from server.domain.validation import Severity, ValidationCategory, ValidationRep
 import uuid
 from types import SimpleNamespace
 from server.domain.templates import rectangular_two_layer_board
+from server.domain.serialization import to_payload
 
 class PcbServiceTests(unittest.TestCase):
     def test_revisions_are_loaded_newest_first(self):
@@ -36,3 +37,18 @@ class PcbServiceTests(unittest.TestCase):
         materialized = PcbService(db)._materialize_catalog_operations(uuid.uuid4(), rectangular_two_layer_board("board", 10_000_000, 10_000_000), [operation])[0]
         self.assertEqual(materialized["payload"]["component_definition"]["pins"][0]["id"], str(pin_id))
         self.assertEqual(materialized["payload"]["footprint_definition"]["pads"][0]["id"], str(pad_id))
+
+    def test_preview_applies_commands_without_writing_a_revision(self):
+        canonical = rectangular_two_layer_board("board", 10_000_000, 10_000_000)
+        revision_id = uuid.uuid4()
+        db = Mock()
+        service = PcbService(db)
+        service.revision_for_board = Mock(return_value=SimpleNamespace(revision_id=revision_id, revision=1, canonical_payload=to_payload(canonical)))
+        board = SimpleNamespace(project_id=uuid.uuid4())
+        operation = {"operation_id": str(uuid.uuid4()), "operation_version": 1, "type": "create_net", "payload": {"net_id": str(uuid.uuid4()), "name": "VCC"}}
+        preview, report = service.preview(board, revision_id, [operation])
+        self.assertEqual(preview.nets[0].name, "VCC")
+        self.assertEqual(preview.revision, 1)
+        self.assertEqual(report.board_id, canonical.id)
+        db.add_all.assert_not_called()
+        db.commit.assert_not_called()

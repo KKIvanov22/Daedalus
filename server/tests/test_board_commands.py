@@ -104,6 +104,20 @@ class BoardCommandTests(unittest.TestCase):
         self.assertEqual(moved.components[0].position.x, 20_000_000)
         self.assertNotEqual({terminal.position.x for terminal in placed.terminals}, {terminal.position.x for terminal in moved.terminals})
 
+    def test_placement_uses_client_terminal_ids_and_preserves_them_through_transforms(self) -> None:
+        definition, footprint = self.board.component_definitions[0], self.board.footprint_definitions[0]
+        component_id = uuid.uuid4()
+        terminal_ids = {str(pad.id): str(uuid.uuid4()) for pad in footprint.pads}
+        placed = apply_operations(self.board, [self.operation("place_component", {"component_id": str(component_id), "definition_id": str(definition.id), "footprint_id": str(footprint.id), "reference": "R1", "position": {"x": 10_000_000, "y": 10_000_000}, "terminal_ids": terminal_ids})])
+        self.assertEqual({str(terminal.id) for terminal in placed.terminals}, set(terminal_ids.values()))
+        rotated = apply_operations(placed, [self.operation("rotate_component", {"component_id": str(component_id), "rotation_degrees": 90})])
+        self.assertEqual({str(terminal.id) for terminal in rotated.terminals}, set(terminal_ids.values()))
+
+    def test_placement_rejects_incomplete_terminal_ids(self) -> None:
+        definition, footprint = self.board.component_definitions[0], self.board.footprint_definitions[0]
+        with self.assertRaisesRegex(CommandError, "map every footprint pad"):
+            apply_operations(self.board, [self.operation("place_component", {"component_id": str(uuid.uuid4()), "definition_id": str(definition.id), "footprint_id": str(footprint.id), "reference": "R1", "position": {"x": 10_000_000, "y": 10_000_000}, "terminal_ids": {}})])
+
     def test_moves_component_with_non_orthogonal_import_rotation(self) -> None:
         definition, footprint = self.board.component_definitions[0], self.board.footprint_definitions[0]
         component_id = uuid.uuid4()

@@ -10,13 +10,13 @@ from server.importers.kicad import KicadImportError, MAX_INPUT_BYTES
 from server.services.pcb_service import PcbService, StaleRevisionError
 from server.domain.commands import CommandError
 from server.domain.templates import MIN_BOARD_DIMENSION_NM, MAX_BOARD_DIMENSION_NM
-from server.schemas.pcb import CommitBoardRequest, CreateBoardRequest, RenameBoardRequest
+from server.schemas.pcb import CommitBoardRequest, CreateBoardRequest, PreviewBoardRequest, RenameBoardRequest
 from server.schemas.pcb_catalog import CreateComponentDefinitionRequest, CreateFootprintDefinitionRequest, ComponentDefinitionVersionRequest, FootprintDefinitionVersionRequest
 from server.models import ValidationRun
 from server.models import ProjectComponentDefinitionVersion, ProjectFootprintDefinitionVersion
 from server.services.pcb_catalog_service import CatalogNotFoundError, PcbCatalogService
 from server.domain.bom import build_bom
-from server.domain.serialization import from_payload, CanonicalPayloadError
+from server.domain.serialization import from_payload, to_payload, CanonicalPayloadError
 from server.domain.simulation import simulate_dc
 from server.domain.validation import Severity, validate_board
 
@@ -163,7 +163,20 @@ def commit_board(board_id: uuid.UUID, body: CommitBoardRequest, current_user: Cu
         raise HTTPException(status.HTTP_409_CONFLICT, {"reason": "stale_revision", "base_revision_id": str(body.base_revision_id), "current_revision_id": str(error.current_revision_id)}) from error
     except (CommandError, ValueError) as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(error)) from error
-    return {"board_id": str(board.board_id), "revision_id": str(revision.revision_id), "revision": revision.revision, "validation_run_id": str(run.validation_run_id), "issues": [item.payload for item in run.violations]}
+    return {"board_id": str(board.board_id), "revision_id": str(revision.revision_id), "revision": revision.revision, "board": revision.canonical_payload, "validation_run_id": str(run.validation_run_id), "issues": [item.payload for item in run.violations]}
+
+
+@router.post("/boards/{board_id}/preview")
+def preview_board(board_id: uuid.UUID, body: PreviewBoardRequest, current_user: CurrentUser, db: DbSession):
+    service = PcbService(db); board = service.board_for_owner(board_id, current_user.user_id)
+    if board is None: raise HTTPException(status.HTTP_404_NOT_FOUND, "Board not found")
+    try:
+        canonical, report = service.preview(board, body.base_revision_id, [operation.model_dump(mode="json") for operation in body.operations])
+    except StaleRevisionError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, {"reason": "stale_revision", "base_revision_id": str(body.base_revision_id), "current_revision_id": str(error.current_revision_id)}) from error
+    except (CommandError, ValueError) as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(error)) from error
+    return {"base_revision_id": str(body.base_revision_id), "board": to_payload(canonical), "issues": [to_payload(item) for item in report.violations]}
 
 @router.post("/boards/{board_id}/validate", status_code=status.HTTP_202_ACCEPTED)
 def validate(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
