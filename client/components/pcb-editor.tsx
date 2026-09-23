@@ -31,10 +31,12 @@ import {
 import { PcbThreeView } from "@/components/pcb-three-view";
 import { ComponentCatalog } from "@/components/component-catalog";
 import { componentContains, deletedBoard, footprintBounds, movedBoard, placedBoard, transformedBoard, inverseOperations } from "./placement-geometry";
+import { overlappingDraftChanges } from "./board-conflicts";
 
 type Tool = "select" | "route" | "place" | "via" | "graphic" | "measure";
 type LeftTab = "parts" | "connectivity" | "board";
 type HistoryItem = { board: CanonicalBoard; operations: PcbOperation[]; forward?: PcbOperation[]; inverse?: PcbOperation[]; committed?: boolean; undoOperationIds?: string[] };
+type DraftConflict = { latest: BoardEnvelope; overlappingIds: string[]; message?: string };
 type PanOffset = { x: number; y: number };
 type ViewMode = "2d" | "2_5d";
 type SelectionBox = { start: PointNm; end: PointNm };
@@ -777,8 +779,10 @@ export function PcbEditor({
   const selectionDrag = useRef<PointNm | null>(null);
   const simulationRunRef = useRef(0);
   const pendingRef = useRef<PcbOperation[]>([]);
+  const baseBoardRef = useRef<CanonicalBoard | null>(null);
   const commitAttemptRef = useRef<{ signature: string; id: string } | null>(null);
   const componentsSelectorRef = useRef<HTMLDivElement>(null);
+  const conflictDialogRef = useRef<HTMLDivElement>(null);
   const componentDrag = useRef<{ id: string; offset: PointNm; origin: PointNm; moved: boolean } | null>(null);
   const [previewPoint, setPreviewPoint] = useState<PointNm | null>(null);
   const panDrag = useRef<{
@@ -823,6 +827,8 @@ export function PcbEditor({
   const [selectionBox, setSelectionBox] = useState<SelectionBox | null>(null);
   const [measurement, setMeasurement] = useState<SelectionBox | null>(null);
   const [pending, setPending] = useState<PcbOperation[]>([]);
+  const [conflict, setConflict] = useState<DraftConflict | null>(null);
+  const [resolvingConflict, setResolvingConflict] = useState(false);
   const [undo, setUndo] = useState<HistoryItem[]>([]);
   const [redo, setRedo] = useState<HistoryItem[]>([]);
   const [routeAnchor, setRouteAnchor] = useState<PointNm | null>(null);
@@ -843,6 +849,7 @@ export function PcbEditor({
     return entry ? { id: entry.footprint_definition_version_id, name: entry.name, pads: entry.payload.pads.map(p => ({id:p.pad_id,number:p.number,local_position:{x:p.x_nm,y:p.y_nm},size_x_nm:p.size_x_nm,size_y_nm:p.size_y_nm,drill_nm:p.drill_nm})) } : undefined;
   }, [catalogFootprints, catalogFootprintVersionId]);
   const previewFootprint = placeFromCatalog && !dragComponent ? catalogPreviewFootprint : envelope?.board.footprint_definitions.find(f => dragComponent ? f.id === dragComponent.footprint_id : f.name.startsWith(`${componentType}_`));
+  useEffect(() => { if (conflict) conflictDialogRef.current?.focus(); }, [conflict]);
   useEffect(() => {
     let live = true;
     void Promise.all([
@@ -859,10 +866,12 @@ export function PcbEditor({
           /* Draft storage is best-effort and never blocks editing. */
         }
         if (live) {
-          const restored =
-            draft?.baseRevisionId === value.revision_id
-              ? { ...value, board: draft.board }
-              : value;
+          const restored = draft?.operations.length
+            ? { ...value, revision_id: draft.baseRevisionId, board: draft.board }
+            : value;
+          baseBoardRef.current = draft?.operations.length ? draft.baseBoard ?? null : value.board;
+          if (draft?.operations.length && draft.baseRevisionId !== value.revision_id)
+            setConflict({ latest: value, overlappingIds: overlappingDraftChanges(draft.baseBoard ?? null, value.board, draft.operations) });
           setEnvelope(restored);
           setCatalogComponents(components);
           setCatalogFootprints(footprints);
@@ -874,10 +883,8 @@ export function PcbEditor({
             footprints[0]?.footprint_definition_version_id ?? "",
           );
           setPlaceFromCatalog(components.length > 0 && footprints.length > 0);
-          setPending(
-            draft?.baseRevisionId === value.revision_id ? draft.operations : [],
-          );
-          pendingRef.current = draft?.baseRevisionId === value.revision_id ? draft.operations : [];
+          setPending(draft?.operations ?? []);
+          pendingRef.current = draft?.operations ?? [];
           setActiveNetId(restored.board.nets[0]?.id ?? null);
           setActiveCopperLayerId(
             restored.board.layers.find(
@@ -908,6 +915,7 @@ export function PcbEditor({
     const timer = window.setTimeout(() => {
       void saveBoardDraft(boardId, {
         baseRevisionId: envelope.revision_id,
+        baseBoard: baseBoardRef.current ?? undefined,
         board: envelope.board,
         operations: pending,
         savedAt: Date.now(),
@@ -916,13 +924,13 @@ export function PcbEditor({
     return () => window.clearTimeout(timer);
   }, [boardId, envelope, pending]);
   useEffect(() => {
-    if (!envelope || pending.length === 0 || saving || saveMode !== "auto") return;
+    if (!envelope || pending.length === 0 || saving || conflict || saveMode !== "auto") return;
     const timer = window.setTimeout(() => { void save(); }, 2000);
     return () => window.clearTimeout(timer);
   // `save` intentionally stays out of dependencies: including its changing closure
   // would continually restart an idle debounce while the editor renders.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [envelope, pending, saving, saveMode]);
+  }, [envelope, pending, saving, conflict, saveMode]);
   useEffect(() => {
     if (!pending.length) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
@@ -930,7 +938,7 @@ export function PcbEditor({
     return () => window.removeEventListener("beforeunload", warn);
   }, [pending.length]);
   useEffect(() => {
-    if (!envelope || pending.length === 0) return;
+    if (!envelope || pending.length === 0 || conflict) return;
     const baseRevisionId = envelope.revision_id;
     const signature = pending.map(operation => operation.operation_id).join(":");
     const timer = window.setTimeout(() => {
@@ -939,13 +947,19 @@ export function PcbEditor({
         setEnvelope(current => current?.revision_id === baseRevisionId ? { ...current, board: result.board } : current);
       }).catch(cause => {
         if (pendingRef.current.map(operation => operation.operation_id).join(":") !== signature) return;
-        setError(cause instanceof ClientApiError && cause.status === 409 ? "This board changed elsewhere. Review the newer revision before saving." : cause instanceof Error ? cause.message : "Unable to check the current draft.");
+        if (cause instanceof ClientApiError && cause.status === 409) {
+          void clientApi.board(boardId).then(latest => {
+            if (pendingRef.current.map(operation => operation.operation_id).join(":") !== signature) return;
+            setConflict({ latest, overlappingIds: overlappingDraftChanges(baseBoardRef.current, latest.board, pendingRef.current) });
+            setError("This board changed elsewhere. Review the draft conflict below.");
+          }).catch(() => setError("The board changed elsewhere, but its latest revision could not be loaded."));
+        } else setError(cause instanceof Error ? cause.message : "Unable to check the current draft.");
       });
     }, 180);
     return () => window.clearTimeout(timer);
   // Reconcile a command batch, not each replacement of its canonical board.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [boardId, envelope?.revision_id, pending]);
+  }, [boardId, envelope?.revision_id, pending, conflict]);
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !envelope) return;
@@ -1055,7 +1069,7 @@ export function PcbEditor({
   }, [envelope, pan]);
   const enqueue = useCallback(
     (operation: PcbOperation | PcbOperation[], nextBoard: CanonicalBoard) => {
-      if (!envelope) return;
+      if (!envelope || conflict) return;
       const operations = Array.isArray(operation) ? operation : [operation];
       setUndo((items) => [
         ...items,
@@ -1073,7 +1087,7 @@ export function PcbEditor({
       setValidationState("idle");
       setIssues([]);
     },
-    [envelope, pending],
+    [envelope, pending, conflict],
   );
   function addNet() {
     if (!envelope || !newNet.trim()) return;
@@ -2066,7 +2080,7 @@ export function PcbEditor({
   }
   function undoEdit() {
     const item = undo.at(-1);
-    if (!item || !envelope || saving) return;
+    if (!item || !envelope || saving || conflict) return;
     if (item.committed && !item.inverse) {
       setError("This edit cannot be reversed safely.");
       return;
@@ -2089,7 +2103,7 @@ export function PcbEditor({
   }
   function redoEdit() {
     const item = redo.at(-1);
-    if (!item || !envelope || saving) return;
+    if (!item || !envelope || saving || conflict) return;
     setUndo((items) => [
       ...items,
       { ...item, board: envelope.board, operations: pending },
@@ -2112,6 +2126,7 @@ export function PcbEditor({
     setRedo((items) => items.slice(0, -1));
   }
   async function save(): Promise<boolean> {
+    if (conflict) { setError("Resolve the draft conflict before saving."); return false; }
     if (!envelope || pending.length === 0 || saving) return pending.length === 0;
     setSaving(true);
     setError("");
@@ -2127,6 +2142,7 @@ export function PcbEditor({
         commitAttemptRef.current.id,
       );
       commitAttemptRef.current = null;
+      baseBoardRef.current = result.board;
       const savedIds = new Set(batch.map(operation => operation.operation_id));
       pendingRef.current = pendingRef.current.filter(operation => !savedIds.has(operation.operation_id));
       setEnvelope((current) =>
@@ -2151,9 +2167,15 @@ export function PcbEditor({
       if (!pendingRef.current.length) void clearBoardDraft(boardId).catch(() => undefined);
       return true;
     } catch (cause) {
+      if (cause instanceof ClientApiError && cause.status === 409) {
+        try {
+          const latest = await clientApi.board(boardId);
+          setConflict({ latest, overlappingIds: overlappingDraftChanges(baseBoardRef.current, latest.board, pendingRef.current) });
+        } catch { /* Keep the local draft; the user can retry loading the latest revision. */ }
+      }
       setError(
         cause instanceof ClientApiError && cause.status === 409
-          ? "This board changed elsewhere. Reload it before saving."
+          ? "This board changed elsewhere. Review the draft conflict below."
           : cause instanceof Error
             ? cause.message
             : "Unable to save board.",
@@ -2162,6 +2184,62 @@ export function PcbEditor({
     } finally {
       setSaving(false);
     }
+  }
+  async function rebaseDraft() {
+    if (!conflict || !envelope || resolvingConflict) return;
+    setResolvingConflict(true);
+    setError("");
+    try {
+      const latest = conflict.latest;
+      const batch = pendingRef.current;
+      const result = await clientApi.previewBoard(boardId, latest.revision_id, batch);
+      await saveBoardDraft(boardId, { baseRevisionId: latest.revision_id, baseBoard: latest.board, board: result.board, operations: batch, savedAt: Date.now() });
+      baseBoardRef.current = latest.board;
+      commitAttemptRef.current = null;
+      setEnvelope({ ...latest, board: result.board });
+      setUndo([]);
+      setRedo([]);
+      setIssues(result.issues);
+      setValidationState(result.issues.length ? "issues" : "valid");
+      setConflict(null);
+      setError("Draft applied to the latest revision. Review and save when ready.");
+    } catch (cause) {
+      if (cause instanceof ClientApiError && cause.status === 409) {
+        try {
+          const latest = await clientApi.board(boardId);
+          setConflict({ latest, overlappingIds: overlappingDraftChanges(baseBoardRef.current, latest.board, pendingRef.current), message: "The board changed again. Review the newer revision before retrying." });
+        } catch { setError("Unable to load the latest board revision. Your draft is still intact."); }
+      } else setConflict(current => current ? { ...current, message: cause instanceof Error ? cause.message : "The draft could not be applied. It remains intact." } : current);
+    } finally { setResolvingConflict(false); }
+  }
+  function downloadDraft() {
+    if (!envelope) return;
+    const draft = { baseRevisionId: envelope.revision_id, baseBoard: baseBoardRef.current, board: envelope.board, operations: pendingRef.current, savedAt: Date.now() };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(draft, null, 2)], { type: "application/json" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `pcb-draft-${boardId}.json`;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
+  async function discardConflictedDraft() {
+    if (!conflict || resolvingConflict || !window.confirm("Discard your local board draft and load the latest saved revision? This cannot be undone.")) return;
+    setResolvingConflict(true);
+    try {
+      await clearBoardDraft(boardId);
+      pendingRef.current = [];
+      baseBoardRef.current = conflict.latest.board;
+      commitAttemptRef.current = null;
+      setPending([]);
+      setUndo([]);
+      setRedo([]);
+      setEnvelope(conflict.latest);
+      setConflict(null);
+      setIssues([]);
+      setValidationState("idle");
+      setError("Loaded the latest saved revision.");
+    } catch { setError("Unable to clear the local draft. It remains intact."); }
+    finally { setResolvingConflict(false); }
   }
   async function validate() {
     try {
@@ -2244,7 +2322,7 @@ export function PcbEditor({
   const fidelityWarnings = importReport?.fidelity_warnings ?? [];
   return (
     <main className="pcb-editor">
-      <header className="pcb-toolbar">
+      <header className="pcb-toolbar" inert={Boolean(conflict)}>
         <button
           className="brand"
           type="button"
@@ -2389,14 +2467,14 @@ export function PcbEditor({
           <button
             className="pcb-tool"
             onClick={undoEdit}
-            disabled={saving || undo.length === 0}
+            disabled={saving || Boolean(conflict) || undo.length === 0}
           >
             Undo
           </button>
           <button
             className="pcb-tool"
             onClick={redoEdit}
-            disabled={saving || redo.length === 0}
+            disabled={saving || Boolean(conflict) || redo.length === 0}
           >
             Redo
           </button>
@@ -2413,7 +2491,7 @@ export function PcbEditor({
           <button
             className="button button-primary"
             onClick={() => void save()}
-            disabled={saving || pending.length === 0}
+            disabled={saving || Boolean(conflict) || pending.length === 0}
           >
             {saving
               ? "Saving…"
@@ -2423,7 +2501,7 @@ export function PcbEditor({
           </button>
         </div>
       </header>
-      <aside className="pcb-sidebar">
+      <aside className="pcb-sidebar" inert={Boolean(conflict)}>
         <div className="pcb-sidebar-tabs" role="tablist" aria-label="Editor panels">
           {(["parts", "connectivity", "board"] as const).map((tab) => (
             <button key={tab} type="button" role="tab" aria-selected={leftTab === tab} className={leftTab === tab ? "active" : ""} onClick={() => setLeftTab(tab)}>
@@ -2654,7 +2732,7 @@ export function PcbEditor({
         ) : null}
         </> : null}
       </aside>
-      <section className="pcb-canvas-wrap">
+      <section className="pcb-canvas-wrap" inert={Boolean(conflict)}>
         {viewMode === "2_5d" ? (
           <PcbThreeView board={envelope.board} selectedId={selectedComponentId} onSelect={(id) => { setSelectedComponentId(id); setSelectedComponentIds(new Set(id ? [id] : [])); }} onMove={moveComponent} onPlace={placeAt} onSurfaceAction={tool !== "select" && tool !== "place" ? continuePointerTool : undefined} routeAnchor={routeAnchor ?? measureStart.current} placementFootprint={tool === "place" ? previewFootprint : undefined} />
         ) : (
@@ -2681,7 +2759,7 @@ export function PcbEditor({
             `${tool === "route" ? "Route: click start and end points" : tool === "place" ? `Place ${componentType}: click a position` : tool === "via" ? "Place via: click a position" : tool === "graphic" ? "Graphic: click start and end points" : tool === "measure" ? "Measure: click two points" : "Select tool"} · ${activeLayer ? `Layer ${activeLayer.name} · ` : ""}Grid 0.1 mm · Zoom ${Math.round(zoom * 100)}% · ${saving ? "Saving…" : pending.length ? saveMode === "auto" ? "Autosave pending" : "Unsaved draft" : "Saved"}`}
         </p>
       </section>
-      <aside className="pcb-properties">
+      <aside className="pcb-properties" inert={Boolean(conflict)}>
         <h2>Board</h2>
         <dl>
           <dt>Revision</dt>
@@ -2951,6 +3029,19 @@ export function PcbEditor({
         </section>
         <p>All changes remain local until saved as an immutable revision.</p>
       </aside>
+      {conflict ? <div className="pcb-conflict-backdrop">
+        <div ref={conflictDialogRef} className="pcb-conflict-dialog" role="alertdialog" aria-modal="true" aria-labelledby="pcb-conflict-title" tabIndex={-1}>
+          <h2 id="pcb-conflict-title">Board revision conflict</h2>
+          <p>Another editor saved revision {conflict.latest.revision} while this draft was based on an older revision. Your {pending.length} local edit{pending.length === 1 ? " is" : "s are"} still intact.</p>
+          {conflict.overlappingIds.length ? <p className="pcb-conflict-warning">{conflict.overlappingIds.length} edited entit{conflict.overlappingIds.length === 1 ? "y" : "ies"} also changed on the server. Applying your draft may replace those changes. Review the result before saving.</p> : <p>No directly overlapping entities were detected. The server will still validate the replay.</p>}
+          {conflict.message ? <p role="alert" className="pcb-conflict-warning">{conflict.message}</p> : null}
+          <div className="pcb-conflict-actions">
+            <button type="button" className="button button-primary" disabled={resolvingConflict} onClick={() => void rebaseDraft()}>{resolvingConflict ? "Checking…" : "Apply my draft to latest"}</button>
+            <button type="button" className="pcb-tool" onClick={downloadDraft}>Download draft JSON</button>
+            <button type="button" className="pcb-tool" disabled={resolvingConflict} onClick={() => void discardConflictedDraft()}>Discard draft and load latest</button>
+          </div>
+        </div>
+      </div> : null}
     </main>
   );
 }

@@ -5,8 +5,18 @@ import type { CanonicalBoard, PcbOperation } from "@/lib/contracts";
 const DATABASE = "daedalus-pcb";
 const STORE = "drafts";
 const VERSION = 1;
+const TAB_KEY = "daedalus-pcb-editor-tab-id";
 
-export type BoardDraft = { baseRevisionId: string; board: CanonicalBoard; operations: PcbOperation[]; savedAt: number };
+export type BoardDraft = { baseRevisionId: string; baseBoard?: CanonicalBoard; board: CanonicalBoard; operations: PcbOperation[]; savedAt: number };
+
+function draftKey(boardId: string): string {
+  let tabId = sessionStorage.getItem(TAB_KEY);
+  if (!tabId) {
+    tabId = crypto.randomUUID();
+    sessionStorage.setItem(TAB_KEY, tabId);
+  }
+  return `${boardId}:${tabId}`;
+}
 
 function database(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -28,11 +38,15 @@ async function transaction<T>(mode: IDBTransactionMode, action: (store: IDBObjec
 }
 
 export async function loadBoardDraft(boardId: string): Promise<BoardDraft | null> {
-  const value = await transaction<unknown>("readonly", (store) => store.get(boardId));
+  const value = await transaction<unknown>("readonly", (store) => store.get(draftKey(boardId)))
+    ?? await transaction<unknown>("readonly", (store) => store.get(boardId));
   if (!value || typeof value !== "object") return null;
   const draft = value as Partial<BoardDraft>;
   return typeof draft.baseRevisionId === "string" && typeof draft.savedAt === "number" && Array.isArray(draft.operations) && draft.board ? draft as BoardDraft : null;
 }
 
-export async function saveBoardDraft(boardId: string, draft: BoardDraft) { await transaction("readwrite", (store) => store.put(draft, boardId)); }
-export async function clearBoardDraft(boardId: string) { await transaction("readwrite", (store) => store.delete(boardId)); }
+export async function saveBoardDraft(boardId: string, draft: BoardDraft) { await transaction("readwrite", (store) => store.put(draft, draftKey(boardId))); }
+export async function clearBoardDraft(boardId: string) {
+  await transaction("readwrite", (store) => store.delete(draftKey(boardId)));
+  await transaction("readwrite", (store) => store.delete(boardId));
+}
