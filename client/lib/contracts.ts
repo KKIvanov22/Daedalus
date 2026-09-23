@@ -106,6 +106,11 @@ export type CanonicalBoard = {
     net_id: string;
     position: PointNm;
     diameter_nm: number;
+    drill_nm?: number;
+    start_layer_id?: string;
+    end_layer_id?: string;
+    via_type?: string;
+    plated?: boolean;
   }>;
   components: Array<{
     id: string;
@@ -259,7 +264,9 @@ export type PcbOperation = {
     | "assign_pad_to_net"
     | "add_track_segment"
     | "delete_track"
+    | "restore_track"
     | "add_via"
+    | "delete_via"
     | "place_component"
     | "move_component"
     | "rotate_component"
@@ -272,6 +279,7 @@ export type PcbOperation = {
     | "delete_zone"
     | "add_graphic"
     | "delete_graphic"
-    | "add_catalog_library_entry";
+    | "add_catalog_library_entry"
+    | "remove_board_library_entry";
   payload: Record<string, unknown>;
 };

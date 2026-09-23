@@ -30,11 +30,11 @@ import {
 } from "@/lib/pcb-draft";
 import { PcbThreeView } from "@/components/pcb-three-view";
 import { ComponentCatalog } from "@/components/component-catalog";
-import { componentContains, deletedBoard, footprintBounds, movedBoard, placedBoard, transformedBoard, inversePlacementOperations } from "./placement-geometry";
+import { componentContains, deletedBoard, footprintBounds, movedBoard, placedBoard, transformedBoard, inverseOperations } from "./placement-geometry";
 
 type Tool = "select" | "route" | "place" | "via" | "graphic" | "measure";
 type LeftTab = "parts" | "connectivity" | "board";
-type HistoryItem = { board: CanonicalBoard; operations: PcbOperation[]; forward?: PcbOperation[]; inverse?: PcbOperation[]; committed?: boolean };
+type HistoryItem = { board: CanonicalBoard; operations: PcbOperation[]; forward?: PcbOperation[]; inverse?: PcbOperation[]; committed?: boolean; undoOperationIds?: string[] };
 type PanOffset = { x: number; y: number };
 type ViewMode = "2d" | "2_5d";
 type SelectionBox = { start: PointNm; end: PointNm };
@@ -1059,7 +1059,7 @@ export function PcbEditor({
       const operations = Array.isArray(operation) ? operation : [operation];
       setUndo((items) => [
         ...items,
-        { board: envelope.board, operations: pending, forward: operations, inverse: inversePlacementOperations(envelope.board, operations) },
+        { board: envelope.board, operations: pending, forward: operations, inverse: inverseOperations(envelope.board, operations) },
       ]);
       setRedo([]);
       pendingRef.current = [...pendingRef.current, ...operations];
@@ -1684,7 +1684,7 @@ export function PcbEditor({
         ...envelope.board,
         vias: [
           ...envelope.board.vias,
-          { id: viaId, net_id: activeNetId, position: point, diameter_nm },
+          { id: viaId, net_id: activeNetId, position: point, diameter_nm, drill_nm, start_layer_id: copper[0].id, end_layer_id: copper.at(-1)?.id, via_type: "through" },
         ],
       });
       return;
@@ -2067,9 +2067,14 @@ export function PcbEditor({
   function undoEdit() {
     const item = undo.at(-1);
     if (!item || !envelope || saving) return;
+    if (item.committed && !item.inverse) {
+      setError("This edit cannot be reversed safely.");
+      return;
+    }
+    const inverse = item.committed ? (item.inverse ?? []).map(operation => ({ ...operation, operation_id: uuid() })) : [];
     setRedo((items) => [
       ...items,
-      { ...item, board: envelope.board, operations: pending },
+      { ...item, board: envelope.board, operations: pending, undoOperationIds: inverse.map(operation => operation.operation_id) },
     ]);
     setEnvelope({ ...envelope, board: item.board });
     simulationRunRef.current += 1;
@@ -2077,7 +2082,7 @@ export function PcbEditor({
     setSimulationState("idle");
     setValidationState("idle");
     setIssues([]);
-    const nextPending = item.committed ? [...pending, ...(item.inverse ?? []).map(operation => ({ ...operation, operation_id: uuid() }))] : item.operations;
+    const nextPending = item.committed ? [...pending, ...inverse] : item.operations;
     pendingRef.current = nextPending;
     setPending(nextPending);
     setUndo((items) => items.slice(0, -1));
@@ -2095,7 +2100,13 @@ export function PcbEditor({
     setSimulationState("idle");
     setValidationState("idle");
     setIssues([]);
-    const nextPending = item.committed ? [...pending, ...(item.forward ?? []).map(operation => ({ ...operation, operation_id: uuid() }))] : item.operations;
+    const queuedInverseIds = new Set(item.undoOperationIds ?? []);
+    const inverseStillPending = queuedInverseIds.size > 0 && [...queuedInverseIds].every(id => pending.some(operation => operation.operation_id === id));
+    const nextPending = item.committed
+      ? inverseStillPending
+        ? pending.filter(operation => !queuedInverseIds.has(operation.operation_id))
+        : [...pending, ...(item.forward ?? []).map(operation => ({ ...operation, operation_id: uuid() }))]
+      : item.operations;
     pendingRef.current = nextPending;
     setPending(nextPending);
     setRedo((items) => items.slice(0, -1));
@@ -2136,12 +2147,7 @@ export function PcbEditor({
         setIssues([]);
         setValidationState("idle");
       }
-      setUndo(items => {
-        // A committed non-reversible edit is a history boundary; older snapshots
-        // must not roll back unrelated net/property changes on the client.
-        const boundary = items.findLastIndex(item => !item.inverse);
-        return items.slice(boundary + 1).map(item => ({ ...item, committed: item.committed || item.forward?.every(operation => savedIds.has(operation.operation_id)) }));
-      });
+      setUndo(items => items.map(item => ({ ...item, committed: item.committed || item.forward?.every(operation => savedIds.has(operation.operation_id)) })));
       if (!pendingRef.current.length) void clearBoardDraft(boardId).catch(() => undefined);
       return true;
     } catch (cause) {

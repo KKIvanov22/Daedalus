@@ -46,6 +46,23 @@ class BoardCommandTests(unittest.TestCase):
         deleted = apply_operations(board, [self.operation("delete_track", {"track_id": str(track_id)})])
         self.assertEqual(deleted.traces, [])
 
+    def test_restores_deleted_track_with_original_identity_and_segments(self) -> None:
+        track_id = uuid.uuid4()
+        board = apply_operations(self.board, [
+            self.operation("create_net", {"net_id": str(self.net_id), "name": "VCC"}),
+            self.operation("add_track_segment", {"track_id": str(track_id), "net_id": str(self.net_id), "layer_id": str(self.layer_id), "width_nm": 200_000, "start": {"x": 1_000_000, "y": 1_000_000}, "end": {"x": 2_000_000, "y": 1_000_000}}),
+        ])
+        deleted = apply_operations(board, [self.operation("delete_track", {"track_id": str(track_id)})])
+        trace = board.traces[0]
+        restored = apply_operations(deleted, [self.operation("restore_track", {"track_id": str(trace.id), "net_id": str(trace.net_id), "layer_id": str(trace.layer_id), "width_nm": trace.width_nm, "segments": [{"start": {"x": segment.start.x, "y": segment.start.y}, "end": {"x": segment.end.x, "y": segment.end.y}} for segment in trace.segments]})])
+        self.assertEqual(restored.traces, board.traces)
+
+    def test_restore_track_cannot_bypass_route_geometry(self) -> None:
+        board = apply_operations(self.board, [self.operation("create_net", {"net_id": str(self.net_id), "name": "VCC"})])
+        payload = {"track_id": str(uuid.uuid4()), "net_id": str(self.net_id), "layer_id": str(self.layer_id), "width_nm": 200_000, "segments": [{"start": {"x": 1_000_000, "y": 1_000_000}, "end": {"x": 2_000_000, "y": 1_500_000}}]}
+        with self.assertRaisesRegex(CommandError, "45 degrees"):
+            apply_operations(board, [self.operation("restore_track", payload)])
+
     def test_rejects_deleting_a_missing_track(self) -> None:
         with self.assertRaisesRegex(CommandError, "Track not found"):
             apply_operations(self.board, [self.operation("delete_track", {"track_id": str(uuid.uuid4())})])
@@ -79,6 +96,16 @@ class BoardCommandTests(unittest.TestCase):
         board = apply_operations(self.board, [self.operation("create_net", {"net_id": str(self.net_id), "name": "VCC"})])
         operation = self.operation("add_via", {"via_id": str(uuid.uuid4()), "net_id": str(self.net_id), "position": {"x": 1_000_000, "y": 1_000_000}, "via_type": "through", "diameter_nm": 600_000, "drill_nm": 300_000, "start_layer_id": str(self.layer_id), "end_layer_id": str(self.layer_id)})
         with self.assertRaises(CommandError): apply_operations(board, [operation])
+
+    def test_deletes_and_recreates_via_with_original_identity(self) -> None:
+        board = apply_operations(self.board, [self.operation("create_net", {"net_id": str(self.net_id), "name": "VCC"})])
+        via_id = uuid.uuid4()
+        copper = [layer for layer in board.layers if layer.kind in {LayerKind.COPPER_SIGNAL, LayerKind.COPPER_PLANE}]
+        payload = {"via_id": str(via_id), "net_id": str(self.net_id), "position": {"x": 1_000_000, "y": 1_000_000}, "diameter_nm": 600_000, "drill_nm": 300_000, "start_layer_id": str(copper[0].id), "end_layer_id": str(copper[-1].id), "via_type": "through"}
+        added = apply_operations(board, [self.operation("add_via", payload)])
+        deleted = apply_operations(added, [self.operation("delete_via", {"via_id": str(via_id)})])
+        self.assertEqual(deleted.vias, [])
+        self.assertEqual(apply_operations(deleted, [self.operation("add_via", payload)]).vias, added.vias)
 
     def test_rejects_via_on_non_copper_layer(self) -> None:
         board = apply_operations(self.board, [self.operation("create_net", {"net_id": str(self.net_id), "name": "VCC"})])
@@ -132,6 +159,18 @@ class BoardCommandTests(unittest.TestCase):
         placed = apply_operations(library_board, [self.operation("place_component", {"component_id": str(uuid.uuid4()), "definition_id": str(definition_id), "footprint_id": str(footprint_id), "reference": "J1", "position": {"x": 10_000_000, "y": 10_000_000}})])
         self.assertEqual(placed.components[0].definition_id, definition_id)
         self.assertEqual(placed.terminals[0].pin_id, pin_id)
+
+    def test_removes_only_unused_board_catalog_entries(self) -> None:
+        definition_id, footprint_id, pin_id, pad_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+        entry = self.operation("add_catalog_library_entry", {"component_definition": {"id": str(definition_id), "generic_type": "connector", "pins": [{"id": str(pin_id), "number": "1"}]}, "footprint_definition": {"id": str(footprint_id), "name": "Connector-1", "pads": [{"id": str(pad_id), "number": "1", "local_position": {"x": 0, "y": 0}, "size_x_nm": 1_000_000, "size_y_nm": 1_000_000, "copper_layer_ids": [str(self.layer_id)]}]}})
+        library_board = apply_operations(self.board, [entry])
+        remove = self.operation("remove_board_library_entry", {"definition_id": str(definition_id), "footprint_id": str(footprint_id)})
+        removed = apply_operations(library_board, [remove])
+        self.assertEqual(removed.component_definitions, self.board.component_definitions)
+        self.assertEqual(removed.footprint_definitions, self.board.footprint_definitions)
+        placed = apply_operations(library_board, [self.operation("place_component", {"component_id": str(uuid.uuid4()), "definition_id": str(definition_id), "footprint_id": str(footprint_id), "reference": "J1", "position": {"x": 10_000_000, "y": 10_000_000}})])
+        with self.assertRaisesRegex(CommandError, "still used"):
+            apply_operations(placed, [remove])
 
     def test_catalog_entry_can_add_another_footprint_for_an_existing_component_version(self) -> None:
         definition = {"id": str(uuid.uuid4()), "generic_type": "connector", "pins": [{"id": str(uuid.uuid4()), "number": "1"}]}

@@ -1,0 +1,48 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { inverseOperations } from "./placement-geometry.ts";
+import type { CanonicalBoard, PcbOperation } from "../lib/contracts";
+
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const operation = (type: PcbOperation["type"], payload: Record<string, unknown>): PcbOperation => ({ operation_id: uuid(100), operation_version: 1, type, payload });
+const board = (): CanonicalBoard => ({
+  id: uuid(1), name: "test", schema_version: 1, revision: 1,
+  outline: { vertices: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }] },
+  layers: [], nets: [], terminals: [], traces: [], vias: [], components: [], component_definitions: [], footprint_definitions: [],
+});
+
+test("inverts saved net and class edits with original values", () => {
+  const before = board();
+  before.nets = [{ id: uuid(2), name: "GND", terminal_ids: [], class_id: uuid(3) }];
+  before.net_classes = [{ id: uuid(3), name: "Default", track_width_nm: 200, clearance_nm: 200, via_diameter_nm: 600, via_drill_nm: 300 }];
+  assert.deepEqual(inverseOperations(before, [operation("rename_net", { net_id: uuid(2), name: "GROUND" })])?.[0].payload, { net_id: uuid(2), name: "GND" });
+  assert.deepEqual(inverseOperations(before, [operation("delete_net_class", { net_class_id: uuid(3) })])?.[0].payload, { net_class_id: uuid(3), name: "Default", track_width_nm: 200, clearance_nm: 200, via_diameter_nm: 600, via_drill_nm: 300 });
+});
+
+test("restores deleted component and its exact terminals and net assignments", () => {
+  const before = board();
+  before.components = [{ id: uuid(4), definition_id: uuid(5), footprint_id: uuid(6), reference: "R1", position: { x: 20, y: 30 }, rotation_degrees: 90, side: "bottom", locked: false, value: "10k", properties: { manufacturer: "Acme" } }];
+  before.terminals = [{ id: uuid(7), component_id: uuid(4), pin_id: uuid(8), pad_id: uuid(9), net_id: uuid(2), position: { x: 21, y: 31 }, radius_nm: 1, layer_ids: [] }];
+  const inverse = inverseOperations(before, [operation("delete_component", { component_id: uuid(4) })]);
+  assert.equal(inverse?.[0].type, "place_component");
+  assert.deepEqual(inverse?.[0].payload.terminal_ids, { [uuid(9)]: uuid(7) });
+  assert.deepEqual(inverse?.[1].payload, { terminal_id: uuid(7), net_id: uuid(2) });
+});
+
+test("reverses placement before removing its newly added catalog entries", () => {
+  const before = board();
+  const inverse = inverseOperations(before, [
+    operation("add_catalog_library_entry", { component_definition_version_id: uuid(5), footprint_definition_version_id: uuid(6) }),
+    operation("place_component", { component_id: uuid(4) }),
+  ]);
+  assert.deepEqual(inverse?.map(item => item.type), ["delete_component", "remove_board_library_entry"]);
+  assert.deepEqual(inverse?.[1].payload, { definition_id: uuid(5), footprint_id: uuid(6) });
+});
+
+test("restores deleted multi-segment trace and via metadata", () => {
+  const before = board();
+  before.traces = [{ id: uuid(10), net_id: uuid(2), layer_id: uuid(11), width_nm: 200, segments: [{ start: { x: 1, y: 1 }, end: { x: 2, y: 1 } }, { start: { x: 2, y: 1 }, end: { x: 3, y: 2 } }] }];
+  before.vias = [{ id: uuid(12), net_id: uuid(2), position: { x: 3, y: 2 }, diameter_nm: 600, drill_nm: 300, start_layer_id: uuid(11), end_layer_id: uuid(13), via_type: "through" }];
+  assert.deepEqual(inverseOperations(before, [operation("delete_track", { track_id: uuid(10) })])?.[0].payload.segments, before.traces[0].segments);
+  assert.deepEqual(inverseOperations(before, [operation("delete_via", { via_id: uuid(12) })])?.[0].payload.start_layer_id, uuid(11));
+});

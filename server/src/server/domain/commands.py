@@ -167,6 +167,15 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
         if any(result.layer(layer_id) is None for pad in footprint.pads for layer_id in pad.copper_layer_ids): raise CommandError("Catalog pad references a board layer that does not exist")
         if existing_definition is None: result.component_definitions = [*result.component_definitions, definition]
         if existing_footprint is None: result.footprint_definitions = [*result.footprint_definitions, footprint]
+    elif kind == "remove_board_library_entry":
+        definition_id = _id(payload["definition_id"], "definition_id") if payload.get("definition_id") else None
+        footprint_id = _id(payload["footprint_id"], "footprint_id") if payload.get("footprint_id") else None
+        if definition_id is None and footprint_id is None: raise CommandError("Specify a board library entry to remove")
+        if any((definition_id and component.definition_id == definition_id) or (footprint_id and component.footprint_id == footprint_id) for component in result.components): raise CommandError("Board library entry is still used by a component")
+        if definition_id and not any(item.id == definition_id for item in result.component_definitions): raise CommandError("Component definition is not on this board")
+        if footprint_id and not any(item.id == footprint_id for item in result.footprint_definitions): raise CommandError("Footprint definition is not on this board")
+        if definition_id: result.component_definitions = [item for item in result.component_definitions if item.id != definition_id]
+        if footprint_id: result.footprint_definitions = [item for item in result.footprint_definitions if item.id != footprint_id]
     elif kind == "add_graphic":
         graphic_id, layer_id = _id(payload.get("graphic_id"), "graphic_id"), _id(payload.get("layer_id"), "layer_id")
         raw_points = payload.get("points")
@@ -303,6 +312,19 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
         trace_id = _id(payload.get("track_id"), "track_id")
         if not any(item.id == trace_id for item in result.traces): raise CommandError("Track not found")
         result.traces = [item for item in result.traces if item.id != trace_id]
+    elif kind == "restore_track":
+        trace_id, net_id, layer_id = _id(payload.get("track_id"), "track_id"), _id(payload.get("net_id"), "net_id"), _id(payload.get("layer_id"), "layer_id")
+        layer = result.layer(layer_id)
+        if any(item.id == trace_id for item in result.traces) or result.net(net_id) is None or layer is None or layer.kind not in {LayerKind.COPPER_SIGNAL, LayerKind.COPPER_PLANE} or not layer.enabled: raise CommandError("Track identity or references are invalid")
+        raw_segments = payload.get("segments")
+        if not isinstance(raw_segments, list) or not 1 <= len(raw_segments) <= 1_000: raise CommandError("Track needs 1-1000 segments")
+        segments = tuple(LineSegment(_point(item.get("start"), "start"), _point(item.get("end"), "end")) for item in raw_segments if isinstance(item, dict))
+        if len(segments) != len(raw_segments): raise CommandError("Track segments are invalid")
+        width_nm = _integer(payload.get("width_nm"), "width_nm", minimum=1)
+        for segment in segments:
+            _validate_route_segment(segment)
+            _validate_copper_segment(result, segment, width_nm)
+        result.traces = [*result.traces, Trace(trace_id, net_id, layer_id, width_nm, segments)]
     elif kind == "add_via":
         via_id, net_id = _id(payload.get("via_id"), "via_id"), _id(payload.get("net_id"), "net_id")
         position = payload.get("position")
@@ -310,13 +332,18 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
         start_layer, end_layer = _id(payload.get("start_layer_id"), "start_layer_id"), _id(payload.get("end_layer_id"), "end_layer_id")
         start_layer_model, end_layer_model = result.layer(start_layer), result.layer(end_layer)
         if start_layer_model is None or end_layer_model is None or start_layer == end_layer or start_layer_model.kind not in {LayerKind.COPPER_SIGNAL, LayerKind.COPPER_PLANE} or end_layer_model.kind not in {LayerKind.COPPER_SIGNAL, LayerKind.COPPER_PLANE} or not start_layer_model.enabled or not end_layer_model.enabled: raise CommandError("Via must span two distinct enabled copper layers")
-        via_type = ViaType(payload.get("via_type", "through"))
+        try: via_type = ViaType(payload.get("via_type", "through"))
+        except ValueError as error: raise CommandError("Via type is invalid") from error
         if via_type != ViaType.THROUGH: raise CommandError("Only through vias are supported by this editor")
         copper_layers = sorted((layer for layer in result.layers if layer.enabled and layer.kind in {LayerKind.COPPER_SIGNAL, LayerKind.COPPER_PLANE}), key=lambda layer: layer.order)
         if {start_layer, end_layer} != {copper_layers[0].id, copper_layers[-1].id}: raise CommandError("Through vias must span the outermost enabled copper layers")
         via_position, diameter_nm = Point2D(_integer(position.get("x"), "position.x"), _integer(position.get("y"), "position.y")), _integer(payload.get("diameter_nm"), "diameter_nm", minimum=1)
         _validate_via_position(result, via_position, diameter_nm)
         result.vias = [*result.vias, Via(via_id, net_id, via_position, via_type, diameter_nm, _integer(payload.get("drill_nm"), "drill_nm", minimum=1), start_layer, end_layer)]
+    elif kind == "delete_via":
+        via_id = _id(payload.get("via_id"), "via_id")
+        if not any(item.id == via_id for item in result.vias): raise CommandError("Via not found")
+        result.vias = [item for item in result.vias if item.id != via_id]
     else: raise CommandError("Unsupported operation type")
     result.revision = board.revision
     return result

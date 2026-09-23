@@ -1,16 +1,57 @@
 import type { CanonicalBoard, PointNm, PcbOperation } from "@/lib/contracts";
 
-export function inversePlacementOperations(board: CanonicalBoard, operations: PcbOperation[]): PcbOperation[] | undefined {
+export function inverseOperations(board: CanonicalBoard, operations: PcbOperation[]): PcbOperation[] | undefined {
   const inverse: PcbOperation[] = [];
   for (const operation of operations) {
-    const component = board.components.find(c => c.id === operation.payload.component_id);
-    const base = { ...operation };
-    if (operation.type === "place_component") inverse.unshift({ ...base, type: "delete_component", payload: { component_id: operation.payload.component_id } });
-    else if (operation.type === "move_component" && component) inverse.unshift({ ...base, payload: { component_id: component.id, position: component.position } });
-    else if (operation.type === "rotate_component" && component) inverse.unshift({ ...base, payload: { component_id: component.id, rotation_degrees: component.rotation_degrees } });
-    else if (operation.type === "flip_component" && component) inverse.unshift(base);
-    else if (operation.type === "set_component_locked" && component) inverse.unshift({ ...base, payload: { component_id: component.id, locked: component.locked } });
-    else return undefined;
+    const payload = operation.payload;
+    const make = (type: PcbOperation["type"], data: Record<string, unknown>): PcbOperation => ({ ...operation, type, payload: data });
+    const component = board.components.find(item => item.id === payload.component_id);
+    const net = board.nets.find(item => item.id === payload.net_id);
+    const netClass = board.net_classes?.find(item => item.id === payload.net_class_id);
+    const terminal = board.terminals.find(item => item.id === payload.terminal_id);
+    const track = board.traces.find(item => item.id === payload.track_id);
+    const via = board.vias.find(item => item.id === payload.via_id);
+    const zone = board.zones?.find(item => item.id === payload.zone_id);
+    const graphic = board.graphics?.find(item => item.id === payload.graphic_id);
+    let reversed: PcbOperation[] | undefined;
+    switch (operation.type) {
+      case "create_net": reversed = [make("delete_net", { net_id: payload.net_id })]; break;
+      case "delete_net": if (net) reversed = [make("create_net", { net_id: net.id, name: net.name, class_id: net.class_id ?? null })]; break;
+      case "rename_net": if (net) reversed = [make("rename_net", { net_id: net.id, name: net.name })]; break;
+      case "create_net_class": reversed = [make("delete_net_class", { net_class_id: payload.net_class_id })]; break;
+      case "delete_net_class": if (netClass) reversed = [make("create_net_class", { net_class_id: netClass.id, name: netClass.name, track_width_nm: netClass.track_width_nm, clearance_nm: netClass.clearance_nm, via_diameter_nm: netClass.via_diameter_nm, via_drill_nm: netClass.via_drill_nm })]; break;
+      case "assign_net_class": if (net) reversed = [make("assign_net_class", { net_id: net.id, class_id: net.class_id ?? null })]; break;
+      case "assign_pad_to_net": if (terminal) reversed = [make("assign_pad_to_net", { terminal_id: terminal.id, net_id: terminal.net_id })]; break;
+      case "add_track_segment": case "restore_track": reversed = [make("delete_track", { track_id: payload.track_id })]; break;
+      case "delete_track": if (track) reversed = [make("restore_track", { track_id: track.id, net_id: track.net_id, layer_id: track.layer_id, width_nm: track.width_nm, segments: track.segments })]; break;
+      case "add_via": reversed = [make("delete_via", { via_id: payload.via_id })]; break;
+      case "delete_via": if (via?.drill_nm && via.start_layer_id && via.end_layer_id) reversed = [make("add_via", { via_id: via.id, net_id: via.net_id, position: via.position, diameter_nm: via.diameter_nm, drill_nm: via.drill_nm, start_layer_id: via.start_layer_id, end_layer_id: via.end_layer_id, via_type: via.via_type ?? "through" })]; break;
+      case "place_component": reversed = [make("delete_component", { component_id: payload.component_id })]; break;
+      case "move_component": if (component) reversed = [make("move_component", { component_id: component.id, position: component.position })]; break;
+      case "rotate_component": if (component) reversed = [make("rotate_component", { component_id: component.id, rotation_degrees: component.rotation_degrees })]; break;
+      case "flip_component": if (component) reversed = [make("flip_component", { component_id: component.id })]; break;
+      case "delete_component": if (component) {
+        const terminals = board.terminals.filter(item => item.component_id === component.id);
+        reversed = [make("place_component", { component_id: component.id, definition_id: component.definition_id, footprint_id: component.footprint_id, reference: component.reference, position: component.position, rotation_degrees: component.rotation_degrees, side: component.side, value: component.value, properties: component.properties, definition_version: component.definition_version ?? undefined, footprint_version: component.footprint_version ?? undefined, terminal_ids: Object.fromEntries(terminals.map(item => [item.pad_id, item.id])) }), ...terminals.filter(item => item.net_id).map(item => make("assign_pad_to_net", { terminal_id: item.id, net_id: item.net_id }))];
+        if (component.locked) reversed.push(make("set_component_locked", { component_id: component.id, locked: true }));
+      } break;
+      case "set_component_locked": if (component) reversed = [make("set_component_locked", { component_id: component.id, locked: component.locked })]; break;
+      case "update_component_properties": if (component) reversed = [make("update_component_properties", { component_id: component.id, value: component.value, properties: component.properties })]; break;
+      case "edit_board_outline": reversed = [make("edit_board_outline", { vertices: board.outline.vertices, cutouts: (board.cutouts ?? []).map(item => item.vertices) })]; break;
+      case "add_zone": reversed = [make("delete_zone", { zone_id: payload.zone_id })]; break;
+      case "delete_zone": if (zone) reversed = [make("add_zone", { zone_id: zone.id, net_id: zone.net_id, layer_ids: zone.layer_ids, outline: zone.outline.vertices, holes: zone.holes.map(item => item.vertices), clearance_nm: zone.clearance_nm, min_thickness_nm: zone.min_thickness_nm, priority: zone.priority, keepout: zone.keepout })]; break;
+      case "add_graphic": reversed = [make("delete_graphic", { graphic_id: payload.graphic_id })]; break;
+      case "delete_graphic": if (graphic) reversed = [make("add_graphic", { graphic_id: graphic.id, layer_id: graphic.layer_id, kind: graphic.kind, points: graphic.points, stroke_width_nm: graphic.stroke_width_nm })]; break;
+      case "add_catalog_library_entry": {
+        const definitionId = String(payload.component_definition_version_id ?? (payload.component_definition as { id?: string } | undefined)?.id ?? "");
+        const footprintId = String(payload.footprint_definition_version_id ?? (payload.footprint_definition as { id?: string } | undefined)?.id ?? "");
+        reversed = [make("remove_board_library_entry", { definition_id: definitionId && !board.component_definitions.some(item => item.id === definitionId) ? definitionId : null, footprint_id: footprintId && !board.footprint_definitions.some(item => item.id === footprintId) ? footprintId : null })];
+        if (!reversed[0].payload.definition_id && !reversed[0].payload.footprint_id) reversed = [];
+      } break;
+      case "remove_board_library_entry": return undefined;
+    }
+    if (!reversed) return undefined;
+    inverse.unshift(...reversed);
   }
   return inverse;
 }
