@@ -6,6 +6,8 @@ export type User = {
   created_at: string;
 };
 
+export type UserPreferences = { theme: "light" | "dark" | null; save_mode: "auto" | "manual" };
+
 export type Project = {
   project_id: string;
   owner_user_id: string;

@@ -2,7 +2,9 @@
 
 from fastapi import APIRouter, HTTPException, status
 
-from server.api.dependencies import AuthServiceDependency, CurrentUser, unauthorized
+from server.api.dependencies import AuthServiceDependency, CurrentUser, DbSession, unauthorized
+from server.models import UserPreferences
+from server.schemas.preferences import UpdatePreferencesRequest
 from server.schemas.auth import LoginRequest, RefreshRequest, RegisterRequest, TokenResponse
 from server.schemas.user import UserResponse
 from server.services.auth_service import CredentialsError, DuplicateUserError, RefreshTokenError
@@ -42,3 +44,29 @@ def logout(payload: RefreshRequest, auth_service: AuthServiceDependency) -> None
 @router.get("/me", response_model=UserResponse)
 def me(current_user: CurrentUser) -> UserResponse:
     return UserResponse.model_validate(current_user)
+
+
+def _preferences_payload(preferences: UserPreferences | None) -> dict[str, str | None]:
+    return {"theme": preferences.theme if preferences else None, "save_mode": preferences.save_mode if preferences else "auto"}
+
+
+@router.get("/preferences")
+def get_preferences(current_user: CurrentUser, db: DbSession):
+    return _preferences_payload(db.get(UserPreferences, current_user.user_id))
+
+
+@router.patch("/preferences")
+def update_preferences(body: UpdatePreferencesRequest, current_user: CurrentUser, db: DbSession):
+    if not body.model_fields_set:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Specify a preference to update")
+    if "save_mode" in body.model_fields_set and body.save_mode is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Save mode cannot be null")
+    preferences = db.get(UserPreferences, current_user.user_id)
+    if preferences is None:
+        preferences = UserPreferences(user_id=current_user.user_id)
+        db.add(preferences)
+    if "theme" in body.model_fields_set: preferences.theme = body.theme
+    if "save_mode" in body.model_fields_set: preferences.save_mode = body.save_mode
+    db.commit()
+    db.refresh(preferences)
+    return _preferences_payload(preferences)

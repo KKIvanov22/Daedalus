@@ -11,6 +11,7 @@ import {
   useState,
 } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 
 import { clientApi, ClientApiError } from "@/lib/client-api";
 import type {
@@ -827,6 +828,7 @@ export function PcbEditor({
   const [routeAnchor, setRouteAnchor] = useState<PointNm | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [saveMode, setSaveMode] = useState<"auto" | "manual">("auto");
   const [newNet, setNewNet] = useState("");
   const [issues, setIssues] = useState<ValidationIssue[]>([]);
   const [simulation, setSimulation] = useState<DcSimulationResult | null>(null);
@@ -847,8 +849,9 @@ export function PcbEditor({
       clientApi.board(boardId),
       clientApi.componentDefinitions(projectId),
       clientApi.footprintDefinitions(projectId),
+      clientApi.preferences(),
     ])
-      .then(async ([value, components, footprints]) => {
+      .then(async ([value, components, footprints, preferences]) => {
         let draft = null;
         try {
           draft = await loadBoardDraft(boardId);
@@ -863,6 +866,7 @@ export function PcbEditor({
           setEnvelope(restored);
           setCatalogComponents(components);
           setCatalogFootprints(footprints);
+          setSaveMode(preferences.save_mode);
           setCatalogComponentVersionId(
             components[0]?.component_definition_version_id ?? "",
           );
@@ -912,13 +916,19 @@ export function PcbEditor({
     return () => window.clearTimeout(timer);
   }, [boardId, envelope, pending]);
   useEffect(() => {
-    if (!envelope || pending.length === 0 || saving) return;
+    if (!envelope || pending.length === 0 || saving || saveMode !== "auto") return;
     const timer = window.setTimeout(() => { void save(); }, 2000);
     return () => window.clearTimeout(timer);
   // `save` intentionally stays out of dependencies: including its changing closure
   // would continually restart an idle debounce while the editor renders.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [envelope, pending, saving]);
+  }, [envelope, pending, saving, saveMode]);
+  useEffect(() => {
+    if (!pending.length) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [pending.length]);
   useEffect(() => {
     if (!envelope || pending.length === 0) return;
     const baseRevisionId = envelope.revision_id;
@@ -2199,6 +2209,9 @@ export function PcbEditor({
       Math.min(5, Math.max(0.25, value * (event.deltaY < 0 ? 1.1 : 0.9))),
     );
   }
+  function confirmLeave() {
+    return pendingRef.current.length === 0 || window.confirm("This board has unsaved edits. Leave the editor and keep the browser draft?");
+  }
   if (!envelope)
     return (
       <main className="pcb-loading">
@@ -2229,11 +2242,12 @@ export function PcbEditor({
         <button
           className="brand"
           type="button"
-          onClick={() => router.push("/")}
+          onClick={() => { if (confirmLeave()) router.push("/"); }}
         >
           Daedalus
         </button>
         <strong>{envelope.name}</strong>
+        <Link className="pcb-tool" href="/settings" onClick={event => { if (!confirmLeave()) event.preventDefault(); }}>Settings</Link>
         <div className="pcb-toolbar-actions">
           <button
             className={tool === "select" ? "pcb-tool active" : "pcb-tool"}
@@ -2658,7 +2672,7 @@ export function PcbEditor({
         {tool === "place" && previewFootprint ? <p className="pcb-placement-hint">{previewFootprint.name} · {((footprintBounds(previewFootprint).maxX-footprintBounds(previewFootprint).minX)/NM_PER_MM).toFixed(1)} × {((footprintBounds(previewFootprint).maxY-footprintBounds(previewFootprint).minY)/NM_PER_MM).toFixed(1)} mm · Click or drop to place · Esc cancels</p> : viewMode === "2_5d" ? <p className="pcb-placement-hint">Drag a part to move · Drag empty space to orbit · Right-drag to pan · R rotate · F flip · L lock</p> : null}
         <p className="pcb-status" aria-live="polite">
           {error ||
-            `${tool === "route" ? "Route: click start and end points" : tool === "place" ? `Place ${componentType}: click a position` : tool === "via" ? "Place via: click a position" : tool === "graphic" ? "Graphic: click start and end points" : tool === "measure" ? "Measure: click two points" : "Select tool"} · ${activeLayer ? `Layer ${activeLayer.name} · ` : ""}Grid 0.1 mm · Zoom ${Math.round(zoom * 100)}%`}
+            `${tool === "route" ? "Route: click start and end points" : tool === "place" ? `Place ${componentType}: click a position` : tool === "via" ? "Place via: click a position" : tool === "graphic" ? "Graphic: click start and end points" : tool === "measure" ? "Measure: click two points" : "Select tool"} · ${activeLayer ? `Layer ${activeLayer.name} · ` : ""}Grid 0.1 mm · Zoom ${Math.round(zoom * 100)}% · ${saving ? "Saving…" : pending.length ? saveMode === "auto" ? "Autosave pending" : "Unsaved draft" : "Saved"}`}
         </p>
       </section>
       <aside className="pcb-properties">

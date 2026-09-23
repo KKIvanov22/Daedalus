@@ -10,6 +10,7 @@ import type {
   ProjectComponentDefinitionVersion,
   ProjectFootprintDefinitionVersion,
   User,
+  UserPreferences,
 } from "@/lib/contracts";
 
 export class ClientApiError extends Error {
@@ -52,6 +53,8 @@ async function request<T>(path: string, init?: RequestInit) {
 export const clientApi = {
   session: async () =>
     (await request<{ user: User }>("/api/auth/session")).user,
+  preferences: () => request<UserPreferences>("/api/auth/preferences"),
+  updatePreferences: (values: Partial<UserPreferences>) => request<UserPreferences>("/api/auth/preferences", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(values) }),
   login: (payload: {
     email: string;
     password: string;
