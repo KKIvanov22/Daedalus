@@ -766,6 +766,7 @@ export function PcbEditor({
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState<PanOffset>({ x: 0, y: 0 });
   const [gridMm, setGridMm] = useState("0.1");
+  const [showMobileProperties, setShowMobileProperties] = useState(false);
   const gridNm = Math.round(Number(gridMm) * NM_PER_MM);
   const activeGridNm = Number.isSafeInteger(gridNm) && gridNm >= 1_000 && gridNm <= 10_000_000 ? gridNm : 100_000;
   const [activeNetId, setActiveNetId] = useState<string | null>(null);
@@ -2296,7 +2297,7 @@ export function PcbEditor({
   const importReport = envelope.import_report;
   const fidelityWarnings = importReport?.fidelity_warnings ?? [];
   return (
-    <main className="pcb-editor">
+    <main className="pcb-editor" data-properties-open={showMobileProperties}>
       <header className="pcb-toolbar" inert={Boolean(conflict)}>
         <button
           className="brand"
@@ -2448,6 +2449,7 @@ export function PcbEditor({
             <button className="pcb-tool" type="button" onClick={fitBoard}>Fit</button>
             <button className="pcb-tool" type="button" onClick={() => changeZoom(1.25)} aria-label="Zoom in" disabled={zoom >= 5}>+</button>
           </div>
+          <button className="pcb-tool pcb-properties-toggle" type="button" aria-controls="pcb-board-properties" aria-expanded={showMobileProperties} onClick={() => setShowMobileProperties(current => !current)}>{showMobileProperties ? "Hide details" : "Board details"}</button>
           <button
             className="pcb-tool"
             onClick={undoEdit}
@@ -2743,7 +2745,7 @@ export function PcbEditor({
             `${tool === "route" ? "Route: click start and end points" : tool === "place" ? `Place ${componentType}: click a position` : tool === "via" ? "Place via: click a position" : tool === "graphic" ? "Graphic: click start and end points" : tool === "measure" ? "Measure: click two points" : "Select tool"} · ${activeLayer ? `Layer ${activeLayer.name} · ` : ""}Grid ${activeGridNm / NM_PER_MM} mm · Zoom ${Math.round(zoom * 100)}% · ${saving ? "Saving…" : pending.length ? saveMode === "auto" ? "Autosave pending" : "Unsaved draft" : "Saved"}`}
         </p>
       </section>
-      <aside className="pcb-properties" inert={Boolean(conflict)}>
+      <aside className="pcb-properties" id="pcb-board-properties" inert={Boolean(conflict)}>
         <h2>Board</h2>
         <dl>
           <dt>Revision</dt>
