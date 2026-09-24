@@ -129,12 +129,12 @@ function isCopperSegmentUsable(board: CanonicalBoard, segment: { start: PointNm;
   const cutouts = board.cutouts ?? [];
   if (!pointInPolygon(segment.start, board.outline.vertices) || !pointInPolygon(segment.end, board.outline.vertices) || cutouts.some((cutout) => pointInPolygon(segment.start, cutout.vertices) || pointInPolygon(segment.end, cutout.vertices))) return false;
   const boundaries = copperBoundaries(board);
-  const clearance = widthNm / 2 + 250_000;
+  const clearance = widthNm / 2 + board.constraints.copper_to_edge_nm;
   return !boundaries.some((edge) => segmentsIntersect(segment, edge) || segmentDistance(segment, edge) < clearance);
 }
 function isViaUsable(board: CanonicalBoard, point: PointNm, diameterNm: number) {
   if (!pointInPolygon(point, board.outline.vertices) || (board.cutouts ?? []).some((cutout) => pointInPolygon(point, cutout.vertices))) return false;
-  return copperBoundaries(board).every((edge) => pointToSegmentDistance(point, edge) >= diameterNm / 2 + 250_000);
+  return copperBoundaries(board).every((edge) => pointToSegmentDistance(point, edge) >= diameterNm / 2 + board.constraints.copper_to_edge_nm);
 }
 function draw(
   canvas: HTMLCanvasElement,
@@ -1653,6 +1653,8 @@ export function PcbEditor({
     const copper = envelope.board.layers.filter(
       (item) => item.enabled && item.kind.startsWith("copper"),
     );
+    const net = envelope.board.nets.find(item => item.id === activeNetId);
+    const netClass = envelope.board.net_classes?.find(item => item.id === net?.class_id);
     if (tool === "via") {
       if (copper.length < 2) {
         setError("A via requires at least two copper layers.");
@@ -1665,10 +1667,13 @@ export function PcbEditor({
         !Number.isSafeInteger(drill_nm) ||
         drill_nm < 1 ||
         diameter_nm < drill_nm ||
-        diameter_nm > 100_000_000
+        diameter_nm > 100_000_000 ||
+        diameter_nm < Math.max(envelope.board.constraints.min_via_diameter_nm, netClass?.via_diameter_nm ?? 0) ||
+        drill_nm < Math.max(envelope.board.constraints.min_drill_nm, netClass?.via_drill_nm ?? 0) ||
+        (diameter_nm - drill_nm) / 2 < envelope.board.constraints.min_annular_ring_nm
       ) {
         setError(
-          "Via drill must be positive, no larger than diameter, and diameter at most 100 mm.",
+          "Via dimensions must satisfy the board and net-class diameter, drill, and annular-ring rules.",
         );
         return;
       }
@@ -1719,9 +1724,10 @@ export function PcbEditor({
     if (
       !Number.isSafeInteger(width_nm) ||
       width_nm < 1 ||
-      width_nm > 100_000_000
+      width_nm > 100_000_000 ||
+      width_nm < Math.max(envelope.board.constraints.min_trace_width_nm, netClass?.track_width_nm ?? 0)
     ) {
-      setError("Route width must be between 0.000001 and 100 mm.");
+      setError("Route width must satisfy the board and net-class minimums and stay at most 100 mm.");
       return;
     }
     const segments = routeSegments(start, point);
@@ -1866,8 +1872,12 @@ export function PcbEditor({
           offset = event.key === "]" ? 1 : -1,
           layer =
             copper[(currentIndex + offset + copper.length) % copper.length];
+        if (layer.id !== activeCopperLayerId && routeStart.current) {
+          routeStart.current = null;
+          setRouteAnchor(null);
+          setError(`Route start cleared. Place a via to connect to ${layer.name}.`);
+        } else setError(`Active routing layer: ${layer.name}.`);
         setActiveCopperLayerId(layer.id);
-        setError(`Active routing layer: ${layer.name}.`);
         return;
       }
       if (tool !== "select") return;
@@ -2719,8 +2729,12 @@ export function PcbEditor({
                 }
                 aria-pressed={activeCopperLayerId === layer.id}
                 onClick={() => {
+                  if (layer.id !== activeCopperLayerId && routeStart.current) {
+                    routeStart.current = null;
+                    setRouteAnchor(null);
+                    setError(`Route start cleared. Place a via to connect to ${layer.name}.`);
+                  } else setError(`Active routing layer: ${layer.name}.`);
                   setActiveCopperLayerId(layer.id);
-                  setError(`Active routing layer: ${layer.name}.`);
                 }}
               >
                 <span />

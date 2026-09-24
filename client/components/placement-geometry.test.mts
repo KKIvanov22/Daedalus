@@ -7,6 +7,7 @@ const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0
 const operation = (type: PcbOperation["type"], payload: Record<string, unknown>): PcbOperation => ({ operation_id: uuid(100), operation_version: 1, type, payload });
 const board = (): CanonicalBoard => ({
   id: uuid(1), name: "test", schema_version: 1, revision: 1,
+  constraints: { min_trace_width_nm: 150_000, min_clearance_nm: 150_000, min_via_diameter_nm: 450_000, min_drill_nm: 250_000, min_annular_ring_nm: 100_000, hole_to_hole_clearance_nm: 250_000, copper_to_edge_nm: 250_000 },
   outline: { vertices: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }] },
   layers: [], nets: [], terminals: [], traces: [], vias: [], components: [], component_definitions: [], footprint_definitions: [],
 });

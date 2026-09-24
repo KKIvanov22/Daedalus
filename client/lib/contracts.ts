@@ -78,11 +78,21 @@ export type BoardGraphic = {
   points: PointNm[];
   stroke_width_nm: number;
 };
+export type BoardDesignConstraints = {
+  min_trace_width_nm: number;
+  min_clearance_nm: number;
+  min_via_diameter_nm: number;
+  min_drill_nm: number;
+  min_annular_ring_nm: number;
+  hole_to_hole_clearance_nm: number;
+  copper_to_edge_nm: number;
+};
 export type CanonicalBoard = {
   id: string;
   name: string;
   schema_version: number;
   revision: number;
+  constraints: BoardDesignConstraints;
   outline: BoardPolygon;
   cutouts?: BoardPolygon[];
   zones?: BoardZone[];
