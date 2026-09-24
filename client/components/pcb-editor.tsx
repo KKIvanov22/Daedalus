@@ -34,6 +34,7 @@ import { componentContains, deletedBoard, footprintBounds, movedBoard, placedBoa
 import { overlappingDraftChanges } from "./board-conflicts";
 import { airwiresForBoard, type Airwire } from "./connectivity-airwires";
 import { snapRoutePoint } from "./route-snapping";
+import { hitBoardObject, type BoardObjectSelection } from "./board-hit-testing";
 
 type Tool = "select" | "route" | "place" | "via" | "graphic" | "measure";
 type LeftTab = "parts" | "connectivity" | "board";
@@ -144,6 +145,7 @@ function draw(
   routeStart: PointNm | null,
   activeNetId: string | null,
   selectedComponentIds: ReadonlySet<string>,
+  selectedBoardObject: BoardObjectSelection | null,
   selectionBox: SelectionBox | null,
   measurement: SelectionBox | null,
   issues: readonly ValidationIssue[],
@@ -316,7 +318,7 @@ function draw(
   for (const track of board.traces) {
     if (hiddenLayerIds.has(track.layer_id)) continue;
     const invalid = structuralErrorEntityIds.has(track.id);
-    context.strokeStyle = invalid ? "#ff4d5e" : netColor(track.net_id) ?? (track.net_id === activeNetId ? "#b8ff6b" : "#52d69c");
+    context.strokeStyle = selectedBoardObject?.kind === "track" && selectedBoardObject.id === track.id ? "#ffd166" : invalid ? "#ff4d5e" : netColor(track.net_id) ?? (track.net_id === activeNetId ? "#b8ff6b" : "#52d69c");
     context.shadowColor = invalid ? "rgba(255, 77, 94, .55)" : "rgba(82, 214, 156, .35)";
     context.shadowBlur = invalid ? 8 : 4;
     context.lineWidth = Math.max(2, track.width_nm * scale);
@@ -345,7 +347,7 @@ function draw(
   for (const via of board.vias) {
     const p = point(via.position);
     const invalid = structuralErrorEntityIds.has(via.id);
-    context.fillStyle = invalid ? "#ff4d5e" : via.net_id === activeNetId ? "#b8ff6b" : "#52d69c";
+    context.fillStyle = selectedBoardObject?.kind === "via" && selectedBoardObject.id === via.id ? "#ffd166" : invalid ? "#ff4d5e" : via.net_id === activeNetId ? "#b8ff6b" : "#52d69c";
     context.beginPath();
     context.arc(
       p.x,
@@ -615,7 +617,7 @@ function draw(
     const layer = board.layers.find((item) => item.id === graphic.layer_id);
     if (hiddenLayerIds.has(graphic.layer_id)) continue;
     polygonPath(graphic.points);
-    context.strokeStyle = layer?.kind === "silkscreen" ? "#f8fafc" : "#8be3b1";
+    context.strokeStyle = selectedBoardObject?.kind === "graphic" && selectedBoardObject.id === graphic.id ? "#ffd166" : layer?.kind === "silkscreen" ? "#f8fafc" : "#8be3b1";
     context.lineWidth = Math.max(1, graphic.stroke_width_nm * scale);
     context.stroke();
   }
@@ -782,6 +784,7 @@ export function PcbEditor({
   const [selectedComponentIds, setSelectedComponentIds] = useState<Set<string>>(
     () => new Set(),
   );
+  const [selectedBoardObject, setSelectedBoardObject] = useState<BoardObjectSelection | null>(null);
   const [selectionBox, setSelectionBox] = useState<SelectionBox | null>(null);
   const [measurement, setMeasurement] = useState<SelectionBox | null>(null);
   const [pending, setPending] = useState<PcbOperation[]>([]);
@@ -932,6 +935,7 @@ export function PcbEditor({
         routeAnchor,
         activeNetId,
         selectedComponentIds,
+        selectedBoardObject,
         selectionBox,
         measurement,
         issues,
@@ -965,6 +969,7 @@ export function PcbEditor({
     routeAnchor,
     activeNetId,
     selectedComponentIds,
+    selectedBoardObject,
     previewPoint,
     previewFootprint,
     dragComponent,
@@ -1278,7 +1283,7 @@ export function PcbEditor({
       },
     );
   }
-  function canvasPoint(event: { clientX: number; clientY: number }) {
+  function canvasPoint(event: { clientX: number; clientY: number }, mode: "grid" | "raw" = "grid") {
     if (!envelope || !canvasRef.current) return null;
     const rect = canvasRef.current.getBoundingClientRect(),
       bounds = boardSize(envelope.board),
@@ -1298,6 +1303,7 @@ export function PcbEditor({
         bounds.minY * scale +
         pan.y;
     const raw = { x: (event.clientX - rect.left - originX) / scale, y: (event.clientY - rect.top - originY) / scale };
+    if (mode === "raw") return { x: Math.round(raw.x), y: Math.round(raw.y) };
     if (tool === "route" && activeNetId && activeCopperLayerId) {
       const snapped = snapRoutePoint(envelope.board, raw, activeNetId, activeCopperLayerId, 10 / scale);
       if (snapped) return snapped;
@@ -1440,6 +1446,20 @@ export function PcbEditor({
     );
     setError("Track queued for removal.");
   }
+  function deleteVia(viaId: string) {
+    if (!envelope) return;
+    enqueue(
+      { operation_id: uuid(), operation_version: 1, type: "delete_via", payload: { via_id: viaId } },
+      { ...envelope.board, vias: envelope.board.vias.filter(via => via.id !== viaId) },
+    );
+    setError("Via queued for removal.");
+  }
+  function selectBoardObject(boardObject: BoardObjectSelection) {
+    setSelectedBoardObject(boardObject);
+    setSelectedComponentId(null);
+    setSelectedComponentIds(new Set());
+    setError(`Selected ${boardObject.kind}. Press Delete to remove it.`);
+  }
   function pointerDown(event: PointerEvent<HTMLCanvasElement>) {
     if (event.button !== 0) return;
     event.currentTarget.focus();
@@ -1463,6 +1483,17 @@ export function PcbEditor({
       return;
     }
     if (tool === "select") {
+      const rawPoint = canvasPoint(event, "raw");
+      if (!rawPoint) return;
+      const rect = event.currentTarget.getBoundingClientRect(), bounds = boardSize(envelope.board);
+      const scale = Math.min(rect.width / Math.max(1, bounds.maxX - bounds.minX), rect.height / Math.max(1, bounds.maxY - bounds.minY)) * 0.8 * zoom;
+      const boardObject = hitBoardObject(envelope.board, rawPoint, 8 / scale, hiddenLayerIds);
+      if (event.ctrlKey && boardObject) {
+        componentDrag.current = null;
+        setPreviewPoint(null);
+        selectBoardObject(boardObject);
+        return;
+      }
       // A click that did not become a pointer drag leaves the component attached
       // to the cursor.  The next selector click is the explicit placement click.
       if (componentDrag.current) {
@@ -1492,14 +1523,15 @@ export function PcbEditor({
         distance: number;
       } | null>((best, component) => {
         const distance = Math.hypot(
-          component.position.x - point.x,
-          component.position.y - point.y,
+          component.position.x - rawPoint.x,
+          component.position.y - rawPoint.y,
         );
-        return componentContains(envelope.board, component, point) && (!best || distance < best.distance)
+        return componentContains(envelope.board, component, rawPoint) && (!best || distance < best.distance)
           ? { id: component.id, distance }
           : best;
       }, null);
       if (closest) {
+        setSelectedBoardObject(null);
         setPreviewPoint(null);
         const hit = envelope.board.components.find(c => c.id === closest.id)!;
         if (!hit.locked) componentDrag.current = {
@@ -1515,6 +1547,11 @@ export function PcbEditor({
         );
         return;
       }
+      if (boardObject) {
+        selectBoardObject(boardObject);
+        return;
+      }
+      setSelectedBoardObject(null);
       selectionDrag.current = point;
       setSelectionBox({ start: point, end: point });
       setSelectedComponentId(null);
@@ -1834,6 +1871,20 @@ export function PcbEditor({
         return;
       }
       if (tool !== "select") return;
+      if ((event.key === "Delete" || event.key === "Backspace") && selectedBoardObject) {
+        event.preventDefault();
+        const { kind, id } = selectedBoardObject;
+        if (kind === "track" && envelope.board.traces.some(item => item.id === id)) {
+          enqueue({ operation_id: uuid(), operation_version: 1, type: "delete_track", payload: { track_id: id } }, { ...envelope.board, traces: envelope.board.traces.filter(item => item.id !== id) });
+        } else if (kind === "via" && envelope.board.vias.some(item => item.id === id)) {
+          enqueue({ operation_id: uuid(), operation_version: 1, type: "delete_via", payload: { via_id: id } }, { ...envelope.board, vias: envelope.board.vias.filter(item => item.id !== id) });
+        } else if (kind === "graphic" && (envelope.board.graphics ?? []).some(item => item.id === id)) {
+          enqueue({ operation_id: uuid(), operation_version: 1, type: "delete_graphic", payload: { graphic_id: id } }, { ...envelope.board, graphics: (envelope.board.graphics ?? []).filter(item => item.id !== id) });
+        }
+        setSelectedBoardObject(null);
+        setError(`${kind[0].toUpperCase()}${kind.slice(1)} queued for removal.`);
+        return;
+      }
       const selectedIds = selectedComponentIds.size
         ? selectedComponentIds
         : selectedComponentId
@@ -1912,6 +1963,7 @@ export function PcbEditor({
       tool,
       selectedComponentId,
       selectedComponentIds,
+      selectedBoardObject,
       enqueue,
     ],
   );
@@ -2287,6 +2339,10 @@ export function PcbEditor({
     envelope.board.components.find(
       (component) => component.id === selectedComponentId,
     ) ?? null;
+  const selectedTrack = selectedBoardObject?.kind === "track" ? envelope.board.traces.find(item => item.id === selectedBoardObject.id) : undefined;
+  const selectedVia = selectedBoardObject?.kind === "via" ? envelope.board.vias.find(item => item.id === selectedBoardObject.id) : undefined;
+  const selectedGraphic = selectedBoardObject?.kind === "graphic" ? (envelope.board.graphics ?? []).find(item => item.id === selectedBoardObject.id) : undefined;
+  const selectedObjectNet = selectedTrack?.net_id ?? selectedVia?.net_id;
   const selectedDefinition = selectedComponent
     ? envelope.board.component_definitions.find((definition) => definition.id === selectedComponent.definition_id)
     : undefined;
@@ -2742,7 +2798,7 @@ export function PcbEditor({
         {tool === "place" && previewFootprint ? <p className="pcb-placement-hint">{previewFootprint.name} · {((footprintBounds(previewFootprint).maxX-footprintBounds(previewFootprint).minX)/NM_PER_MM).toFixed(1)} × {((footprintBounds(previewFootprint).maxY-footprintBounds(previewFootprint).minY)/NM_PER_MM).toFixed(1)} mm · Click or drop to place · Esc cancels</p> : viewMode === "2_5d" ? <p className="pcb-placement-hint">Drag a part to move · Drag empty space to orbit · Right-drag to pan · R rotate · F flip · L lock</p> : null}
         <p className="pcb-status" aria-live="polite">
           {error ||
-            `${tool === "route" ? "Route: click start and end points" : tool === "place" ? `Place ${componentType}: click a position` : tool === "via" ? "Place via: click a position" : tool === "graphic" ? "Graphic: click start and end points" : tool === "measure" ? "Measure: click two points" : "Select tool"} · ${activeLayer ? `Layer ${activeLayer.name} · ` : ""}Grid ${activeGridNm / NM_PER_MM} mm · Zoom ${Math.round(zoom * 100)}% · ${saving ? "Saving…" : pending.length ? saveMode === "auto" ? "Autosave pending" : "Unsaved draft" : "Saved"}`}
+            `${tool === "route" ? "Route: click start and end points" : tool === "place" ? `Place ${componentType}: click a position` : tool === "via" ? "Place via: click a position" : tool === "graphic" ? "Graphic: click start and end points" : tool === "measure" ? "Measure: click two points" : "Select tool · Ctrl-click copper beneath parts"} · ${activeLayer ? `Layer ${activeLayer.name} · ` : ""}Grid ${activeGridNm / NM_PER_MM} mm · Zoom ${Math.round(zoom * 100)}% · ${saving ? "Saving…" : pending.length ? saveMode === "auto" ? "Autosave pending" : "Unsaved draft" : "Saved"}`}
         </p>
       </section>
       <aside className="pcb-properties" id="pcb-board-properties" inert={Boolean(conflict)}>
@@ -2759,6 +2815,18 @@ export function PcbEditor({
           <dt>Graphics</dt>
           <dd>{(envelope.board.graphics ?? []).length}</dd>
         </dl>
+        {selectedTrack || selectedVia || selectedGraphic ? (
+          <section className="pcb-object-inspector" aria-label="Selected board object">
+            <h2>{selectedTrack ? "Selected track" : selectedVia ? "Selected via" : "Selected graphic"}</h2>
+            <dl>
+              {selectedObjectNet ? <><dt>Net</dt><dd>{envelope.board.nets.find(item => item.id === selectedObjectNet)?.name ?? "Unknown"}</dd></> : null}
+              {selectedTrack ? <><dt>Layer</dt><dd>{envelope.board.layers.find(item => item.id === selectedTrack.layer_id)?.name ?? "Unknown"}</dd><dt>Width</dt><dd>{selectedTrack.width_nm / NM_PER_MM} mm</dd></> : null}
+              {selectedVia ? <><dt>Diameter</dt><dd>{selectedVia.diameter_nm / NM_PER_MM} mm</dd><dt>Drill</dt><dd>{(selectedVia.drill_nm ?? 0) / NM_PER_MM} mm</dd></> : null}
+              {selectedGraphic ? <><dt>Layer</dt><dd>{envelope.board.layers.find(item => item.id === selectedGraphic.layer_id)?.name ?? "Unknown"}</dd><dt>Stroke</dt><dd>{selectedGraphic.stroke_width_nm / NM_PER_MM} mm</dd></> : null}
+            </dl>
+            <button className="pcb-tool" type="button" onClick={() => { if (selectedTrack) deleteTrack(selectedTrack.id); else if (selectedVia) deleteVia(selectedVia.id); else if (selectedGraphic) deleteGraphic(selectedGraphic.id); setSelectedBoardObject(null); }}>Delete selected object</button>
+          </section>
+        ) : null}
         {envelope.board.traces.length ? (
           <section aria-label="Board tracks">
             <h2>Tracks</h2>
@@ -2768,6 +2836,9 @@ export function PcbEditor({
               </button>
             ))}
           </section>
+        ) : null}
+        {envelope.board.vias.length ? (
+          <section aria-label="Board vias"><h2>Vias</h2>{envelope.board.vias.map((via, index) => <button className="pcb-tool" key={via.id} type="button" onClick={() => deleteVia(via.id)}>Delete via {index + 1}</button>)}</section>
         ) : null}
         {(envelope.board.graphics ?? []).length ? (
           <section aria-label="Board graphics">

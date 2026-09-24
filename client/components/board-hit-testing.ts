@@ -1,0 +1,36 @@
+import type { CanonicalBoard, PointNm } from "../lib/contracts";
+
+export type BoardObjectSelection = { kind: "track" | "via" | "graphic"; id: string };
+
+function distanceToSegment(point: PointNm, start: PointNm, end: PointNm): number {
+  const dx = end.x - start.x, dy = end.y - start.y;
+  const lengthSquared = dx * dx + dy * dy;
+  const t = lengthSquared ? Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared)) : 0;
+  return Math.hypot(point.x - start.x - t * dx, point.y - start.y - t * dy);
+}
+
+/** Return the visually nearest visible board object within a screen-derived tolerance. */
+export function hitBoardObject(board: CanonicalBoard, point: PointNm, toleranceNm: number, hiddenLayerIds: ReadonlySet<string>): BoardObjectSelection | null {
+  let nearest: BoardObjectSelection | null = null;
+  let nearestScore = Number.POSITIVE_INFINITY;
+  for (const via of board.vias) {
+    const score = Math.max(0, Math.hypot(point.x - via.position.x, point.y - via.position.y) - via.diameter_nm / 2);
+    if (score <= toleranceNm && score < nearestScore) { nearest = { kind: "via", id: via.id }; nearestScore = score; }
+  }
+  for (const trace of board.traces) {
+    if (hiddenLayerIds.has(trace.layer_id)) continue;
+    for (const segment of trace.segments) {
+      const score = Math.max(0, distanceToSegment(point, segment.start, segment.end) - trace.width_nm / 2);
+      if (score <= toleranceNm && score < nearestScore) { nearest = { kind: "track", id: trace.id }; nearestScore = score; }
+    }
+  }
+  for (const graphic of board.graphics ?? []) {
+    if (hiddenLayerIds.has(graphic.layer_id)) continue;
+    const last = graphic.kind === "polygon" ? graphic.points.length : graphic.points.length - 1;
+    for (let index = 0; index < last; index++) {
+      const score = Math.max(0, distanceToSegment(point, graphic.points[index], graphic.points[(index + 1) % graphic.points.length]) - graphic.stroke_width_nm / 2);
+      if (score <= toleranceNm && score < nearestScore) { nearest = { kind: "graphic", id: graphic.id }; nearestScore = score; }
+    }
+  }
+  return nearest;
+}
