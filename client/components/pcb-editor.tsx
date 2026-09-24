@@ -139,6 +139,7 @@ function draw(
   board: CanonicalBoard,
   zoom: number,
   pan: PanOffset,
+  gridNm: number,
   routeStart: PointNm | null,
   activeNetId: string | null,
   selectedComponentIds: ReadonlySet<string>,
@@ -182,13 +183,13 @@ function draw(
     x: originX + value.x * scale,
     y: originY + value.y * scale,
   });
-  const gridNm = 1_000_000;
+  const displayGridNm = gridNm * Math.max(1, Math.ceil(12 / (gridNm * scale)));
   context.strokeStyle = "#213431";
   context.lineWidth = 1;
   for (
-    let x = Math.ceil(bounds.minX / gridNm) * gridNm;
+    let x = Math.ceil(bounds.minX / displayGridNm) * displayGridNm;
     x <= bounds.maxX;
-    x += gridNm
+    x += displayGridNm
   ) {
     const p = point({ x, y: 0 });
     context.beginPath();
@@ -197,9 +198,9 @@ function draw(
     context.stroke();
   }
   for (
-    let y = Math.ceil(bounds.minY / gridNm) * gridNm;
+    let y = Math.ceil(bounds.minY / displayGridNm) * displayGridNm;
     y <= bounds.maxY;
-    y += gridNm
+    y += displayGridNm
   ) {
     const p = point({ x: 0, y });
     context.beginPath();
@@ -763,6 +764,9 @@ export function PcbEditor({
   const [viewMode, setViewMode] = useState<ViewMode>("2d");
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState<PanOffset>({ x: 0, y: 0 });
+  const [gridMm, setGridMm] = useState("0.1");
+  const gridNm = Math.round(Number(gridMm) * NM_PER_MM);
+  const activeGridNm = Number.isSafeInteger(gridNm) && gridNm >= 1_000 && gridNm <= 10_000_000 ? gridNm : 100_000;
   const [activeNetId, setActiveNetId] = useState<string | null>(null);
   const [hiddenLayerIds, setHiddenLayerIds] = useState<Set<string>>(
     () => new Set(),
@@ -922,6 +926,7 @@ export function PcbEditor({
         envelope.board,
         zoom,
         pan,
+        activeGridNm,
         routeAnchor,
         activeNetId,
         selectedComponentIds,
@@ -954,6 +959,7 @@ export function PcbEditor({
     envelope,
     zoom,
     pan,
+    activeGridNm,
     routeAnchor,
     activeNetId,
     selectedComponentIds,
@@ -1290,11 +1296,11 @@ export function PcbEditor({
         bounds.minY * scale +
         pan.y;
     const x =
-        Math.round((event.clientX - rect.left - originX) / scale / 100_000) *
-        100_000,
+        Math.round((event.clientX - rect.left - originX) / scale / activeGridNm) *
+        activeGridNm,
       y =
-        Math.round((event.clientY - rect.top - originY) / scale / 100_000) *
-        100_000,
+        Math.round((event.clientY - rect.top - originY) / scale / activeGridNm) *
+        activeGridNm,
       point = { x, y };
     return point;
   }
@@ -1462,8 +1468,8 @@ export function PcbEditor({
       if (componentDrag.current) {
         const drag = componentDrag.current;
         moveComponent(drag.id, {
-          x: Math.round((point.x - drag.offset.x) / 100_000) * 100_000,
-          y: Math.round((point.y - drag.offset.y) / 100_000) * 100_000,
+          x: Math.round((point.x - drag.offset.x) / activeGridNm) * activeGridNm,
+          y: Math.round((point.y - drag.offset.y) / activeGridNm) * activeGridNm,
         });
         componentDrag.current = null;
         setPreviewPoint(null);
@@ -1718,7 +1724,7 @@ export function PcbEditor({
     if (!point) return;
     if (componentDrag.current) {
       const drag = componentDrag.current;
-      const preview = { x: Math.round((point.x-drag.offset.x)/100_000)*100_000, y: Math.round((point.y-drag.offset.y)/100_000)*100_000 };
+      const preview = { x: Math.round((point.x-drag.offset.x)/activeGridNm)*activeGridNm, y: Math.round((point.y-drag.offset.y)/activeGridNm)*activeGridNm };
       drag.moved ||= preview.x !== drag.origin.x || preview.y !== drag.origin.y;
       setPreviewPoint(preview);
       return;
@@ -1751,7 +1757,7 @@ export function PcbEditor({
       const point = canvasPoint(event);
       const drag = componentDrag.current;
       if (drag.moved && point) {
-        moveComponent(drag.id, { x: Math.round((point.x-drag.offset.x)/100_000)*100_000, y: Math.round((point.y-drag.offset.y)/100_000)*100_000 });
+        moveComponent(drag.id, { x: Math.round((point.x-drag.offset.x)/activeGridNm)*activeGridNm, y: Math.round((point.y-drag.offset.y)/activeGridNm)*activeGridNm });
         componentDrag.current = null;
         setPreviewPoint(null);
       } else {
@@ -2245,9 +2251,23 @@ export function PcbEditor({
   }
   function wheel(event: WheelEvent<HTMLCanvasElement>) {
     event.preventDefault();
-    setZoom((value) =>
-      Math.min(5, Math.max(0.25, value * (event.deltaY < 0 ? 1.1 : 0.9))),
-    );
+    const rect = event.currentTarget.getBoundingClientRect();
+    const next = Math.min(5, Math.max(0.25, zoom * (event.deltaY < 0 ? 1.1 : 1 / 1.1)));
+    const ratio = next / zoom;
+    const anchorX = event.clientX - rect.left - rect.width / 2;
+    const anchorY = event.clientY - rect.top - rect.height / 2;
+    setPan(current => ({ x: anchorX - (anchorX - current.x) * ratio, y: anchorY - (anchorY - current.y) * ratio }));
+    setZoom(next);
+  }
+  function changeZoom(factor: number) {
+    const next = Math.min(5, Math.max(0.25, zoom * factor));
+    const ratio = next / zoom;
+    setPan(current => ({ x: current.x * ratio, y: current.y * ratio }));
+    setZoom(next);
+  }
+  function fitBoard() {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
   }
   function confirmLeave() {
     return pendingRef.current.length === 0 || window.confirm("This board has unsaved edits. Leave the editor and keep the browser draft?");
@@ -2420,6 +2440,15 @@ export function PcbEditor({
           >
             {viewMode === "2d" ? "3D view" : "2D view"}
           </button>
+          <label className="pcb-grid-control">
+            <span>Grid mm</span>
+            <input type="number" min="0.001" max="10" step="0.001" value={gridMm} onChange={event => setGridMm(event.target.value)} aria-label="Snap grid in millimetres" />
+          </label>
+          <div className="pcb-zoom-controls" role="group" aria-label="Canvas zoom">
+            <button className="pcb-tool" type="button" onClick={() => changeZoom(1 / 1.25)} aria-label="Zoom out" disabled={zoom <= 0.25}>−</button>
+            <button className="pcb-tool" type="button" onClick={fitBoard}>Fit</button>
+            <button className="pcb-tool" type="button" onClick={() => changeZoom(1.25)} aria-label="Zoom in" disabled={zoom >= 5}>+</button>
+          </div>
           <button
             className="pcb-tool"
             onClick={undoEdit}
@@ -2712,7 +2741,7 @@ export function PcbEditor({
         {tool === "place" && previewFootprint ? <p className="pcb-placement-hint">{previewFootprint.name} · {((footprintBounds(previewFootprint).maxX-footprintBounds(previewFootprint).minX)/NM_PER_MM).toFixed(1)} × {((footprintBounds(previewFootprint).maxY-footprintBounds(previewFootprint).minY)/NM_PER_MM).toFixed(1)} mm · Click or drop to place · Esc cancels</p> : viewMode === "2_5d" ? <p className="pcb-placement-hint">Drag a part to move · Drag empty space to orbit · Right-drag to pan · R rotate · F flip · L lock</p> : null}
         <p className="pcb-status" aria-live="polite">
           {error ||
-            `${tool === "route" ? "Route: click start and end points" : tool === "place" ? `Place ${componentType}: click a position` : tool === "via" ? "Place via: click a position" : tool === "graphic" ? "Graphic: click start and end points" : tool === "measure" ? "Measure: click two points" : "Select tool"} · ${activeLayer ? `Layer ${activeLayer.name} · ` : ""}Grid 0.1 mm · Zoom ${Math.round(zoom * 100)}% · ${saving ? "Saving…" : pending.length ? saveMode === "auto" ? "Autosave pending" : "Unsaved draft" : "Saved"}`}
+            `${tool === "route" ? "Route: click start and end points" : tool === "place" ? `Place ${componentType}: click a position` : tool === "via" ? "Place via: click a position" : tool === "graphic" ? "Graphic: click start and end points" : tool === "measure" ? "Measure: click two points" : "Select tool"} · ${activeLayer ? `Layer ${activeLayer.name} · ` : ""}Grid ${activeGridNm / NM_PER_MM} mm · Zoom ${Math.round(zoom * 100)}% · ${saving ? "Saving…" : pending.length ? saveMode === "auto" ? "Autosave pending" : "Unsaved draft" : "Saved"}`}
         </p>
       </section>
       <aside className="pcb-properties" inert={Boolean(conflict)}>
