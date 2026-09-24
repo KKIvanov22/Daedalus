@@ -35,6 +35,7 @@ import { overlappingDraftChanges } from "./board-conflicts";
 import { airwiresForBoard, type Airwire } from "./connectivity-airwires";
 import { snapRoutePoint } from "./route-snapping";
 import { hitBoardObject, type BoardObjectSelection } from "./board-hit-testing";
+import { routeClearanceIssue, viaClearanceIssue } from "./routing-clearance";
 
 type Tool = "select" | "route" | "place" | "via" | "graphic" | "measure";
 type LeftTab = "parts" | "connectivity" | "board";
@@ -1681,6 +1682,8 @@ export function PcbEditor({
         setError("Via must stay inside the board and respect edge clearance.");
         return;
       }
+      const viaIssue = viaClearanceIssue(envelope.board, point, activeNetId, diameter_nm, drill_nm, copper[0].id, copper[copper.length - 1].id);
+      if (viaIssue) { setError(viaIssue); return; }
       const viaId = uuid(),
         operation: PcbOperation = {
           operation_id: uuid(),
@@ -1712,8 +1715,10 @@ export function PcbEditor({
       return;
     }
     const start = routeStart.current;
-    routeStart.current = null;
-    setRouteAnchor(null);
+    if (start.x === point.x && start.y === point.y) {
+      setError("Choose a different end point to create a track.");
+      return;
+    }
     const layer =
       copper.find((item) => item.id === activeCopperLayerId) ?? copper[0];
     if (!layer) {
@@ -1735,6 +1740,10 @@ export function PcbEditor({
       setError("Route must stay inside the board and respect copper-to-edge clearance.");
       return;
     }
+    const routeIssue = routeClearanceIssue(envelope.board, segments, activeNetId, layer.id, width_nm);
+    if (routeIssue) { setError(routeIssue); return; }
+    routeStart.current = null;
+    setRouteAnchor(null);
     const operations = segments.map((segment) => {
         const trackId = uuid();
         return {

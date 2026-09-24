@@ -177,8 +177,27 @@ class DrcRule:
         items: list[Violation] = []
         copper_edges = tuple(edge for polygon in (board.outline, *board.cutouts) for edge in polygon.edges())
         net_classes = {net_class.id: net_class for net_class in board.net_classes}
+        net_by_id = {net.id: net for net in board.nets}
+        net_clearance = {net.id: max(board.constraints.min_clearance_nm, net_classes[net.class_id].clearance_nm if net.class_id in net_classes else 0) for net in board.nets}
+        terminals_by_layer: dict[uuid.UUID, list[PadTerminal]] = {}
+        for terminal in board.terminals:
+            for layer_id in terminal.layer_ids:
+                terminals_by_layer.setdefault(layer_id, []).append(terminal)
+        checked_terminal_pairs: set[tuple[uuid.UUID, uuid.UUID]] = set()
+        for layer_terminals in terminals_by_layer.values():
+            for index, first in enumerate(layer_terminals):
+                for second in layer_terminals[index + 1:]:
+                    pair = tuple(sorted((first.id, second.id)))
+                    if pair in checked_terminal_pairs: continue
+                    checked_terminal_pairs.add(pair)
+                    if first.net_id is not None and first.net_id == second.net_id: continue
+                    required_clearance = max(net_clearance.get(first.net_id, board.constraints.min_clearance_nm), net_clearance.get(second.net_id, board.constraints.min_clearance_nm))
+                    distance = ((first.position.x - second.position.x) ** 2 + (first.position.y - second.position.y) ** 2) ** .5 - first.radius_nm - second.radius_nm
+                    if distance < required_clearance:
+                        items.append(Violation(self.rule_id, self.category, Severity.ERROR, "copper_clearance_too_small", "Pad-to-pad copper clearance is below the configured minimum", (first.id, second.id), max(0, int(distance)), required_clearance))
         for trace in board.traces:
-            net_class = net_classes.get(board.net(trace.net_id).class_id) if board.net(trace.net_id) and board.net(trace.net_id).class_id else None
+            trace_net = net_by_id.get(trace.net_id)
+            net_class = net_classes.get(trace_net.class_id) if trace_net and trace_net.class_id else None
             minimum_width = max(board.constraints.min_trace_width_nm, net_class.track_width_nm) if net_class else board.constraints.min_trace_width_nm
             if trace.width_nm < minimum_width:
                 items.append(Violation(self.rule_id, self.category, Severity.ERROR, "trace_too_thin", "Trace width is below the configured minimum", (trace.id,), trace.width_nm, minimum_width))
@@ -193,14 +212,17 @@ class DrcRule:
                 if edge_distance < board.constraints.copper_to_edge_nm:
                     items.append(Violation(self.rule_id, self.category, Severity.ERROR, "copper_to_edge_clearance_too_small", "Trace is too close to the board edge", (trace.id,), max(0, int(edge_distance)), board.constraints.copper_to_edge_nm))
                     break
+            for terminal in terminals_by_layer.get(trace.layer_id, []):
+                if terminal.net_id == trace.net_id: continue
+                required_clearance = max(net_clearance.get(trace.net_id, board.constraints.min_clearance_nm), net_clearance.get(terminal.net_id, board.constraints.min_clearance_nm))
+                distance = min(segment.distance_to_point(terminal.position) for segment in trace.segments) - trace.width_nm / 2 - terminal.radius_nm
+                if distance < required_clearance:
+                    items.append(Violation(self.rule_id, self.category, Severity.ERROR, "copper_clearance_too_small", "Trace-to-pad copper clearance is below the configured minimum", (trace.id, terminal.id), max(0, int(distance)), required_clearance))
         for index, first in enumerate(board.traces):
             for second in board.traces[index + 1:]:
                 if first.layer_id != second.layer_id or first.net_id == second.net_id: continue
                 distance = min(a.distance_to_segment(b) - (first.width_nm + second.width_nm) / 2 for a in first.segments for b in second.segments)
-                first_net, second_net = board.net(first.net_id), board.net(second.net_id)
-                first_class = net_classes.get(first_net.class_id) if first_net and first_net.class_id else None
-                second_class = net_classes.get(second_net.class_id) if second_net and second_net.class_id else None
-                required_clearance = max(board.constraints.min_clearance_nm, first_class.clearance_nm if first_class else 0, second_class.clearance_nm if second_class else 0)
+                required_clearance = max(net_clearance.get(first.net_id, board.constraints.min_clearance_nm), net_clearance.get(second.net_id, board.constraints.min_clearance_nm))
                 if distance < required_clearance:
                     items.append(Violation(self.rule_id, self.category, Severity.ERROR, "copper_clearance_too_small", "Copper clearance is below the configured minimum", (first.id, second.id), max(0, int(distance)), required_clearance))
         for via in board.vias:
@@ -208,7 +230,7 @@ class DrcRule:
                 items.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_via_size", "Via diameter/drill violates board constraints", (via.id,)))
             elif (via.diameter_nm - via.drill_nm) // 2 < board.constraints.min_annular_ring_nm:
                 items.append(Violation(self.rule_id, self.category, Severity.ERROR, "annular_ring_too_small", "Via annular ring is below the configured minimum", (via.id,), (via.diameter_nm - via.drill_nm) // 2, board.constraints.min_annular_ring_nm))
-            net = board.net(via.net_id); net_class = net_classes.get(net.class_id) if net and net.class_id else None
+            net = net_by_id.get(via.net_id); net_class = net_classes.get(net.class_id) if net and net.class_id else None
             if net_class and via.diameter_nm < net_class.via_diameter_nm:
                 items.append(Violation(self.rule_id, self.category, Severity.ERROR, "via_diameter_too_small", "Via diameter is below the assigned net class minimum", (via.id,), via.diameter_nm, net_class.via_diameter_nm))
             if net_class and via.drill_nm < net_class.via_drill_nm:
@@ -223,15 +245,25 @@ class DrcRule:
             start_order = board.layer(via.start_layer_id).order if board.layer(via.start_layer_id) else 0
             end_order = board.layer(via.end_layer_id).order if board.layer(via.end_layer_id) else 0
             via_copper_layers = {layer.id for layer in board.layers if min(start_order, end_order) <= layer.order <= max(start_order, end_order) and layer.kind in {LayerKind.COPPER_SIGNAL, LayerKind.COPPER_PLANE}}
+            for terminal in board.terminals:
+                if terminal.net_id == via.net_id or not via_copper_layers.intersection(terminal.layer_ids): continue
+                required_clearance = max(net_clearance.get(via.net_id, board.constraints.min_clearance_nm), net_clearance.get(terminal.net_id, board.constraints.min_clearance_nm))
+                distance = ((via.position.x - terminal.position.x) ** 2 + (via.position.y - terminal.position.y) ** 2) ** .5 - via.diameter_nm / 2 - terminal.radius_nm
+                if distance < required_clearance:
+                    items.append(Violation(self.rule_id, self.category, Severity.ERROR, "copper_clearance_too_small", "Via-to-pad copper clearance is below the configured minimum", (via.id, terminal.id), max(0, int(distance)), required_clearance))
             for trace in board.traces:
                 if trace.net_id == via.net_id or trace.layer_id not in via_copper_layers: continue
-                trace_net = board.net(trace.net_id); trace_class = net_classes.get(trace_net.class_id) if trace_net and trace_net.class_id else None
-                required_clearance = max(board.constraints.min_clearance_nm, via_class.clearance_nm if via_class else 0, trace_class.clearance_nm if trace_class else 0)
+                required_clearance = max(net_clearance.get(via.net_id, board.constraints.min_clearance_nm), net_clearance.get(trace.net_id, board.constraints.min_clearance_nm))
                 distance = min(segment.distance_to_point(via.position) - (trace.width_nm + via.diameter_nm) / 2 for segment in trace.segments)
                 if distance < required_clearance:
                     items.append(Violation(self.rule_id, self.category, Severity.ERROR, "copper_clearance_too_small", "Via-to-track copper clearance is below the configured minimum", (via.id, trace.id), max(0, int(distance)), required_clearance))
         for index, first in enumerate(board.vias):
             for second in board.vias[index + 1:]:
+                if first.net_id != second.net_id:
+                    clearance = ((first.position.x - second.position.x) ** 2 + (first.position.y - second.position.y) ** 2) ** .5 - (first.diameter_nm + second.diameter_nm) / 2
+                    required_clearance = max(net_clearance.get(first.net_id, board.constraints.min_clearance_nm), net_clearance.get(second.net_id, board.constraints.min_clearance_nm))
+                    if clearance < required_clearance:
+                        items.append(Violation(self.rule_id, self.category, Severity.ERROR, "copper_clearance_too_small", "Via-to-via copper clearance is below the configured minimum", (first.id, second.id), max(0, int(clearance)), required_clearance))
                 distance = int(((first.position.x - second.position.x) ** 2 + (first.position.y - second.position.y) ** 2) ** .5 - (first.drill_nm + second.drill_nm) / 2)
                 if distance < board.constraints.hole_to_hole_clearance_nm:
                     items.append(Violation(self.rule_id, self.category, Severity.ERROR, "hole_to_hole_clearance_too_small", "Via drills are too close", (first.id, second.id), max(0, distance), board.constraints.hole_to_hole_clearance_nm))

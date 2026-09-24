@@ -83,6 +83,42 @@ class ConnectivityValidationTests(unittest.TestCase):
         issue = next(item for item in validate_board(board).violations if item.message_code == "copper_clearance_too_small")
         self.assertEqual(issue.required_value_nm, 1_000_000)
 
+    def test_trace_clearance_covers_different_and_unassigned_pads(self):
+        board = self.board(); signal, other = Net(uuid.uuid4(), "SIGNAL"), Net(uuid.uuid4(), "OTHER")
+        board.nets = [signal, other]
+        foreign = self.terminal(other.id, 2_000_000)
+        unassigned = self.terminal(None, 4_000_000)
+        same_net = self.terminal(signal.id, 6_000_000)
+        board.terminals = [foreign, unassigned, same_net]
+        board.traces = [Trace(uuid.uuid4(), signal.id, self.layer.id, 200_000, (LineSegment(Point2D(1_000_000, 1_300_000), Point2D(7_000_000, 1_300_000)),))]
+        conflicts = [item for item in validate_board(board).violations if item.human_message.startswith("Trace-to-pad")]
+        self.assertEqual({item.entity_ids[1] for item in conflicts}, {foreign.id, unassigned.id})
+
+    def test_pad_to_pad_clearance_covers_unassigned_copper(self):
+        board = self.board(); signal = Net(uuid.uuid4(), "SIGNAL"); board.nets = [signal]
+        first = self.terminal(signal.id, 2_000_000)
+        second = self.terminal(None, 2_300_000)
+        board.terminals = [first, second]
+        self.assertTrue(any(item.human_message.startswith("Pad-to-pad") for item in validate_board(board).violations))
+
+    def test_pad_clearance_respects_net_class_rule(self):
+        board = self.board(); signal, other = Net(uuid.uuid4(), "SIGNAL"), Net(uuid.uuid4(), "OTHER")
+        net_class = NetClass(uuid.uuid4(), "HighVoltage", 200_000, 1_000_000, 700_000, 300_000)
+        board.nets = [replace(signal, class_id=net_class.id), other]; board.net_classes = [net_class]
+        board.terminals = [self.terminal(other.id, 2_000_000)]
+        board.traces = [Trace(uuid.uuid4(), signal.id, self.layer.id, 200_000, (LineSegment(Point2D(1_000_000, 2_000_000), Point2D(3_000_000, 2_000_000)),))]
+        conflict = next(item for item in validate_board(board).violations if item.human_message.startswith("Trace-to-pad"))
+        self.assertEqual(conflict.required_value_nm, 1_000_000)
+
+    def test_via_clearance_covers_pads_and_other_vias(self):
+        board = self.board(); back = Layer(uuid.uuid4(), 1, "B.Cu", LayerKind.COPPER_SIGNAL); board.layers.append(back)
+        signal, other = Net(uuid.uuid4(), "SIGNAL"), Net(uuid.uuid4(), "OTHER"); board.nets = [signal, other]
+        terminal = self.terminal(other.id, 5_500_000); board.terminals = [terminal]
+        board.vias = [Via(uuid.uuid4(), signal.id, Point2D(5_000_000, 1_000_000), ViaType.THROUGH, 700_000, 300_000, self.layer.id, back.id), Via(uuid.uuid4(), other.id, Point2D(5_600_000, 1_000_000), ViaType.THROUGH, 700_000, 300_000, self.layer.id, back.id)]
+        messages = {item.human_message for item in validate_board(board).violations}
+        self.assertTrue(any(message.startswith("Via-to-pad") for message in messages))
+        self.assertTrue(any(message.startswith("Via-to-via") for message in messages))
+
     def test_uses_net_class_via_dimensions_for_drc(self):
         board = self.board(); net = Net(uuid.uuid4(), "VCC"); net_class = NetClass(uuid.uuid4(), "Power", 250_000, 250_000, 800_000, 400_000)
         board.nets = [replace(net, class_id=net_class.id)]; board.net_classes = [net_class]
