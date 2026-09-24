@@ -144,6 +144,7 @@ function draw(
   pan: PanOffset,
   gridNm: number,
   routeStart: PointNm | null,
+  routePreview: { segments: { start: PointNm; end: PointNm }[]; valid: boolean } | null,
   activeNetId: string | null,
   selectedComponentIds: ReadonlySet<string>,
   selectedBoardObject: BoardObjectSelection | null,
@@ -623,6 +624,20 @@ function draw(
     context.stroke();
   }
   if (routeStart) {
+    if (routePreview) {
+      context.save();
+      context.strokeStyle = routePreview.valid ? "#8be3b1" : "#ff897d";
+      context.lineWidth = 2;
+      context.setLineDash([7, 5]);
+      context.beginPath();
+      for (const segment of routePreview.segments) {
+        const start = point(segment.start), end = point(segment.end);
+        context.moveTo(start.x, start.y);
+        context.lineTo(end.x, end.y);
+      }
+      context.stroke();
+      context.restore();
+    }
     const p = point(routeStart);
     context.fillStyle = "#fff";
     context.beginPath();
@@ -731,6 +746,9 @@ export function PcbEditor({
   const router = useRouter();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const routeStart = useRef<PointNm | null>(null);
+  const routePreviewRef = useRef<{ segments: { start: PointNm; end: PointNm }[]; valid: boolean } | null>(null);
+  const renderCanvasRef = useRef<(() => void) | null>(null);
+  const previewFrameRef = useRef<number | null>(null);
   const graphicStart = useRef<PointNm | null>(null);
   const measureStart = useRef<PointNm | null>(null);
   const selectionDrag = useRef<PointNm | null>(null);
@@ -805,6 +823,13 @@ export function PcbEditor({
   const [validationState, setValidationState] = useState<"idle" | "valid" | "issues">("idle");
   const [focusedPinId, setFocusedPinId] = useState<string | null>(null);
   const [pinFilter, setPinFilter] = useState("");
+  function schedulePreviewRender() {
+    if (previewFrameRef.current !== null) return;
+    previewFrameRef.current = window.requestAnimationFrame(() => {
+      previewFrameRef.current = null;
+      renderCanvasRef.current?.();
+    });
+  }
   const dragComponent = envelope?.board.components.find(c => c.id === componentDrag.current?.id);
   const catalogPreviewFootprint = useMemo(() => {
     const entry = catalogFootprints.find(f => f.footprint_definition_version_id === catalogFootprintVersionId);
@@ -934,6 +959,7 @@ export function PcbEditor({
         pan,
         activeGridNm,
         routeAnchor,
+        routePreviewRef.current,
         activeNetId,
         selectedComponentIds,
         selectedBoardObject,
@@ -948,6 +974,7 @@ export function PcbEditor({
         focusedPinId,
         previewPoint && previewFootprint && (tool === "place" || componentDrag.current) ? { point: previewPoint, footprint: previewFootprint, rotation: dragComponent?.rotation_degrees ?? 0 } : null,
       );
+    renderCanvasRef.current = render;
     const observer = new ResizeObserver(() => render());
     observer.observe(canvas);
     render();
@@ -961,6 +988,7 @@ export function PcbEditor({
     return () => {
       observer.disconnect();
       window.cancelAnimationFrame(frame);
+      if (renderCanvasRef.current === render) renderCanvasRef.current = null;
     };
   }, [
     envelope,
@@ -984,6 +1012,15 @@ export function PcbEditor({
     airwires,
     focusedPinId,
   ]);
+  useEffect(() => () => {
+    if (previewFrameRef.current !== null) window.cancelAnimationFrame(previewFrameRef.current);
+  }, []);
+  useEffect(() => {
+    if (tool !== "route" || !routeAnchor) {
+      routePreviewRef.current = null;
+      schedulePreviewRender();
+    }
+  }, [tool, routeAnchor]);
   useEffect(() => {
     const move = (event: globalThis.PointerEvent) => {
       const drag = panDrag.current;
@@ -1782,6 +1819,21 @@ export function PcbEditor({
       return;
     }
     if (tool === "place") setPreviewPoint(point);
+    if (tool === "route" && routeStart.current && envelope && activeNetId) {
+      const segments = routeSegments(routeStart.current, point);
+      const net = envelope.board.nets.find(item => item.id === activeNetId);
+      const netClass = envelope.board.net_classes?.find(item => item.id === net?.class_id);
+      const widthNm = Math.round(Number(routeWidthMm) * NM_PER_MM);
+      const layer = envelope.board.layers.find(item => item.id === activeCopperLayerId);
+      const valid = (point.x !== routeStart.current.x || point.y !== routeStart.current.y) &&
+        Number.isSafeInteger(widthNm) && widthNm >= Math.max(envelope.board.constraints.min_trace_width_nm, netClass?.track_width_nm ?? 0) &&
+        widthNm <= 100_000_000 && !!layer &&
+        segments.every(segment => isCopperSegmentUsable(envelope.board, segment, widthNm)) &&
+        !routeClearanceIssue(envelope.board, segments, activeNetId, layer.id, widthNm);
+      routePreviewRef.current = { segments, valid };
+      schedulePreviewRender();
+      return;
+    }
     if (tool === "measure" && measureStart.current) {
       setMeasurement({ start: measureStart.current, end: point });
       return;
@@ -2809,7 +2861,7 @@ export function PcbEditor({
             onPointerMove={pointerMove}
             onPointerUp={pointerUp}
             onPointerCancel={() => { componentDrag.current = null; setPreviewPoint(null); selectionDrag.current = null; setSelectionBox(null); }}
-            onPointerLeave={() => { if (!componentDrag.current) setPreviewPoint(null); }}
+            onPointerLeave={() => { if (!componentDrag.current) setPreviewPoint(null); routePreviewRef.current = null; schedulePreviewRender(); }}
             onDragOver={(event) => { if (!event.dataTransfer.types.includes("application/x-pcb-component")) return; event.preventDefault(); setPreviewPoint(canvasPoint(event)); }}
             onDragLeave={() => setPreviewPoint(null)}
             onDrop={(event) => { event.preventDefault(); const point = canvasPoint(event); if (event.dataTransfer.getData("application/x-pcb-component") === componentType && point) placeAt(point); setPreviewPoint(null); }}
