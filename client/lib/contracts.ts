@@ -151,6 +151,7 @@ export type BoardEnvelope = {
   revision_id: string;
   revision: number;
   board: CanonicalBoard;
+  connectivity?: { islands: string[][] };
   import_report?: {
     source_format: string;
     fidelity_warnings: string[];

@@ -3,7 +3,7 @@ import uuid
 from dataclasses import replace
 
 from server.domain.board import Board, Layer, LayerKind, Net, NetClass, PadTerminal, Trace, Via, ViaType, Zone
-from server.domain.connectivity import analyze_connectivity
+from server.domain.connectivity import analyze_connectivity, connectivity_payload
 from server.domain.geometry import LineSegment, Point2D, Polygon
 from server.domain.validation import validate_board
 
@@ -21,6 +21,17 @@ class ConnectivityValidationTests(unittest.TestCase):
         left, right = self.terminal(net.id, 1_000_000), self.terminal(net.id, 5_000_000)
         board.nets = [Net(net.id, net.name, (left.id, right.id))]; board.terminals = [left, right]
         self.assertIn("open_net", [issue.code for issue in analyze_connectivity(board).issues])
+
+    def test_copper_width_connects_pad_and_trace_without_centerline_overlap(self):
+        board = self.board(); net = Net(uuid.uuid4(), "LED")
+        left, right = self.terminal(net.id, 1_000_000), self.terminal(net.id, 2_000_000)
+        board.nets = [Net(net.id, net.name, (left.id, right.id))]; board.terminals = [left, right]
+        trace = Trace(uuid.uuid4(), net.id, self.layer.id, 200_000, (LineSegment(Point2D(1_200_000, 1_000_000), Point2D(2_000_000, 1_000_000)),))
+        board.traces = [trace]
+        result = analyze_connectivity(board)
+        self.assertNotIn("open_net", [issue.code for issue in result.issues])
+        self.assertTrue(any({left.id, right.id, trace.id}.issubset(island) for island in result.islands))
+        self.assertTrue(any({str(left.id), str(right.id), str(trace.id)}.issubset(set(island)) for island in connectivity_payload(board)["islands"]))
 
     def test_detects_net_terminal_mapping_mismatch(self):
         board = self.board(); net = Net(uuid.uuid4(), "LED")

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from itertools import combinations
+from math import ceil
 
 from .board import Board, PadTerminal, Trace, Via
 from .geometry import BoundingBox, LineSegment, SpatialIndex
@@ -64,13 +64,14 @@ def analyze_connectivity(board: Board) -> ConnectivityResult:
     for trace in board.traces:
         objects.append((trace.id, trace, {trace.layer_id}))
     for via in board.vias:
-        start = board.layer(trace_layer := via.start_layer_id)
+        start = board.layer(via.start_layer_id)
         end = board.layer(via.end_layer_id)
         if start is not None and end is not None:
             ordered = sorted((start.order, end.order))
             objects.append((via.id, via, {layer.id for layer in board.layers if ordered[0] <= layer.order <= ordered[1] and layer.kind.value.startswith("copper")}))
 
     union = _UnionFind([item[0] for item in objects])
+    max_radius = max((item.radius_nm if isinstance(item, PadTerminal) else item.diameter_nm / 2 if isinstance(item, Via) else item.width_nm / 2 for _, item, _ in objects), default=0)
     index: dict[uuid.UUID, SpatialIndex] = {}
     for identifier, item, layers in objects:
         if isinstance(item, Trace): bounds = _trace_bounds(item)
@@ -78,7 +79,8 @@ def analyze_connectivity(board: Board) -> ConnectivityResult:
         else: continue
         for layer_id in layers:
             layer_index = index.setdefault(layer_id, SpatialIndex())
-            for candidate_id, candidate in ((value[0], value[1]) for value in layer_index.query(bounds)):
+            radius = item.radius_nm if isinstance(item, PadTerminal) else item.diameter_nm / 2 if isinstance(item, Via) else item.width_nm / 2
+            for candidate_id, candidate in ((value[0], value[1]) for value in layer_index.query(bounds, ceil(radius + max_radius))):
                 if isinstance(item, Trace) and isinstance(candidate, Trace): touch = _traces_touch(item, candidate)
                 elif isinstance(item, Trace) and isinstance(candidate, PadTerminal): touch = _trace_touches_terminal(item, candidate)
                 elif isinstance(candidate, Trace) and isinstance(item, PadTerminal): touch = _trace_touches_terminal(candidate, item)
@@ -111,3 +113,8 @@ def analyze_connectivity(board: Board) -> ConnectivityResult:
         if len(net_ids) > 1:
             issues.append(ConnectivityIssue("short_nets", tuple(sorted(island, key=str)), tuple(sorted(net_ids, key=str))))
     return ConnectivityResult(islands, tuple(issues))
+
+
+def connectivity_payload(board: Board) -> dict[str, list[list[str]]]:
+    """Expose the authoritative copper-island partition for draft and saved views."""
+    return {"islands": [sorted(map(str, island)) for island in analyze_connectivity(board).islands]}

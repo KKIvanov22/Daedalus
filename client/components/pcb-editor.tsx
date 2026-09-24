@@ -32,6 +32,7 @@ import { PcbThreeView } from "@/components/pcb-three-view";
 import { ComponentCatalog } from "@/components/component-catalog";
 import { componentContains, deletedBoard, footprintBounds, movedBoard, placedBoard, transformedBoard, inverseOperations } from "./placement-geometry";
 import { overlappingDraftChanges } from "./board-conflicts";
+import { airwiresForBoard, type Airwire } from "./connectivity-airwires";
 
 type Tool = "select" | "route" | "place" | "via" | "graphic" | "measure";
 type LeftTab = "parts" | "connectivity" | "board";
@@ -133,56 +134,6 @@ function isViaUsable(board: CanonicalBoard, point: PointNm, diameterNm: number) 
   if (!pointInPolygon(point, board.outline.vertices) || (board.cutouts ?? []).some((cutout) => pointInPolygon(point, cutout.vertices))) return false;
   return copperBoundaries(board).every((edge) => pointToSegmentDistance(point, edge) >= diameterNm / 2 + 250_000);
 }
-function ratsnestSegments(board: CanonicalBoard) {
-  const segments: Array<{ start: PointNm; end: PointNm }> = [];
-  for (const net of board.nets) {
-    const terminals = board.terminals.filter(
-      (terminal) => terminal.net_id === net.id,
-    );
-    if (terminals.length < 2) continue;
-    const points = terminals.map((terminal) => terminal.position);
-    for (const trace of board.traces.filter((item) => item.net_id === net.id))
-      for (const segment of trace.segments)
-        points.push(segment.start, segment.end);
-    for (const via of board.vias.filter((item) => item.net_id === net.id))
-      points.push(via.position);
-    const parent = points.map((_, index) => index);
-    const root = (index: number): number =>
-      parent[index] === index ? index : (parent[index] = root(parent[index]));
-    const join = (first: number, second: number) => {
-      const firstRoot = root(first),
-        secondRoot = root(second);
-      if (firstRoot !== secondRoot) parent[secondRoot] = firstRoot;
-    };
-    const byPoint = new Map<string, number>();
-    points.forEach((point, index) => {
-      const key = `${point.x}:${point.y}`,
-        existing = byPoint.get(key);
-      if (existing === undefined) byPoint.set(key, index);
-      else join(existing, index);
-    });
-    for (const trace of board.traces.filter((item) => item.net_id === net.id))
-      for (const segment of trace.segments) {
-        const start = points.findIndex(
-            (point) =>
-              point.x === segment.start.x && point.y === segment.start.y,
-          ),
-          end = points.findIndex(
-            (point) => point.x === segment.end.x && point.y === segment.end.y,
-          );
-        if (start >= 0 && end >= 0) join(start, end);
-      }
-    const representatives = new Map<number, PointNm>();
-    terminals.forEach((terminal, index) =>
-      representatives.set(root(index), terminal.position),
-    );
-    const islands = [...representatives.values()];
-    for (let index = 1; index < islands.length; index += 1)
-      segments.push({ start: islands[0], end: islands[index] });
-  }
-  return segments;
-}
-
 function draw(
   canvas: HTMLCanvasElement,
   board: CanonicalBoard,
@@ -198,6 +149,7 @@ function draw(
   flowPhase: number,
   viewMode: ViewMode,
   hiddenLayerIds: ReadonlySet<string>,
+  airwires: readonly Airwire[],
   focusedPinId: string | null,
   preview: { point: PointNm; footprint: CanonicalBoard["footprint_definitions"][number]; rotation: number } | null,
 ) {
@@ -322,7 +274,7 @@ function draw(
   context.strokeStyle = "rgba(148, 163, 184, .72)";
   context.lineWidth = 1;
   context.setLineDash([4, 4]);
-  for (const segment of ratsnestSegments(board)) {
+  for (const segment of airwires) {
     const start = point(segment.start),
       end = point(segment.end);
     context.beginPath();
@@ -849,6 +801,7 @@ export function PcbEditor({
     return entry ? { id: entry.footprint_definition_version_id, name: entry.name, pads: entry.payload.pads.map(p => ({id:p.pad_id,number:p.number,local_position:{x:p.x_nm,y:p.y_nm},size_x_nm:p.size_x_nm,size_y_nm:p.size_y_nm,drill_nm:p.drill_nm})) } : undefined;
   }, [catalogFootprints, catalogFootprintVersionId]);
   const previewFootprint = placeFromCatalog && !dragComponent ? catalogPreviewFootprint : envelope?.board.footprint_definitions.find(f => dragComponent ? f.id === dragComponent.footprint_id : f.name.startsWith(`${componentType}_`));
+  const airwires = useMemo(() => envelope ? airwiresForBoard(envelope.board, envelope.connectivity) : [], [envelope]);
   useEffect(() => { if (conflict) conflictDialogRef.current?.focus(); }, [conflict]);
   useEffect(() => {
     let live = true;
@@ -867,7 +820,7 @@ export function PcbEditor({
         }
         if (live) {
           const restored = draft?.operations.length
-            ? { ...value, revision_id: draft.baseRevisionId, board: draft.board }
+            ? { ...value, revision_id: draft.baseRevisionId, board: draft.board, connectivity: undefined }
             : value;
           baseBoardRef.current = draft?.operations.length ? draft.baseBoard ?? null : value.board;
           if (draft?.operations.length && draft.baseRevisionId !== value.revision_id)
@@ -944,7 +897,7 @@ export function PcbEditor({
     const timer = window.setTimeout(() => {
       void clientApi.previewBoard(boardId, baseRevisionId, pending).then(result => {
         if (pendingRef.current.map(operation => operation.operation_id).join(":") !== signature) return;
-        setEnvelope(current => current?.revision_id === baseRevisionId ? { ...current, board: result.board } : current);
+        setEnvelope(current => current?.revision_id === baseRevisionId ? { ...current, board: result.board, connectivity: result.connectivity } : current);
       }).catch(cause => {
         if (pendingRef.current.map(operation => operation.operation_id).join(":") !== signature) return;
         if (cause instanceof ClientApiError && cause.status === 409) {
@@ -979,6 +932,7 @@ export function PcbEditor({
         time / 1000,
         viewMode,
         hiddenLayerIds,
+        airwires,
         focusedPinId,
         previewPoint && previewFootprint && (tool === "place" || componentDrag.current) ? { point: previewPoint, footprint: previewFootprint, rotation: dragComponent?.rotation_degrees ?? 0 } : null,
       );
@@ -1013,6 +967,7 @@ export function PcbEditor({
     simulation,
     viewMode,
     hiddenLayerIds,
+    airwires,
     focusedPinId,
   ]);
   useEffect(() => {
@@ -1079,7 +1034,7 @@ export function PcbEditor({
       pendingRef.current = [...pendingRef.current, ...operations];
       setPending((items) => [...items, ...operations]);
       setEnvelope((current) =>
-        current ? { ...current, board: nextBoard } : current,
+        current ? { ...current, board: nextBoard, connectivity: undefined } : current,
       );
       simulationRunRef.current += 1;
       setSimulation(null);
@@ -2152,6 +2107,7 @@ export function PcbEditor({
               revision_id: result.revision_id,
               revision: result.revision,
               board: pendingRef.current.length ? { ...current.board, revision: result.revision } : result.board,
+              connectivity: pendingRef.current.length ? undefined : result.connectivity,
             }
           : current,
       );
@@ -2196,7 +2152,7 @@ export function PcbEditor({
       await saveBoardDraft(boardId, { baseRevisionId: latest.revision_id, baseBoard: latest.board, board: result.board, operations: batch, savedAt: Date.now() });
       baseBoardRef.current = latest.board;
       commitAttemptRef.current = null;
-      setEnvelope({ ...latest, board: result.board });
+      setEnvelope({ ...latest, board: result.board, connectivity: result.connectivity });
       setUndo([]);
       setRedo([]);
       setIssues(result.issues);

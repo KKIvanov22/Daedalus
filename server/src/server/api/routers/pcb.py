@@ -16,6 +16,7 @@ from server.models import ValidationRun
 from server.models import ProjectComponentDefinitionVersion, ProjectFootprintDefinitionVersion
 from server.services.pcb_catalog_service import CatalogNotFoundError, PcbCatalogService
 from server.domain.bom import build_bom
+from server.domain.connectivity import connectivity_payload
 from server.domain.serialization import from_payload, to_payload, CanonicalPayloadError
 from server.domain.simulation import simulate_dc
 from server.domain.validation import Severity, validate_board
@@ -110,7 +111,9 @@ def get_board(board_id: uuid.UUID, request: Request, current_user: CurrentUser, 
     etag = f'"{revision.revision_id}"'
     if request.headers.get("if-none-match") == etag: return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers={"ETag": etag, "Cache-Control": "private, max-age=0, must-revalidate"})
     from fastapi.responses import JSONResponse
-    payload = {"board_id": str(board.board_id), "project_id": str(board.project_id), "name": board.name, "archive_status": revision.archive_status, "revision_id": str(revision.revision_id), "revision": revision.revision, "board": revision.canonical_payload}
+    try: connectivity = connectivity_payload(from_payload(revision.canonical_payload))
+    except CanonicalPayloadError as error: raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "Stored board revision is invalid") from error
+    payload = {"board_id": str(board.board_id), "project_id": str(board.project_id), "name": board.name, "archive_status": revision.archive_status, "revision_id": str(revision.revision_id), "revision": revision.revision, "board": revision.canonical_payload, "connectivity": connectivity}
     if revision.import_report:
         payload["import_report"] = revision.import_report
     return JSONResponse(payload, headers={"ETag": etag, "Cache-Control": "private, max-age=0, must-revalidate"})
@@ -163,7 +166,7 @@ def commit_board(board_id: uuid.UUID, body: CommitBoardRequest, current_user: Cu
         raise HTTPException(status.HTTP_409_CONFLICT, {"reason": "stale_revision", "base_revision_id": str(body.base_revision_id), "current_revision_id": str(error.current_revision_id)}) from error
     except (CommandError, ValueError) as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(error)) from error
-    return {"board_id": str(board.board_id), "revision_id": str(revision.revision_id), "revision": revision.revision, "board": revision.canonical_payload, "validation_run_id": str(run.validation_run_id), "issues": [item.payload for item in run.violations]}
+    return {"board_id": str(board.board_id), "revision_id": str(revision.revision_id), "revision": revision.revision, "board": revision.canonical_payload, "connectivity": connectivity_payload(from_payload(revision.canonical_payload)), "validation_run_id": str(run.validation_run_id), "issues": [item.payload for item in run.violations]}
 
 
 @router.post("/boards/{board_id}/preview")
@@ -176,7 +179,7 @@ def preview_board(board_id: uuid.UUID, body: PreviewBoardRequest, current_user: 
         raise HTTPException(status.HTTP_409_CONFLICT, {"reason": "stale_revision", "base_revision_id": str(body.base_revision_id), "current_revision_id": str(error.current_revision_id)}) from error
     except (CommandError, ValueError) as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(error)) from error
-    return {"base_revision_id": str(body.base_revision_id), "board": to_payload(canonical), "issues": [to_payload(item) for item in report.violations]}
+    return {"base_revision_id": str(body.base_revision_id), "board": to_payload(canonical), "connectivity": connectivity_payload(canonical), "issues": [to_payload(item) for item in report.violations]}
 
 @router.post("/boards/{board_id}/validate", status_code=status.HTTP_202_ACCEPTED)
 def validate(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
