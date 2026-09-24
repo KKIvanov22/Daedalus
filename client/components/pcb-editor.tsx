@@ -33,6 +33,7 @@ import { ComponentCatalog } from "@/components/component-catalog";
 import { componentContains, deletedBoard, footprintBounds, movedBoard, placedBoard, transformedBoard, inverseOperations } from "./placement-geometry";
 import { overlappingDraftChanges } from "./board-conflicts";
 import { airwiresForBoard, type Airwire } from "./connectivity-airwires";
+import { snapRoutePoint } from "./route-snapping";
 
 type Tool = "select" | "route" | "place" | "via" | "graphic" | "measure";
 type LeftTab = "parts" | "connectivity" | "board";
@@ -1295,14 +1296,12 @@ export function PcbEditor({
         (rect.height - (bounds.maxY - bounds.minY) * scale) / 2 -
         bounds.minY * scale +
         pan.y;
-    const x =
-        Math.round((event.clientX - rect.left - originX) / scale / activeGridNm) *
-        activeGridNm,
-      y =
-        Math.round((event.clientY - rect.top - originY) / scale / activeGridNm) *
-        activeGridNm,
-      point = { x, y };
-    return point;
+    const raw = { x: (event.clientX - rect.left - originX) / scale, y: (event.clientY - rect.top - originY) / scale };
+    if (tool === "route" && activeNetId && activeCopperLayerId) {
+      const snapped = snapRoutePoint(envelope.board, raw, activeNetId, activeCopperLayerId, 10 / scale);
+      if (snapped) return snapped;
+    }
+    return { x: Math.round(raw.x / activeGridNm) * activeGridNm, y: Math.round(raw.y / activeGridNm) * activeGridNm };
   }
   function queueCatalogPlacement(position: PointNm) {
     if (!envelope) return false;
