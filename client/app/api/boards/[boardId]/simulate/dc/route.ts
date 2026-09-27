@@ -20,6 +20,6 @@ export async function POST(
     response.headers.set("Cache-Control", "no-store");
     return NextResponse.json(await upstream.json(), { headers: response.headers });
   } catch (error) {
-    return apiError(error);
+    return apiError(error, response);
   }
 }

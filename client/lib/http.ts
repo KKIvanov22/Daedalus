@@ -2,15 +2,16 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { BackendError } from "@/lib/backend";
 
-export function apiError(error: unknown) {
+export function apiError(error: unknown, sessionResponse?: NextResponse) {
+  const headers = new Headers({ "Cache-Control": "no-store" });
+  for (const cookie of sessionResponse?.headers.getSetCookie() ?? []) headers.append("Set-Cookie", cookie);
   if (error instanceof BackendError) {
-    const headers = new Headers();
     if (error.retryAfter) headers.set("Retry-After", error.retryAfter);
     return NextResponse.json({ error: error.message }, { status: error.status, headers });
   }
 
   console.error("Unhandled API route error", error);
-  return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 });
+  return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500, headers });
 }
 
 export function assertSameOrigin(request: NextRequest) {

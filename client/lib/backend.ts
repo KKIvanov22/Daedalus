@@ -1,13 +1,17 @@
 import type { TokenResponse } from "@/lib/contracts";
 
 export class BackendError extends Error {
+  readonly status: number;
+  readonly retryAfter?: string | null;
   constructor(
     message: string,
-    public readonly status: number,
-    public readonly retryAfter?: string | null,
+    status: number,
+    retryAfter?: string | null,
   ) {
     super(message);
     this.name = "BackendError";
+    this.status = status;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -32,15 +36,14 @@ function errorMessage(value: unknown) {
 export async function backendFetch(path: string, init: RequestInit = {}) {
   let response: Response;
   const baseUrl = backendUrl();
+  const headers = new Headers(init.headers);
+  if (!headers.has("Accept")) headers.set("Accept", "application/json");
 
   try {
     response = await fetch(`${baseUrl}${path}`, {
       ...init,
       cache: "no-store",
-      headers: {
-        Accept: "application/json",
-        ...init.headers,
-      },
+      headers,
     });
   } catch {
     throw new BackendError("The service is temporarily unavailable. Please try again.", 503);

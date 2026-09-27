@@ -1,7 +1,8 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 
-import { BackendError, backendFetch, backendJson } from "@/lib/backend";
+import { backendFetch, backendJson } from "@/lib/backend";
+import { fetchWithSession } from "./session-flow";
 import type { TokenResponse } from "@/lib/contracts";
 
 const ACCESS_COOKIE = "pcb_access";
@@ -56,34 +57,15 @@ async function refreshSession(refreshToken: string) {
 }
 
 export async function authorizedBackendFetch(path: string, init: RequestInit, response: NextResponse) {
-  const { accessToken, refreshToken } = await tokensFromCookies();
-  if (!accessToken || !refreshToken) {
-    throw new BackendError("Please sign in to continue.", 401);
-  }
-
-  const withToken = (token: string) => ({
-    ...init,
-    headers: {
-      ...init.headers,
-      Authorization: `Bearer ${token}`,
+  const tokens = await tokensFromCookies();
+  return fetchWithSession(tokens, {
+    request: (accessToken) => {
+      const headers = new Headers(init.headers);
+      headers.set("Authorization", `Bearer ${accessToken}`);
+      return backendFetch(path, { ...init, headers });
     },
+    refresh: refreshSession,
+    update: (refreshed) => setSessionCookies(response, refreshed),
+    clear: () => clearSessionCookies(response),
   });
-
-  try {
-    return await backendFetch(path, withToken(accessToken));
-  } catch (error) {
-    if (!(error instanceof BackendError) || error.status !== 401) throw error;
-  }
-
-  try {
-    const refreshed = await refreshSession(refreshToken);
-    setSessionCookies(response, refreshed);
-    return await backendFetch(path, withToken(refreshed.access_token));
-  } catch (error) {
-    clearSessionCookies(response);
-    if (error instanceof BackendError && error.status === 401) {
-      throw new BackendError("Your session has ended. Please sign in again.", 401);
-    }
-    throw error;
-  }
 }

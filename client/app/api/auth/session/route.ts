@@ -12,6 +12,6 @@ export async function GET() {
     response.headers.set("Cache-Control", "no-store");
     return NextResponse.json({ user }, { headers: response.headers });
   } catch (error) {
-    return apiError(error);
+    return apiError(error, response);
   }
 }

@@ -8,7 +8,7 @@ export async function GET() {
     const upstream = await authorizedBackendFetch("/auth/preferences", { method: "GET" }, response);
     response.headers.set("Cache-Control", "no-store");
     return NextResponse.json(await upstream.json(), { headers: response.headers });
-  } catch (error) { return apiError(error); }
+  } catch (error) { return apiError(error, response); }
 }
 
 export async function PATCH(request: NextRequest) {
@@ -19,5 +19,5 @@ export async function PATCH(request: NextRequest) {
     const upstream = await authorizedBackendFetch("/auth/preferences", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }, response);
     response.headers.set("Cache-Control", "no-store");
     return NextResponse.json(await upstream.json(), { headers: response.headers });
-  } catch (error) { return apiError(error); }
+  } catch (error) { return apiError(error, response); }
 }

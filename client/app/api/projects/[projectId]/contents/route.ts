@@ -9,5 +9,5 @@ export async function GET(_request: Request, context: RouteContext<"/api/project
     const upstream = await authorizedBackendFetch(`/projects/${encodeURIComponent(projectId)}/contents`, { method: "GET" }, response);
     response.headers.set("Cache-Control", "no-store");
     return NextResponse.json(await upstream.json(), { headers: response.headers });
-  } catch (error) { return apiError(error); }
+  } catch (error) { return apiError(error, response); }
 }

@@ -11,5 +11,5 @@ export async function POST(request: NextRequest, context: RouteContext<"/api/boa
     const upstream = await authorizedBackendFetch(`/boards/${encodeURIComponent(boardId)}/preview`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }, response);
     response.headers.set("Cache-Control", "no-store");
     return NextResponse.json(await upstream.json(), { headers: response.headers });
-  } catch (error) { return apiError(error); }
+  } catch (error) { return apiError(error, response); }
 }

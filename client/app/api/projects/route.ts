@@ -13,7 +13,7 @@ export async function GET() {
     response.headers.set("Cache-Control", "no-store");
     return NextResponse.json({ projects }, { headers: response.headers });
   } catch (error) {
-    return apiError(error);
+    return apiError(error, response);
   }
 }
 
@@ -40,6 +40,6 @@ export async function POST(request: NextRequest) {
     response.headers.set("Cache-Control", "no-store");
     return NextResponse.json({ project }, { status: 201, headers: response.headers });
   } catch (error) {
-    return apiError(error);
+    return apiError(error, response);
   }
 }

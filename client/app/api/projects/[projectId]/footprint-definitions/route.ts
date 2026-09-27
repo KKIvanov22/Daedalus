@@ -22,7 +22,7 @@ export async function GET(
       { headers: response.headers },
     );
   } catch (error) {
-    return apiError(error);
+    return apiError(error, response);
   }
 }
 
@@ -54,6 +54,6 @@ export async function POST(
       headers: response.headers,
     });
   } catch (error) {
-    return apiError(error);
+    return apiError(error, response);
   }
 }

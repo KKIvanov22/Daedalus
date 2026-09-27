@@ -4,5 +4,5 @@ import { authorizedBackendFetch } from "@/lib/session";
 
 export async function GET(_request: Request, context: RouteContext<"/api/validation-runs/[runId]">) {
   const { runId } = await context.params; const response = NextResponse.json({});
-  try { const upstream = await authorizedBackendFetch(`/validation-runs/${encodeURIComponent(runId)}`, { method: "GET" }, response); response.headers.set("Cache-Control", "no-store"); return NextResponse.json(await upstream.json(), { headers: response.headers }); } catch (error) { return apiError(error); }
+  try { const upstream = await authorizedBackendFetch(`/validation-runs/${encodeURIComponent(runId)}`, { method: "GET" }, response); response.headers.set("Cache-Control", "no-store"); return NextResponse.json(await upstream.json(), { headers: response.headers }); } catch (error) { return apiError(error, response); }
 }
