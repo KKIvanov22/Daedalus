@@ -34,6 +34,7 @@ import { componentContains, deletedBoard, footprintBounds, movedBoard, placedBoa
 import { overlappingDraftChanges } from "./board-conflicts";
 import { airwiresForBoard, type Airwire } from "./connectivity-airwires";
 import { enabledCopperLayers, isRouteJunction, snapRoutePoint, viaAtJunction } from "./route-snapping";
+import { routeSegments, type RouteAngle } from "./route-geometry";
 import { hitBoardObject, type BoardObjectSelection } from "./board-hit-testing";
 import { routeClearanceIssue, viaClearanceIssue } from "./routing-clearance";
 import { buildIssueTargets, resolveIssueTarget, type IssueTarget } from "./issue-navigation";
@@ -73,22 +74,6 @@ function boardSize(board: CanonicalBoard) {
     maxX: Math.max(...xs),
     maxY: Math.max(...ys),
   };
-}
-function routeSegments(start: PointNm, end: PointNm) {
-  const deltaX = end.x - start.x,
-    deltaY = end.y - start.y,
-    horizontal = Math.abs(deltaX),
-    vertical = Math.abs(deltaY);
-  if (horizontal === 0 || vertical === 0 || horizontal === vertical)
-    return [{ start, end }];
-  const corner =
-    horizontal > vertical
-      ? { x: start.x + Math.sign(deltaX) * vertical, y: end.y }
-      : { x: end.x, y: start.y + Math.sign(deltaY) * horizontal };
-  return [
-    { start, end: corner },
-    { start: corner, end },
-  ];
 }
 function cross(a: PointNm, b: PointNm, c: PointNm) {
   return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
@@ -821,6 +806,8 @@ export function PcbEditor({
   const [catalogFootprintVersionId, setCatalogFootprintVersionId] =
     useState("");
   const [routeWidthMm, setRouteWidthMm] = useState("0.25");
+  const [routeAngle, setRouteAngle] = useState<RouteAngle>("45");
+  const [alternateRouteBend, setAlternateRouteBend] = useState(false);
   const [viaDiameterMm, setViaDiameterMm] = useState("0.6");
   const [viaDrillMm, setViaDrillMm] = useState("0.3");
   const [viewMode, setViewMode] = useState<ViewMode>("2d");
@@ -1854,7 +1841,7 @@ export function PcbEditor({
       setError("Route width must satisfy the board and net-class minimums and stay at most 100 mm.");
       return;
     }
-    const segments = routeSegments(start, point);
+    const segments = routeSegments(start, point, routeAngle, alternateRouteBend);
     if (!segments.every((segment) => isCopperSegmentUsable(envelope.board, segment, width_nm))) {
       setError("Route must stay inside the board and respect copper-to-edge clearance.");
       return;
@@ -1913,7 +1900,7 @@ export function PcbEditor({
     }
     if (tool === "place") setPreviewPoint(point);
     if (tool === "route" && routeStart.current && envelope && activeNetId) {
-      const segments = routeSegments(routeStart.current, point);
+      const segments = routeSegments(routeStart.current, point, routeAngle, alternateRouteBend);
       const net = envelope.board.nets.find(item => item.id === activeNetId);
       const netClass = envelope.board.net_classes?.find(item => item.id === net?.class_id);
       const widthNm = Math.round(Number(routeWidthMm) * NM_PER_MM);
@@ -2637,6 +2624,29 @@ export function PcbEditor({
               onChange={(event) => setRouteWidthMm(event.target.value)}
             />
           </label>
+          <button
+            className="pcb-tool"
+            aria-label={`Routing angle: ${routeAngle} degrees. Switch to ${routeAngle === "45" ? "90" : "45"} degrees`}
+            onClick={() => {
+              setRouteAngle(routeAngle === "45" ? "90" : "45");
+              routePreviewRef.current = null;
+              schedulePreviewRender();
+            }}
+          >
+            {routeAngle}°
+          </button>
+          <button
+            className="pcb-tool"
+            aria-pressed={alternateRouteBend}
+            title="Use the other bend direction for the next route segment"
+            onClick={() => {
+              setAlternateRouteBend(!alternateRouteBend);
+              routePreviewRef.current = null;
+              schedulePreviewRender();
+            }}
+          >
+            Flip bend
+          </button>
           <button
             className={tool === "via" ? "pcb-tool active" : "pcb-tool"}
             title={tool === "route" && routeAnchor ? "Place a via at the last waypoint and continue on the next copper layer (V)" : "Place a through-via"}
