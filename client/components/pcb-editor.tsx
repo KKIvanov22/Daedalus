@@ -36,6 +36,7 @@ import { airwiresForBoard, type Airwire } from "./connectivity-airwires";
 import { snapRoutePoint } from "./route-snapping";
 import { hitBoardObject, type BoardObjectSelection } from "./board-hit-testing";
 import { routeClearanceIssue, viaClearanceIssue } from "./routing-clearance";
+import { buildIssueTargets, resolveIssueTarget, type IssueTarget } from "./issue-navigation";
 
 type Tool = "select" | "route" | "place" | "via" | "graphic" | "measure" | "outline";
 type LeftTab = "parts" | "connectivity" | "board";
@@ -176,6 +177,7 @@ function draw(
   selectionBox: SelectionBox | null,
   measurement: SelectionBox | null,
   issues: readonly ValidationIssue[],
+  issueTargets: ReadonlyMap<string, IssueTarget>,
   simulation: DcSimulationResult | null,
   flowPhase: number,
   viewMode: ViewMode,
@@ -586,20 +588,8 @@ function draw(
     context.fillText(`${((b.maxX-b.minX)/NM_PER_MM).toFixed(1)} × ${((b.maxY-b.minY)/NM_PER_MM).toFixed(1)} mm`, b.minX * scale, b.minY * scale - 9);
     context.restore();
   }
-  const entityPositions = new Map<string, PointNm>();
-  for (const component of board.components)
-    entityPositions.set(component.id, component.position);
-  for (const terminal of board.terminals)
-    entityPositions.set(terminal.id, terminal.position);
-  for (const via of board.vias) entityPositions.set(via.id, via.position);
-  for (const trace of board.traces)
-    entityPositions.set(trace.id, trace.segments[0]?.start ?? { x: 0, y: 0 });
   for (const issue of issues) {
-    const position = issue.location
-      ? { x: issue.location[0], y: issue.location[1] }
-      : issue.entity_ids
-          ?.map((id) => entityPositions.get(id))
-          .find((item): item is PointNm => Boolean(item));
+    const position = resolveIssueTarget(issueTargets, issue)?.position;
     if (!position) continue;
     const marker = point(position);
     context.save();
@@ -791,6 +781,7 @@ export function PcbEditor({
 }) {
   const router = useRouter();
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const canvasWrapRef = useRef<HTMLElement>(null);
   const routeStart = useRef<PointNm | null>(null);
   const routePreviewRef = useRef<{ segments: { start: PointNm; end: PointNm }[]; valid: boolean } | null>(null);
   const outlinePreviewRef = useRef<{ vertices: PointNm[]; valid: boolean } | null>(null);
@@ -887,6 +878,7 @@ export function PcbEditor({
   }, [catalogFootprints, catalogFootprintVersionId]);
   const previewFootprint = placeFromCatalog && !dragComponent ? catalogPreviewFootprint : envelope?.board.footprint_definitions.find(f => dragComponent ? f.id === dragComponent.footprint_id : f.name.startsWith(`${componentType}_`));
   const airwires = useMemo(() => envelope ? airwiresForBoard(envelope.board, envelope.connectivity) : [], [envelope]);
+  const issueTargets = useMemo(() => envelope ? buildIssueTargets(envelope.board) : new Map<string, IssueTarget>(), [envelope]);
   useEffect(() => {
     if (envelope && !outlineTextDirty) setOutlineVerticesText(JSON.stringify(envelope.board.outline.vertices, null, 2));
   }, [envelope, outlineTextDirty]);
@@ -1020,6 +1012,7 @@ export function PcbEditor({
         selectionBox,
         measurement,
         issues,
+        issueTargets,
         simulation,
         time / 1000,
         viewMode,
@@ -1061,6 +1054,7 @@ export function PcbEditor({
     selectionBox,
     measurement,
     issues,
+    issueTargets,
     simulation,
     viewMode,
     hiddenLayerIds,
@@ -2183,17 +2177,31 @@ export function PcbEditor({
   }
   function focusIssue(issue: ValidationIssue) {
     if (!envelope) return;
-    const componentId =
-      issue.entity_ids?.find((id) =>
-        envelope.board.components.some((component) => component.id === id),
-      ) ??
-      envelope.board.terminals.find((terminal) =>
-        issue.entity_ids?.includes(terminal.id),
-      )?.component_id;
-    if (!componentId) return;
-    setSelectedComponentId(componentId);
-    setSelectedComponentIds(new Set([componentId]));
+    const target = resolveIssueTarget(issueTargets, issue);
+    if (!target) { setError(`${issue.human_message} No board location is available for this finding.`); return; }
+    routeStart.current = null;
+    graphicStart.current = null;
+    componentDrag.current = null;
+    setRouteAnchor(null);
+    setPreviewPoint(null);
+    setShowMobileProperties(false);
+    setSelectedComponentId(target.componentId ?? null);
+    setSelectedComponentIds(new Set(target.componentId ? [target.componentId] : []));
+    setSelectedBoardObject(target.object ?? null);
+    setFocusedPinId(null);
+    if (target.netId) setActiveNetId(target.netId);
+    setHiddenLayerIds(current => new Set([...current].filter(id => !target.layerIds.includes(id))));
+    const layer = envelope.board.layers.find(item => target.layerIds.includes(item.id) && item.enabled && item.kind.startsWith("copper"));
+    if (layer) setActiveCopperLayerId(layer.id);
+    const rect = canvasRef.current?.getBoundingClientRect() ?? canvasWrapRef.current?.getBoundingClientRect();
+    if (rect) {
+      const bounds = boardSize(envelope.board);
+      const scale = Math.min(rect.width / Math.max(1, bounds.maxX - bounds.minX), rect.height / Math.max(1, bounds.maxY - bounds.minY)) * 0.8 * zoom;
+      setPan({ x: ((bounds.minX + bounds.maxX) / 2 - target.position.x) * scale, y: ((bounds.minY + bounds.maxY) / 2 - target.position.y) * scale });
+    }
+    setViewMode("2d");
     setTool("select");
+    setError(issue.human_message);
   }
   async function createLibraryComponent(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -2962,7 +2970,7 @@ export function PcbEditor({
         ) : null}
         </> : null}
       </aside>
-      <section className="pcb-canvas-wrap" inert={Boolean(conflict)}>
+      <section ref={canvasWrapRef} className="pcb-canvas-wrap" inert={Boolean(conflict)}>
         {viewMode === "2_5d" ? (
           <PcbThreeView board={envelope.board} selectedId={selectedComponentId} onSelect={(id) => { setSelectedComponentId(id); setSelectedComponentIds(new Set(id ? [id] : [])); }} onMove={moveComponent} onPlace={placeAt} onSurfaceAction={tool !== "select" && tool !== "place" ? continuePointerTool : undefined} routeAnchor={routeAnchor ?? measureStart.current} placementFootprint={tool === "place" ? previewFootprint : undefined} />
         ) : (
