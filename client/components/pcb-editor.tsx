@@ -33,7 +33,7 @@ import { ComponentCatalog } from "@/components/component-catalog";
 import { componentContains, deletedBoard, footprintBounds, movedBoard, placedBoard, transformedBoard, inverseOperations } from "./placement-geometry";
 import { overlappingDraftChanges } from "./board-conflicts";
 import { airwiresForBoard, type Airwire } from "./connectivity-airwires";
-import { snapRoutePoint } from "./route-snapping";
+import { enabledCopperLayers, isRouteJunction, snapRoutePoint, viaAtJunction } from "./route-snapping";
 import { hitBoardObject, type BoardObjectSelection } from "./board-hit-testing";
 import { routeClearanceIssue, viaClearanceIssue } from "./routing-clearance";
 import { buildIssueTargets, resolveIssueTarget, type IssueTarget } from "./issue-navigation";
@@ -1071,6 +1071,12 @@ export function PcbEditor({
     }
   }, [tool, routeAnchor]);
   useEffect(() => {
+    routeStart.current = null;
+    routePreviewRef.current = null;
+    setRouteAnchor(null);
+    schedulePreviewRender();
+  }, [tool, activeNetId]);
+  useEffect(() => {
     if (tool !== "outline") {
       outlineDrag.current = null;
       outlinePreviewRef.current = null;
@@ -1109,7 +1115,7 @@ export function PcbEditor({
         routeStart.current = null;
         graphicStart.current = null;
         setRouteAnchor(null);
-        setError("Drawing cancelled.");
+        setError("Drawing finished. Committed waypoints remain in the draft.");
       } else if (measureStart.current || measurement) {
         measureStart.current = null;
         setMeasurement(null);
@@ -1728,8 +1734,53 @@ export function PcbEditor({
       return;
     }
   }
+  const placeVia = useCallback((point: PointNm, targetLayerId?: string): boolean => {
+    if (!envelope || conflict || !activeNetId) { setError("Select a net and resolve any draft conflict before placing a via."); return false; }
+    const board = envelope.board;
+    const copper = enabledCopperLayers(board);
+    if (copper.length < 2 || (targetLayerId && !copper.some(layer => layer.id === targetLayerId))) {
+      setError("A via requires at least two enabled copper layers.");
+      return false;
+    }
+    if (targetLayerId && activeCopperLayerId && viaAtJunction(board, point, activeNetId, activeCopperLayerId, targetLayerId)) return true;
+    const net = board.nets.find(item => item.id === activeNetId);
+    if (!net) { setError("The selected net is unavailable."); return false; }
+    const netClass = board.net_classes?.find(item => item.id === net.class_id);
+    const diameter_nm = Math.round(Number(viaDiameterMm) * NM_PER_MM);
+    const drill_nm = Math.round(Number(viaDrillMm) * NM_PER_MM);
+    if (!Number.isSafeInteger(diameter_nm) || !Number.isSafeInteger(drill_nm) || drill_nm < 1 ||
+      diameter_nm <= drill_nm || diameter_nm > 100_000_000 ||
+      diameter_nm < Math.max(board.constraints.min_via_diameter_nm, netClass?.via_diameter_nm ?? 0) ||
+      drill_nm < Math.max(board.constraints.min_drill_nm, netClass?.via_drill_nm ?? 0) ||
+      (diameter_nm - drill_nm) / 2 < board.constraints.min_annular_ring_nm) {
+      setError("Via dimensions must satisfy the board and net-class diameter, drill, and annular-ring rules.");
+      return false;
+    }
+    if (!isViaUsable(board, point, diameter_nm)) { setError("Via must stay inside the board and respect edge clearance."); return false; }
+    const start_layer_id = copper[0].id, end_layer_id = copper[copper.length - 1].id;
+    const issue = viaClearanceIssue(board, point, activeNetId, diameter_nm, drill_nm, start_layer_id, end_layer_id);
+    if (issue) { setError(issue); return false; }
+    const via = { id: uuid(), net_id: activeNetId, position: point, diameter_nm, drill_nm, start_layer_id, end_layer_id, via_type: "through" as const };
+    const { id: via_id, ...properties } = via;
+    enqueue({ operation_id: uuid(), operation_version: 1, type: "add_via", payload: { ...properties, via_id } }, { ...board, vias: [...board.vias, via] });
+    return true;
+  }, [envelope, conflict, activeNetId, activeCopperLayerId, viaDiameterMm, viaDrillMm, enqueue]);
+
+  const changeRoutingLayer = useCallback((layerId: string) => {
+    if (!envelope || conflict) return;
+    const layer = enabledCopperLayers(envelope.board).find(item => item.id === layerId);
+    if (!layer || layer.id === activeCopperLayerId) return;
+    const waypoint = tool === "route" ? routeStart.current : null;
+    if (waypoint && !placeVia(waypoint, layer.id)) return;
+    routePreviewRef.current = null;
+    schedulePreviewRender();
+    setActiveCopperLayerId(layer.id);
+    setHiddenLayerIds(current => new Set([...current].filter(id => id !== layer.id)));
+    setError(waypoint ? `Via connected at the last waypoint. Continue routing on ${layer.name}; Esc finishes.` : `Active routing layer: ${layer.name}.`);
+  }, [envelope, conflict, activeCopperLayerId, tool, placeVia]);
+
   function continuePointerTool(point: PointNm) {
-    if (!envelope) return;
+    if (!envelope || conflict) return;
     if (tool === "outline") { setError("Use the 2D canvas to edit outline vertices."); return; }
     if (tool === "measure") {
       if (!measureStart.current) { measureStart.current = point; setMeasurement(null); setError("Measurement: choose the end point."); }
@@ -1769,67 +1820,17 @@ export function PcbEditor({
       setError("Create or select a net before routing.");
       return;
     }
-    const copper = envelope.board.layers.filter(
-      (item) => item.enabled && item.kind.startsWith("copper"),
-    );
+    const copper = enabledCopperLayers(envelope.board);
     const net = envelope.board.nets.find(item => item.id === activeNetId);
     const netClass = envelope.board.net_classes?.find(item => item.id === net?.class_id);
     if (tool === "via") {
-      if (copper.length < 2) {
-        setError("A via requires at least two copper layers.");
-        return;
-      }
-      const diameter_nm = Math.round(Number(viaDiameterMm) * NM_PER_MM),
-        drill_nm = Math.round(Number(viaDrillMm) * NM_PER_MM);
-      if (
-        !Number.isSafeInteger(diameter_nm) ||
-        !Number.isSafeInteger(drill_nm) ||
-        drill_nm < 1 ||
-        diameter_nm < drill_nm ||
-        diameter_nm > 100_000_000 ||
-        diameter_nm < Math.max(envelope.board.constraints.min_via_diameter_nm, netClass?.via_diameter_nm ?? 0) ||
-        drill_nm < Math.max(envelope.board.constraints.min_drill_nm, netClass?.via_drill_nm ?? 0) ||
-        (diameter_nm - drill_nm) / 2 < envelope.board.constraints.min_annular_ring_nm
-      ) {
-        setError(
-          "Via dimensions must satisfy the board and net-class diameter, drill, and annular-ring rules.",
-        );
-        return;
-      }
-      if (!isViaUsable(envelope.board, point, diameter_nm)) {
-        setError("Via must stay inside the board and respect edge clearance.");
-        return;
-      }
-      const viaIssue = viaClearanceIssue(envelope.board, point, activeNetId, diameter_nm, drill_nm, copper[0].id, copper[copper.length - 1].id);
-      if (viaIssue) { setError(viaIssue); return; }
-      const viaId = uuid(),
-        operation: PcbOperation = {
-          operation_id: uuid(),
-          operation_version: 1,
-          type: "add_via",
-          payload: {
-            via_id: viaId,
-            net_id: activeNetId,
-            position: point,
-            via_type: "through",
-            diameter_nm,
-            drill_nm,
-            start_layer_id: copper[0].id,
-            end_layer_id: copper.at(-1)?.id,
-          },
-        };
-      enqueue(operation, {
-        ...envelope.board,
-        vias: [
-          ...envelope.board.vias,
-          { id: viaId, net_id: activeNetId, position: point, diameter_nm, drill_nm, start_layer_id: copper[0].id, end_layer_id: copper.at(-1)?.id, via_type: "through" },
-        ],
-      });
+      if (placeVia(point)) setError("Via queued.");
       return;
     }
     if (!routeStart.current) {
       routeStart.current = point;
       setRouteAnchor(point);
+      setError("Route started. Click waypoints; V changes layer at the last waypoint; Esc finishes.");
       return;
     }
     const start = routeStart.current;
@@ -1860,8 +1861,10 @@ export function PcbEditor({
     }
     const routeIssue = routeClearanceIssue(envelope.board, segments, activeNetId, layer.id, width_nm);
     if (routeIssue) { setError(routeIssue); return; }
-    routeStart.current = null;
-    setRouteAnchor(null);
+    const finished = isRouteJunction(envelope.board, point, activeNetId, layer.id);
+    routeStart.current = finished ? null : point;
+    routePreviewRef.current = null;
+    setRouteAnchor(finished ? null : point);
     const operations = segments.map((segment) => {
         const trackId = uuid();
         return {
@@ -1888,6 +1891,7 @@ export function PcbEditor({
       ...envelope.board,
       traces: [...envelope.board.traces, ...traces],
     });
+    setError(finished ? "Route connected to existing copper." : "Waypoint added. Continue routing, press V for a via at this waypoint, or Esc to finish.");
   }
   function pointerMove(event: PointerEvent<HTMLCanvasElement>) {
     const point = canvasPoint(event);
@@ -2019,26 +2023,19 @@ export function PcbEditor({
         setViewMode((mode) => (mode === "2d" ? "2_5d" : "2d"));
         return;
       }
-      if (!envelope || event.metaKey || event.ctrlKey || event.altKey) return;
-      if (event.key === "[" || event.key === "]") {
-        const copper = envelope.board.layers.filter(
-          (layer) => layer.enabled && layer.kind.startsWith("copper"),
-        );
+      if (!envelope || conflict || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key === "[" || event.key === "]" || (event.key.toLowerCase() === "v" && tool === "route" && routeStart.current)) {
+        const copper = enabledCopperLayers(envelope.board);
         if (!copper.length) return;
         event.preventDefault();
         const currentIndex = Math.max(
             0,
             copper.findIndex((layer) => layer.id === activeCopperLayerId),
           ),
-          offset = event.key === "]" ? 1 : -1,
+          offset = event.key === "[" ? -1 : 1,
           layer =
             copper[(currentIndex + offset + copper.length) % copper.length];
-        if (layer.id !== activeCopperLayerId && routeStart.current) {
-          routeStart.current = null;
-          setRouteAnchor(null);
-          setError(`Route start cleared. Place a via to connect to ${layer.name}.`);
-        } else setError(`Active routing layer: ${layer.name}.`);
-        setActiveCopperLayerId(layer.id);
+        if (!event.repeat) changeRoutingLayer(layer.id);
         return;
       }
       if (tool !== "select") return;
@@ -2130,6 +2127,8 @@ export function PcbEditor({
     },
     [
       envelope,
+      conflict,
+      changeRoutingLayer,
       activeCopperLayerId,
       tool,
       selectedComponentId,
@@ -2279,6 +2278,8 @@ export function PcbEditor({
   function undoEdit() {
     const item = undo.at(-1);
     if (!item || !envelope || saving || conflict) return;
+    routeStart.current = null;
+    setRouteAnchor(null);
     if (item.committed && !item.inverse) {
       setError("This edit cannot be reversed safely.");
       return;
@@ -2302,6 +2303,8 @@ export function PcbEditor({
   function redoEdit() {
     const item = redo.at(-1);
     if (!item || !envelope || saving || conflict) return;
+    routeStart.current = null;
+    setRouteAnchor(null);
     setUndo((items) => [
       ...items,
       { ...item, board: envelope.board, operations: pending },
@@ -2636,9 +2639,17 @@ export function PcbEditor({
           </label>
           <button
             className={tool === "via" ? "pcb-tool active" : "pcb-tool"}
-            onClick={() => setTool("via")}
+            title={tool === "route" && routeAnchor ? "Place a via at the last waypoint and continue on the next copper layer (V)" : "Place a through-via"}
+            onClick={() => {
+              if (tool === "route" && routeAnchor) {
+                const layers = enabledCopperLayers(envelope.board);
+                const index = layers.findIndex(layer => layer.id === activeCopperLayerId);
+                if (layers.length > 1) changeRoutingLayer(layers[(index + 1) % layers.length].id);
+                else setError("A via requires at least two enabled copper layers.");
+              } else setTool("via");
+            }}
           >
-            Via
+            {tool === "route" && routeAnchor ? "Via + layer" : "Via"}
           </button>
           <button
             className={tool === "graphic" ? "pcb-tool active" : "pcb-tool"}
@@ -2910,14 +2921,7 @@ export function PcbEditor({
                     : "pcb-layer pcb-layer-button"
                 }
                 aria-pressed={activeCopperLayerId === layer.id}
-                onClick={() => {
-                  if (layer.id !== activeCopperLayerId && routeStart.current) {
-                    routeStart.current = null;
-                    setRouteAnchor(null);
-                    setError(`Route start cleared. Place a via to connect to ${layer.name}.`);
-                  } else setError(`Active routing layer: ${layer.name}.`);
-                  setActiveCopperLayerId(layer.id);
-                }}
+                onClick={() => changeRoutingLayer(layer.id)}
               >
                 <span />
                 {layer.name}
@@ -2994,7 +2998,7 @@ export function PcbEditor({
         {tool === "place" && previewFootprint ? <p className="pcb-placement-hint">{previewFootprint.name} · {((footprintBounds(previewFootprint).maxX-footprintBounds(previewFootprint).minX)/NM_PER_MM).toFixed(1)} × {((footprintBounds(previewFootprint).maxY-footprintBounds(previewFootprint).minY)/NM_PER_MM).toFixed(1)} mm · Click or drop to place · Esc cancels</p> : viewMode === "2_5d" ? <p className="pcb-placement-hint">Drag a part to move · Drag empty space to orbit · Right-drag to pan · R rotate · F flip · L lock</p> : null}
         <p className="pcb-status" aria-live="polite">
           {error ||
-            `${tool === "route" ? "Route: click start and end points" : tool === "place" ? `Place ${componentType}: click a position` : tool === "via" ? "Place via: click a position" : tool === "graphic" ? "Graphic: click start and end points" : tool === "outline" ? "Outline: drag a vertex handle; edit vertices in Geometry" : tool === "measure" ? "Measure: click two points" : "Select tool · Ctrl-click copper beneath parts"} · ${activeLayer ? `Layer ${activeLayer.name} · ` : ""}Grid ${activeGridNm / NM_PER_MM} mm · Zoom ${Math.round(zoom * 100)}% · ${saving ? "Saving…" : pending.length ? saveMode === "auto" ? "Autosave pending" : "Unsaved draft" : "Saved"}`}
+            `${tool === "route" ? "Route: click waypoints · V adds via at last waypoint · Esc finishes" : tool === "place" ? `Place ${componentType}: click a position` : tool === "via" ? "Place via: click a position" : tool === "graphic" ? "Graphic: click start and end points" : tool === "outline" ? "Outline: drag a vertex handle; edit vertices in Geometry" : tool === "measure" ? "Measure: click two points" : "Select tool · Ctrl-click copper beneath parts"} · ${activeLayer ? `Layer ${activeLayer.name} · ` : ""}Grid ${activeGridNm / NM_PER_MM} mm · Zoom ${Math.round(zoom * 100)}% · ${saving ? "Saving…" : pending.length ? saveMode === "auto" ? "Autosave pending" : "Unsaved draft" : "Saved"}`}
         </p>
       </section>
       <aside className="pcb-properties" id="pcb-board-properties" inert={Boolean(conflict)}>
