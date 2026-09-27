@@ -37,7 +37,7 @@ import { snapRoutePoint } from "./route-snapping";
 import { hitBoardObject, type BoardObjectSelection } from "./board-hit-testing";
 import { routeClearanceIssue, viaClearanceIssue } from "./routing-clearance";
 
-type Tool = "select" | "route" | "place" | "via" | "graphic" | "measure";
+type Tool = "select" | "route" | "place" | "via" | "graphic" | "measure" | "outline";
 type LeftTab = "parts" | "connectivity" | "board";
 type HistoryItem = { board: CanonicalBoard; operations: PcbOperation[]; forward?: PcbOperation[]; inverse?: PcbOperation[]; committed?: boolean; undoOperationIds?: string[] };
 type DraftConflict = { latest: BoardEnvelope; overlappingIds: string[]; message?: string };
@@ -113,6 +113,30 @@ function pointInPolygon(point: PointNm, vertices: PointNm[]) {
   }
   return inside;
 }
+function outlineGeometryIssue(vertices: PointNm[], cutouts: CanonicalBoard["cutouts"]): string | null {
+  if (vertices.length < 3 || vertices.length > 1_000) return "Outline needs 3 to 1,000 vertices.";
+  if (vertices.some(vertex => !Number.isSafeInteger(vertex.x) || !Number.isSafeInteger(vertex.y))) return "Outline coordinates must be safe integer nanometres.";
+  const edges = vertices.map((start, index) => ({ start, end: vertices[(index + 1) % vertices.length] }));
+  if (edges.some(edge => edge.start.x === edge.end.x && edge.start.y === edge.end.y)) return "Outline edges must have nonzero length.";
+  const doubleArea = vertices.reduce((sum, vertex, index) => {
+    const next = vertices[(index + 1) % vertices.length];
+    return sum + vertex.x * next.y - next.x * vertex.y;
+  }, 0);
+  if (Math.abs(doubleArea) < 1) return "Outline must enclose an area.";
+  for (let index = 0; index < edges.length; index += 1) {
+    for (let other = index + 1; other < edges.length; other += 1) {
+      if (other === index + 1 || (index === 0 && other === edges.length - 1)) continue;
+      if (segmentsIntersect(edges[index], edges[other])) return "Outline cannot cross itself.";
+    }
+  }
+  for (const cutout of cutouts ?? []) {
+    if (cutout.vertices.some(vertex => !pointInPolygon(vertex, vertices)) ||
+      cutout.vertices.some(vertex => edges.some(edge => pointToSegmentDistance(vertex, edge) === 0)) ||
+      edges.some(edge => cutout.vertices.some((start, index) => segmentsIntersect(edge, { start, end: cutout.vertices[(index + 1) % cutout.vertices.length] }))))
+      return "Outline must keep every cutout strictly inside it.";
+  }
+  return null;
+}
 function pointToSegmentDistance(point: PointNm, segment: { start: PointNm; end: PointNm }) {
   const dx = segment.end.x - segment.start.x, dy = segment.end.y - segment.start.y;
   if (!dx && !dy) return Math.hypot(point.x - segment.start.x, point.y - segment.start.y);
@@ -145,6 +169,7 @@ function draw(
   gridNm: number,
   routeStart: PointNm | null,
   routePreview: { segments: { start: PointNm; end: PointNm }[]; valid: boolean } | null,
+  outlineEdit: { active: boolean; selectedIndex: number | null; vertices: PointNm[] | null; valid: boolean },
   activeNetId: string | null,
   selectedComponentIds: ReadonlySet<string>,
   selectedBoardObject: BoardObjectSelection | null,
@@ -251,6 +276,27 @@ function draw(
   context.strokeStyle = "#8be3b1";
   context.lineWidth = 2;
   context.stroke();
+  if (outlineEdit.active) {
+    const vertices = outlineEdit.vertices ?? board.outline.vertices;
+    context.save();
+    polygonPath(vertices);
+    context.strokeStyle = outlineEdit.valid ? "#ffd166" : "#ff897d";
+    context.lineWidth = 2;
+    context.setLineDash([7, 5]);
+    context.stroke();
+    context.setLineDash([]);
+    vertices.forEach((vertex, index) => {
+      const p = point(vertex);
+      context.beginPath();
+      context.arc(p.x, p.y, index === outlineEdit.selectedIndex ? 7 : 5, 0, Math.PI * 2);
+      context.fillStyle = index === outlineEdit.selectedIndex ? "#ffd166" : "#f8fafc";
+      context.fill();
+      context.strokeStyle = "#101817";
+      context.lineWidth = 1;
+      context.stroke();
+    });
+    context.restore();
+  }
   for (const zone of board.zones ?? []) {
     polygonPath(zone.outline.vertices);
     context.fillStyle = zone.keepout
@@ -747,6 +793,8 @@ export function PcbEditor({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const routeStart = useRef<PointNm | null>(null);
   const routePreviewRef = useRef<{ segments: { start: PointNm; end: PointNm }[]; valid: boolean } | null>(null);
+  const outlinePreviewRef = useRef<{ vertices: PointNm[]; valid: boolean } | null>(null);
+  const outlineDrag = useRef<{ index: number; origin: PointNm; current: PointNm } | null>(null);
   const renderCanvasRef = useRef<(() => void) | null>(null);
   const previewFrameRef = useRef<number | null>(null);
   const graphicStart = useRef<PointNm | null>(null);
@@ -767,6 +815,7 @@ export function PcbEditor({
   } | null>(null);
   const [envelope, setEnvelope] = useState<BoardEnvelope | null>(null);
   const [outlineVerticesText, setOutlineVerticesText] = useState("");
+  const [outlineTextDirty, setOutlineTextDirty] = useState(false);
   const [tool, setTool] = useState<Tool>("select");
   const [componentType, setComponentType] = useState("resistor");
   const [placeFromCatalog, setPlaceFromCatalog] = useState(false);
@@ -812,6 +861,7 @@ export function PcbEditor({
   const [undo, setUndo] = useState<HistoryItem[]>([]);
   const [redo, setRedo] = useState<HistoryItem[]>([]);
   const [routeAnchor, setRouteAnchor] = useState<PointNm | null>(null);
+  const [selectedOutlineVertex, setSelectedOutlineVertex] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveMode, setSaveMode] = useState<"auto" | "manual">("auto");
@@ -837,6 +887,9 @@ export function PcbEditor({
   }, [catalogFootprints, catalogFootprintVersionId]);
   const previewFootprint = placeFromCatalog && !dragComponent ? catalogPreviewFootprint : envelope?.board.footprint_definitions.find(f => dragComponent ? f.id === dragComponent.footprint_id : f.name.startsWith(`${componentType}_`));
   const airwires = useMemo(() => envelope ? airwiresForBoard(envelope.board, envelope.connectivity) : [], [envelope]);
+  useEffect(() => {
+    if (envelope && !outlineTextDirty) setOutlineVerticesText(JSON.stringify(envelope.board.outline.vertices, null, 2));
+  }, [envelope, outlineTextDirty]);
   useEffect(() => { if (conflict) conflictDialogRef.current?.focus(); }, [conflict]);
   useEffect(() => {
     let live = true;
@@ -960,6 +1013,7 @@ export function PcbEditor({
         activeGridNm,
         routeAnchor,
         routePreviewRef.current,
+        { active: tool === "outline", selectedIndex: selectedOutlineVertex, vertices: outlinePreviewRef.current?.vertices ?? null, valid: outlinePreviewRef.current?.valid ?? true },
         activeNetId,
         selectedComponentIds,
         selectedBoardObject,
@@ -996,6 +1050,7 @@ export function PcbEditor({
     pan,
     activeGridNm,
     routeAnchor,
+    selectedOutlineVertex,
     activeNetId,
     selectedComponentIds,
     selectedBoardObject,
@@ -1022,6 +1077,14 @@ export function PcbEditor({
     }
   }, [tool, routeAnchor]);
   useEffect(() => {
+    if (tool !== "outline") {
+      outlineDrag.current = null;
+      outlinePreviewRef.current = null;
+      setSelectedOutlineVertex(null);
+      schedulePreviewRender();
+    }
+  }, [tool]);
+  useEffect(() => {
     const move = (event: globalThis.PointerEvent) => {
       const drag = panDrag.current;
       if (drag)
@@ -1045,6 +1108,8 @@ export function PcbEditor({
       if (event.key !== "Escape") return;
       componentDrag.current = null;
       setPreviewPoint(null);
+      outlineDrag.current = null;
+      outlinePreviewRef.current = null;
       setTool("select");
       if (routeStart.current || graphicStart.current) {
         routeStart.current = null;
@@ -1436,6 +1501,23 @@ export function PcbEditor({
     setError(`Queued ${component.name} v${component.version} as ${reference}.`);
     return true;
   }
+  function queueOutlineVertices(vertices: PointNm[]) {
+    if (!envelope) return false;
+    const issue = outlineGeometryIssue(vertices, envelope.board.cutouts);
+    if (issue) { setError(issue); return false; }
+    setOutlineTextDirty(false);
+    if (vertices.every((vertex, index) => vertex.x === envelope.board.outline.vertices[index]?.x && vertex.y === envelope.board.outline.vertices[index]?.y) && vertices.length === envelope.board.outline.vertices.length) return true;
+    const operation: PcbOperation = {
+      operation_id: uuid(),
+      operation_version: 1,
+      type: "edit_board_outline",
+      payload: { vertices, cutouts: envelope.board.cutouts ?? [] },
+    };
+    enqueue(operation, { ...envelope.board, outline: { vertices } });
+    setOutlineVerticesText(JSON.stringify(vertices, null, 2));
+    setError("Board outline queued for validation and save.");
+    return true;
+  }
   function queueOutline() {
     if (!envelope) return;
     try {
@@ -1454,14 +1536,7 @@ export function PcbEditor({
           );
         return { x: point.x, y: point.y };
       });
-      const operation: PcbOperation = {
-        operation_id: uuid(),
-        operation_version: 1,
-        type: "edit_board_outline",
-        payload: { vertices, cutouts: envelope.board.cutouts ?? [] },
-      };
-      enqueue(operation, { ...envelope.board, outline: { vertices } });
-      setError("Board outline queued for validation and save.");
+      queueOutlineVertices(vertices);
     } catch (cause) {
       setError(
         cause instanceof Error ? cause.message : "The outline is invalid.",
@@ -1505,6 +1580,17 @@ export function PcbEditor({
     if (!envelope) return;
     const point = canvasPoint(event);
     if (!point) return;
+    if (tool === "outline") {
+      const raw = canvasPoint(event, "raw");
+      if (!raw) return;
+      const rect = event.currentTarget.getBoundingClientRect(), bounds = boardSize(envelope.board);
+      const scale = Math.min(rect.width / Math.max(1, bounds.maxX - bounds.minX), rect.height / Math.max(1, bounds.maxY - bounds.minY)) * 0.8 * zoom;
+      const index = envelope.board.outline.vertices.findIndex(vertex => Math.hypot(vertex.x - raw.x, vertex.y - raw.y) <= 10 / scale);
+      outlineDrag.current = index < 0 ? null : { index, origin: envelope.board.outline.vertices[index], current: envelope.board.outline.vertices[index] };
+      setSelectedOutlineVertex(index < 0 ? null : index);
+      setError(index < 0 ? "Select an outline handle to drag it." : `Vertex ${index + 1} selected. Drag to move; use the Geometry controls to insert or remove vertices.`);
+      return;
+    }
     if (tool === "measure") {
       if (!measureStart.current) {
         measureStart.current = point;
@@ -1650,6 +1736,7 @@ export function PcbEditor({
   }
   function continuePointerTool(point: PointNm) {
     if (!envelope) return;
+    if (tool === "outline") { setError("Use the 2D canvas to edit outline vertices."); return; }
     if (tool === "measure") {
       if (!measureStart.current) { measureStart.current = point; setMeasurement(null); setError("Measurement: choose the end point."); }
       else { const start = measureStart.current; measureStart.current = null; setMeasurement({start,end:point}); setError(`Measured ${(Math.hypot(point.x-start.x,point.y-start.y)/NM_PER_MM).toFixed(3)} mm.`); }
@@ -1811,6 +1898,14 @@ export function PcbEditor({
   function pointerMove(event: PointerEvent<HTMLCanvasElement>) {
     const point = canvasPoint(event);
     if (!point) return;
+    if (tool === "outline" && outlineDrag.current && envelope) {
+      const drag = outlineDrag.current;
+      drag.current = point;
+      const vertices = envelope.board.outline.vertices.map((vertex, index) => index === drag.index ? point : vertex);
+      outlinePreviewRef.current = { vertices, valid: !outlineGeometryIssue(vertices, envelope.board.cutouts) };
+      schedulePreviewRender();
+      return;
+    }
     if (componentDrag.current) {
       const drag = componentDrag.current;
       const preview = { x: Math.round((point.x-drag.offset.x)/activeGridNm)*activeGridNm, y: Math.round((point.y-drag.offset.y)/activeGridNm)*activeGridNm };
@@ -1844,6 +1939,17 @@ export function PcbEditor({
   function pointerUp(event: PointerEvent<HTMLCanvasElement>) {
     if (event.currentTarget.hasPointerCapture(event.pointerId))
       event.currentTarget.releasePointerCapture(event.pointerId);
+    if (tool === "outline" && outlineDrag.current && envelope) {
+      const drag = outlineDrag.current;
+      outlineDrag.current = null;
+      outlinePreviewRef.current = null;
+      schedulePreviewRender();
+      if (drag.current.x !== drag.origin.x || drag.current.y !== drag.origin.y) {
+        const vertices = envelope.board.outline.vertices.map((vertex, index) => index === drag.index ? drag.current : vertex);
+        queueOutlineVertices(vertices);
+      }
+      return;
+    }
     if (componentDrag.current) {
       const selectorBounds = componentsSelectorRef.current?.getBoundingClientRect();
       if (
@@ -2533,6 +2639,13 @@ export function PcbEditor({
             Graphic
           </button>
           <button
+            className={tool === "outline" ? "pcb-tool active" : "pcb-tool"}
+            aria-pressed={tool === "outline"}
+            onClick={() => { setViewMode("2d"); setTool("outline"); setLeftTab("board"); }}
+          >
+            Outline
+          </button>
+          <button
             className={tool === "measure" ? "pcb-tool active" : "pcb-tool"}
             onClick={() => {
               measureStart.current = null;
@@ -2860,7 +2973,7 @@ export function PcbEditor({
             onPointerDown={pointerDown}
             onPointerMove={pointerMove}
             onPointerUp={pointerUp}
-            onPointerCancel={() => { componentDrag.current = null; setPreviewPoint(null); selectionDrag.current = null; setSelectionBox(null); }}
+            onPointerCancel={() => { componentDrag.current = null; setPreviewPoint(null); selectionDrag.current = null; setSelectionBox(null); outlineDrag.current = null; outlinePreviewRef.current = null; schedulePreviewRender(); }}
             onPointerLeave={() => { if (!componentDrag.current) setPreviewPoint(null); routePreviewRef.current = null; schedulePreviewRender(); }}
             onDragOver={(event) => { if (!event.dataTransfer.types.includes("application/x-pcb-component")) return; event.preventDefault(); setPreviewPoint(canvasPoint(event)); }}
             onDragLeave={() => setPreviewPoint(null)}
@@ -2873,7 +2986,7 @@ export function PcbEditor({
         {tool === "place" && previewFootprint ? <p className="pcb-placement-hint">{previewFootprint.name} · {((footprintBounds(previewFootprint).maxX-footprintBounds(previewFootprint).minX)/NM_PER_MM).toFixed(1)} × {((footprintBounds(previewFootprint).maxY-footprintBounds(previewFootprint).minY)/NM_PER_MM).toFixed(1)} mm · Click or drop to place · Esc cancels</p> : viewMode === "2_5d" ? <p className="pcb-placement-hint">Drag a part to move · Drag empty space to orbit · Right-drag to pan · R rotate · F flip · L lock</p> : null}
         <p className="pcb-status" aria-live="polite">
           {error ||
-            `${tool === "route" ? "Route: click start and end points" : tool === "place" ? `Place ${componentType}: click a position` : tool === "via" ? "Place via: click a position" : tool === "graphic" ? "Graphic: click start and end points" : tool === "measure" ? "Measure: click two points" : "Select tool · Ctrl-click copper beneath parts"} · ${activeLayer ? `Layer ${activeLayer.name} · ` : ""}Grid ${activeGridNm / NM_PER_MM} mm · Zoom ${Math.round(zoom * 100)}% · ${saving ? "Saving…" : pending.length ? saveMode === "auto" ? "Autosave pending" : "Unsaved draft" : "Saved"}`}
+            `${tool === "route" ? "Route: click start and end points" : tool === "place" ? `Place ${componentType}: click a position` : tool === "via" ? "Place via: click a position" : tool === "graphic" ? "Graphic: click start and end points" : tool === "outline" ? "Outline: drag a vertex handle; edit vertices in Geometry" : tool === "measure" ? "Measure: click two points" : "Select tool · Ctrl-click copper beneath parts"} · ${activeLayer ? `Layer ${activeLayer.name} · ` : ""}Grid ${activeGridNm / NM_PER_MM} mm · Zoom ${Math.round(zoom * 100)}% · ${saving ? "Saving…" : pending.length ? saveMode === "auto" ? "Autosave pending" : "Unsaved draft" : "Saved"}`}
         </p>
       </section>
       <aside className="pcb-properties" id="pcb-board-properties" inert={Boolean(conflict)}>
@@ -2928,13 +3041,41 @@ export function PcbEditor({
         <h2>Geometry</h2>
         <div className="pcb-geometry">
           <label className="field">
+            <span>Outline vertex</span>
+            <select
+              aria-label="Selected outline vertex"
+              value={selectedOutlineVertex ?? ""}
+              onChange={(event) => { setSelectedOutlineVertex(event.target.value === "" ? null : Number(event.target.value)); setTool("outline"); setViewMode("2d"); }}
+            >
+              <option value="">Choose a vertex</option>
+              {envelope.board.outline.vertices.map((vertex, index) => (
+                <option key={index} value={index}>{index + 1}: {(vertex.x / NM_PER_MM).toFixed(3)}, {(vertex.y / NM_PER_MM).toFixed(3)} mm</option>
+              ))}
+            </select>
+          </label>
+          <div className="pcb-object-actions">
+            <button className="pcb-tool" type="button" disabled={selectedOutlineVertex === null || !envelope.board.outline.vertices[selectedOutlineVertex] || envelope.board.outline.vertices.length >= 1_000} onClick={() => {
+              if (selectedOutlineVertex === null) return;
+              const vertices = envelope.board.outline.vertices;
+              const current = vertices[selectedOutlineVertex], next = vertices[(selectedOutlineVertex + 1) % vertices.length];
+              if (!current || !next) return;
+              const midpoint = { x: Math.round((current.x + next.x) / 2), y: Math.round((current.y + next.y) / 2) };
+              if (queueOutlineVertices([...vertices.slice(0, selectedOutlineVertex + 1), midpoint, ...vertices.slice(selectedOutlineVertex + 1)])) setSelectedOutlineVertex(selectedOutlineVertex + 1);
+            }}>Insert midpoint after vertex</button>
+            <button className="pcb-tool" type="button" disabled={selectedOutlineVertex === null || !envelope.board.outline.vertices[selectedOutlineVertex] || envelope.board.outline.vertices.length <= 3} onClick={() => {
+              if (selectedOutlineVertex === null) return;
+              queueOutlineVertices(envelope.board.outline.vertices.filter((_, index) => index !== selectedOutlineVertex));
+              setSelectedOutlineVertex(null);
+            }}>Remove vertex</button>
+          </div>
+          <label className="field">
             <span>
               Outline vertices <em>integer nm JSON</em>
             </span>
             <textarea
               aria-label="Board outline vertices in nanometres"
               value={outlineVerticesText}
-              onChange={(event) => setOutlineVerticesText(event.target.value)}
+              onChange={(event) => { setOutlineVerticesText(event.target.value); setOutlineTextDirty(true); }}
               spellCheck={false}
             />
           </label>

@@ -101,6 +101,10 @@ class Polygon:
 
     def is_simple(self) -> bool:
         edges = self.edges()
+        if any(edge.start == edge.end for edge in edges):
+            return False
+        if sum(first.x * second.y - second.x * first.y for first, second in zip(self.vertices, self.vertices[1:] + self.vertices[:1])) == 0:
+            return False
         for i, first in enumerate(edges):
             for j, second in enumerate(edges[i + 1 :], i + 1):
                 if j == i + 1 or (i == 0 and j == len(edges) - 1):

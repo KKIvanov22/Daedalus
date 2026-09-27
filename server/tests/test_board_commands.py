@@ -254,6 +254,14 @@ class BoardCommandTests(unittest.TestCase):
         operation = self.operation("edit_board_outline", {"vertices": [{"x": 0, "y": 0}, {"x": 10, "y": 10}, {"x": 0, "y": 10}, {"x": 10, "y": 0}]})
         with self.assertRaises(CommandError): apply_operations(self.board, [operation])
 
+    def test_rejects_degenerate_outline_edges_and_area(self) -> None:
+        for vertices in (
+            [{"x": 0, "y": 0}, {"x": 10, "y": 0}, {"x": 10, "y": 0}, {"x": 0, "y": 10}],
+            [{"x": 0, "y": 0}, {"x": 10, "y": 0}, {"x": 20, "y": 0}],
+        ):
+            with self.subTest(vertices=vertices), self.assertRaises(CommandError):
+                apply_operations(self.board, [self.operation("edit_board_outline", {"vertices": vertices})])
+
     def test_preserves_cutouts_when_only_outline_vertices_are_updated(self) -> None:
         self.board.cutouts = [Polygon((Point2D(40_000_000, 30_000_000), Point2D(60_000_000, 30_000_000), Point2D(60_000_000, 50_000_000), Point2D(40_000_000, 50_000_000)))]
         operation = self.operation("edit_board_outline", {"vertices": [{"x": 0, "y": 0}, {"x": 120_000_000, "y": 0}, {"x": 120_000_000, "y": 80_000_000}, {"x": 0, "y": 80_000_000}]})
