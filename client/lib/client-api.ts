@@ -1,3 +1,4 @@
+import { browserSessionFetch, SessionCoordinationError } from "./session-coordinator";
 import type {
   BoardEnvelope,
   DcSimulationResult,
@@ -27,14 +28,10 @@ export class ClientApiError extends Error {
 async function request<T>(path: string, init?: RequestInit) {
   let response: Response;
   try {
-    response = await fetch(path, {
-      ...init,
-      credentials: "same-origin",
-      headers: { Accept: "application/json", ...init?.headers },
-    });
-  } catch {
+    response = await browserSessionFetch(path, init);
+  } catch (error) {
     throw new ClientApiError(
-      "Unable to reach the application. Please check your connection.",
+      error instanceof SessionCoordinationError ? error.message : "Unable to reach the application. Please check your connection.",
       503,
     );
   }

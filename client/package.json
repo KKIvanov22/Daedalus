@@ -6,6 +6,8 @@
     "dev": "next dev",
     "start": "next start",
     "lint": "eslint",
+    "test": "node --experimental-strip-types --test components/*.test.mts lib/*.test.mts",
+    "test:session": "node --experimental-strip-types scripts/test-session-workflow.mjs",
     "normalize:mcu-assets": "node scripts/vrml_to_glb.mjs assets/mcu-sources/raspberry-pi-pico-v1.wrl public/models/mcu/raspberry-pi-pico-v1.glb && node scripts/vrml_to_glb.mjs assets/mcu-sources/arduino-nano-v1.wrl public/models/mcu/arduino-nano-v1.glb",
     "validate:mcu-assets": "node scripts/validate-mcu-assets.mjs",
     "build": "npm run validate:mcu-assets && next build"

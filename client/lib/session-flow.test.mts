@@ -25,6 +25,15 @@ test("normal browser access-cookie expiry refreshes before sending the operation
   assert.deepEqual(events, ["refresh:refresh", "update", "request:renewed-access"]);
 });
 
+test("ordinary API handlers never rotate or clear shared browser cookies", async () => {
+  const { actions, events } = fixture();
+  await assert.rejects(fetchWithSession({ refreshToken: "refresh" }, actions, false), { status: 401 });
+  assert.equal(events.length, 0);
+  actions.request = async token => { events.push(`request:${token}`); throw new BackendError("Expired", 401); };
+  await assert.rejects(fetchWithSession({ accessToken: "expired", refreshToken: "refresh" }, actions, false), { status: 401 });
+  assert.deepEqual(events, ["request:expired"]);
+});
+
 test("valid access works without requiring a refresh cookie", async () => {
   const { actions, events } = fixture();
   assert.equal(await fetchWithSession({ accessToken: "valid" }, actions), "ok");

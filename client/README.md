@@ -1,5 +1,13 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## Session safety and regression checks
+
+The workspace requires a current browser with Web Locks and local storage, served over HTTPS (loopback HTTP is supported for development). Tokens stay in HttpOnly cookies. Ordinary API handlers never rotate cookies; the browser coordinates session renewal across tabs through `/api/auth/session`. Healthy requests share a lock and remain concurrent. Renewal, login, and logout hold an exclusive lock. A non-secret generation marker prevents queued operations from crossing a login/logout boundary. This coordination is not an authorization boundary: every backend operation still verifies the access token and resource ownership.
+
+Run `npm test`, `npm run lint`, and `npx tsc --noEmit` before committing. With the local Docker stack running, `npm run test:session` exercises expiry, concurrent renewal, replay rejection, and logout through the real API. It creates one isolated QA account per run and never prints or stores its credentials. It refuses non-loopback targets.
+
+For a browser expiry regression, run `node scripts/session-test-proxy.mjs` in an interactive terminal. Open `http://127.0.0.2:3100` and sign into a QA account. This loopback-only proxy gives access cookies a two-second lifetime without changing backend TTLs or the regular app's cookies. Open two tabs, wait at least three seconds, reload both, and verify the board, settings, and validation still work. Sign out in one tab and verify the other cannot save under the ended session. Type `q` in the proxy terminal to stop it. Never deploy this test proxy.
+
 ## Getting Started
 
 First, run the development server:

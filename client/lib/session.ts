@@ -56,7 +56,7 @@ async function refreshSession(refreshToken: string) {
   });
 }
 
-export async function authorizedBackendFetch(path: string, init: RequestInit, response: NextResponse) {
+export async function authorizedBackendFetch(path: string, init: RequestInit, response: NextResponse, allowRefresh = false) {
   const tokens = await tokensFromCookies();
   return fetchWithSession(tokens, {
     request: (accessToken) => {
@@ -67,5 +67,5 @@ export async function authorizedBackendFetch(path: string, init: RequestInit, re
     refresh: refreshSession,
     update: (refreshed) => setSessionCookies(response, refreshed),
     clear: () => clearSessionCookies(response),
-  });
+  }, allowRefresh);
 }

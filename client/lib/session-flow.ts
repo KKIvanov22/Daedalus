@@ -10,7 +10,7 @@ type SessionActions<T> = {
 };
 
 /** A missing access cookie is normal expiry, not proof that the session ended. */
-export async function fetchWithSession<T>(tokens: SessionTokens, actions: SessionActions<T>): Promise<T> {
+export async function fetchWithSession<T>(tokens: SessionTokens, actions: SessionActions<T>, allowRefresh = true): Promise<T> {
   if (tokens.accessToken) {
     try {
       return await actions.request(tokens.accessToken);
@@ -18,7 +18,7 @@ export async function fetchWithSession<T>(tokens: SessionTokens, actions: Sessio
       if (!(error instanceof BackendError) || error.status !== 401) throw error;
     }
   }
-  if (!tokens.refreshToken) throw new BackendError("Please sign in to continue.", 401);
+  if (!allowRefresh || !tokens.refreshToken) throw new BackendError("Please renew your session to continue.", 401);
   let refreshed: TokenResponse;
   try {
     refreshed = await actions.refresh(tokens.refreshToken);

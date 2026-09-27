@@ -1,10 +1,40 @@
 /** Live local-stack regression. Creates one isolated QA account; never logs credentials. */
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
+import { coordinatedSessionFetch } from "../lib/session-coordinator.ts";
 
 const base = new URL(process.env.SESSION_TEST_ORIGIN ?? "http://127.0.0.1:3000");
 if (!["127.0.0.1", "localhost", "[::1]"].includes(base.hostname)) throw new Error("Session regression is restricted to a local test stack.");
 const jar = new Map();
+const waiters = [];
+let readers = 0, writing = false, generation = "initial", rotations = 0;
+function drain() {
+  if (writing) return;
+  while (waiters.length) {
+    const job = waiters[0];
+    if (job.mode === "exclusive" && readers) return;
+    waiters.shift();
+    if (job.mode === "exclusive") writing = true;
+    else readers++;
+    Promise.resolve().then(job.action).then(job.resolve, job.reject).finally(() => {
+      if (job.mode === "exclusive") writing = false;
+      else readers--;
+      drain();
+    });
+    if (writing) return;
+  }
+}
+const transport = {
+  lock: (mode, action) => new Promise((resolve, reject) => { waiters.push({ mode, action, resolve, reject }); drain(); }),
+  generation: () => generation,
+  changed: () => { generation = randomUUID(); },
+  send: async (path, options) => {
+    const response = await request(path, options);
+    if (path === "/api/auth/session" && response.headers.getSetCookie().some(cookie => cookie.startsWith("pcb_refresh=") && !/Max-Age=0/i.test(cookie))) rotations++;
+    applyCookies(response);
+    return response;
+  },
+};
 function applyCookies(response, target = jar) {
   for (const cookie of response.headers.getSetCookie()) {
     const pair = cookie.split(";", 1)[0], separator = pair.indexOf("=");
@@ -42,11 +72,14 @@ assert.notEqual(jar.get("pcb_refresh"), initialRefresh);
 jar.delete("pcb_access");
 const oldRefresh = jar.get("pcb_refresh");
 const denied = await request(`/api/boards/${randomUUID()}`);
-assert.equal(denied.status, 404, "A nonexistent/unowned board must remain inaccessible");
+assert.equal(denied.status, 401, "Ordinary handlers must request renewal without rotating shared cookies");
 assert.equal(denied.headers.get("Cache-Control"), "no-store");
-applyCookies(denied);
-assert.ok(jar.has("pcb_access"), "Error response dropped the rotated access cookie");
-assert.notEqual(jar.get("pcb_refresh"), oldRefresh, "Error response dropped the rotated refresh cookie");
+assert.equal(denied.headers.getSetCookie().length, 0);
+assert.equal(jar.get("pcb_refresh"), oldRefresh);
+const results = await Promise.all(Array.from({ length: 12 }, (_, index) => coordinatedSessionFetch(index % 2 ? "/api/projects" : "/api/auth/preferences", undefined, { ...transport })));
+assert.ok(results.every(result => result.status === 200), "Parallel expired-access requests must all recover");
+assert.equal(rotations, 1, "Parallel requests rotated more than once");
+assert.equal((await request(`/api/boards/${randomUUID()}`)).status, 404, "Unavailable boards must remain inaccessible");
 assert.equal((await request("/api/auth/session")).status, 200, "Session must survive a downstream error");
 
 jar.set("pcb_access", "invalid-access-token");
@@ -65,4 +98,4 @@ const logout = await request("/api/auth/logout", { method: "POST" });
 assert.equal(logout.status, 204);
 applyCookies(logout);
 assert.equal(jar.size, 0);
-console.log("PASS: expired/missing access cookie, refresh rotation, error-response cookies, access recovery, replay rejection, logout.");
+console.log("PASS: access-cookie expiry, 12 concurrent requests with one rotation, access recovery, replay rejection, logout.");
