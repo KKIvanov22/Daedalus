@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from math import ceil
 
 from .board import Board, PadTerminal, Trace, Via
-from .geometry import BoundingBox, LineSegment, SpatialIndex
+from .geometry import BoundingBox, SpatialIndex
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +42,17 @@ def _trace_bounds(trace: Trace) -> BoundingBox:
     return BoundingBox.from_points(point for segment in trace.segments for point in (segment.start, segment.end))
 
 
+def copper_bounds(item: Trace | PadTerminal | Via, *, include_drill: bool = False) -> BoundingBox:
+    """Conservative integer bounds including the copper's physical extent."""
+    if isinstance(item, Trace):
+        bounds, radius = _trace_bounds(item), (item.width_nm + 1) // 2
+    else:
+        bounds = BoundingBox(item.position.x, item.position.y, item.position.x, item.position.y)
+        radius = item.radius_nm if isinstance(item, PadTerminal) else (max(item.diameter_nm, item.drill_nm if include_drill else 0) + 1) // 2
+    radius = max(0, radius)
+    return BoundingBox(bounds.min_x - radius, bounds.min_y - radius, bounds.max_x + radius, bounds.max_y + radius)
+
+
 def _trace_touches_terminal(trace: Trace, terminal: PadTerminal) -> bool:
     return any(segment.distance_to_point(terminal.position) <= terminal.radius_nm + trace.width_nm / 2 for segment in trace.segments)
 
@@ -58,11 +68,12 @@ def _trace_touches_via(trace: Trace, via: Via) -> bool:
 
 def analyze_connectivity(board: Board) -> ConnectivityResult:
     """Build copper islands and report expected opens and electrically touching nets."""
-    objects: list[tuple[uuid.UUID, object, set[uuid.UUID]]] = []
+    objects: list[tuple[uuid.UUID, Trace | PadTerminal | Via, set[uuid.UUID]]] = []
     for terminal in board.terminals:
         objects.append((terminal.id, terminal, set(terminal.layer_ids)))
     for trace in board.traces:
-        objects.append((trace.id, trace, {trace.layer_id}))
+        if trace.segments:
+            objects.append((trace.id, trace, {trace.layer_id}))
     for via in board.vias:
         start = board.layer(via.start_layer_id)
         end = board.layer(via.end_layer_id)
@@ -71,16 +82,17 @@ def analyze_connectivity(board: Board) -> ConnectivityResult:
             objects.append((via.id, via, {layer.id for layer in board.layers if ordered[0] <= layer.order <= ordered[1] and layer.kind.value.startswith("copper")}))
 
     union = _UnionFind([item[0] for item in objects])
-    max_radius = max((item.radius_nm if isinstance(item, PadTerminal) else item.diameter_nm / 2 if isinstance(item, Via) else item.width_nm / 2 for _, item, _ in objects), default=0)
     index: dict[uuid.UUID, SpatialIndex] = {}
-    for identifier, item, layers in objects:
-        if isinstance(item, Trace): bounds = _trace_bounds(item)
-        elif isinstance(item, (PadTerminal, Via)): bounds = BoundingBox(item.position.x - item.radius_nm if isinstance(item, PadTerminal) else item.position.x - item.diameter_nm // 2, item.position.y - item.radius_nm if isinstance(item, PadTerminal) else item.position.y - item.diameter_nm // 2, item.position.x + item.radius_nm if isinstance(item, PadTerminal) else item.position.x + item.diameter_nm // 2, item.position.y + item.radius_nm if isinstance(item, PadTerminal) else item.position.y + item.diameter_nm // 2)
-        else: continue
+    bounds_by_id = {identifier: copper_bounds(item) for identifier, item, _ in objects}
+    for ordinal, (identifier, item, layers) in enumerate(objects):
         for layer_id in layers:
-            layer_index = index.setdefault(layer_id, SpatialIndex())
-            radius = item.radius_nm if isinstance(item, PadTerminal) else item.diameter_nm / 2 if isinstance(item, Via) else item.width_nm / 2
-            for candidate_id, candidate in ((value[0], value[1]) for value in layer_index.query(bounds, ceil(radius + max_radius))):
+            index.setdefault(layer_id, SpatialIndex()).insert(bounds_by_id[identifier], (ordinal, identifier, item))
+    for ordinal, (identifier, item, layers) in enumerate(objects):
+        checked: set[uuid.UUID] = set()
+        for layer_id in layers:
+            for candidate_ordinal, candidate_id, candidate in index[layer_id].query(bounds_by_id[identifier]):
+                if candidate_ordinal >= ordinal or candidate_id in checked: continue
+                checked.add(candidate_id)
                 if isinstance(item, Trace) and isinstance(candidate, Trace): touch = _traces_touch(item, candidate)
                 elif isinstance(item, Trace) and isinstance(candidate, PadTerminal): touch = _trace_touches_terminal(item, candidate)
                 elif isinstance(candidate, Trace) and isinstance(item, PadTerminal): touch = _trace_touches_terminal(candidate, item)
@@ -92,7 +104,6 @@ def analyze_connectivity(board: Board) -> ConnectivityResult:
                     touch = (item.position.x - candidate.position.x) ** 2 + (item.position.y - candidate.position.y) ** 2 <= (ra + rb) ** 2
                 else: touch = False
                 if touch: union.union(identifier, candidate_id)
-            layer_index.insert(bounds, (identifier, item))
 
     groups: dict[uuid.UUID, set[uuid.UUID]] = {}
     for identifier, _, _ in objects:
@@ -105,11 +116,9 @@ def analyze_connectivity(board: Board) -> ConnectivityResult:
         expected = [identifier for identifier in net.terminal_ids if identifier in terminal_by_id]
         if len(expected) > 1 and len({island_of.get(identifier) for identifier in expected}) > 1:
             issues.append(ConnectivityIssue("open_net", tuple(expected), (net.id,)))
+    net_by_entity = {identifier: item.net_id for identifier, item, _ in objects}
     for island in islands:
-        net_ids = {terminal_by_id[identifier].net_id for identifier in island if identifier in terminal_by_id and terminal_by_id[identifier].net_id}
-        trace_nets = {trace.net_id for trace in board.traces if trace.id in island}
-        via_nets = {via.net_id for via in board.vias if via.id in island}
-        net_ids.update(trace_nets); net_ids.update(via_nets)
+        net_ids = {net_by_entity[identifier] for identifier in island if net_by_entity[identifier] is not None}
         if len(net_ids) > 1:
             issues.append(ConnectivityIssue("short_nets", tuple(sorted(island, key=str)), tuple(sorted(net_ids, key=str))))
     return ConnectivityResult(islands, tuple(issues))

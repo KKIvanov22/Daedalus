@@ -115,12 +115,49 @@ class Polygon:
 
 
 class SpatialIndex:
-    """Dependency-free per-layer broad phase index; exact checks stay in rules."""
+    """Batch-built bounding-volume tree; queries retain insertion order.
+
+    Insertions invalidate the tree. Populate the index before querying to avoid
+    repeated rebuilds. Exact geometry and layer checks remain with callers.
+    """
     def __init__(self) -> None:
         self._entries: list[tuple[BoundingBox, object]] = []
+        self._root: _SpatialNode | None = None
 
     def insert(self, bounds: BoundingBox, value: object) -> None:
         self._entries.append((bounds, value))
+        self._root = None
 
     def query(self, bounds: BoundingBox, padding: int = 0) -> list[object]:
-        return [value for candidate, value in self._entries if candidate.intersects(bounds, padding)]
+        if not self._entries:
+            return []
+        if self._root is None:
+            self._root = self._build(list(range(len(self._entries))))
+        matches: list[int] = []
+        pending = [self._root]
+        while pending:
+            node = pending.pop()
+            if not node.bounds.intersects(bounds, padding):
+                continue
+            if node.indices is not None:
+                matches.extend(index for index in node.indices if self._entries[index][0].intersects(bounds, padding))
+            else:
+                pending.extend(node.children)
+        return [self._entries[index][1] for index in sorted(matches)]
+
+    def _build(self, indices: list[int]) -> "_SpatialNode":
+        boxes = [self._entries[index][0] for index in indices]
+        bounds = BoundingBox(min(box.min_x for box in boxes), min(box.min_y for box in boxes), max(box.max_x for box in boxes), max(box.max_y for box in boxes))
+        if len(indices) <= 8:
+            return _SpatialNode(bounds, tuple(indices), ())
+        horizontal = bounds.max_x - bounds.min_x >= bounds.max_y - bounds.min_y
+        indices.sort(key=lambda index: self._entries[index][0].min_x + self._entries[index][0].max_x if horizontal else self._entries[index][0].min_y + self._entries[index][0].max_y)
+        midpoint = len(indices) // 2
+        return _SpatialNode(bounds, None, (self._build(indices[:midpoint]), self._build(indices[midpoint:])))
+
+
+@dataclass(frozen=True, slots=True)
+class _SpatialNode:
+    bounds: BoundingBox
+    indices: tuple[int, ...] | None
+    children: tuple["_SpatialNode", ...]
