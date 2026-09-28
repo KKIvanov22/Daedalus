@@ -38,6 +38,8 @@ import { routeSegments, type RouteAngle } from "./route-geometry";
 import { hitBoardObject, type BoardObjectSelection } from "./board-hit-testing";
 import { routeClearanceIssue, viaClearanceIssue } from "./routing-clearance";
 import { buildIssueTargets, resolveIssueTarget, type IssueTarget } from "./issue-navigation";
+import { EditorCommandPalette } from "./editor-command-palette";
+import { editorCommands, type EditorCommandId } from "./editor-commands";
 
 type Tool = "select" | "route" | "place" | "via" | "graphic" | "measure" | "outline";
 type LeftTab = "parts" | "connectivity" | "board";
@@ -815,6 +817,7 @@ export function PcbEditor({
   const [pan, setPan] = useState<PanOffset>({ x: 0, y: 0 });
   const [gridMm, setGridMm] = useState("0.1");
   const [showMobileProperties, setShowMobileProperties] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const gridNm = Math.round(Number(gridMm) * NM_PER_MM);
   const activeGridNm = Number.isSafeInteger(gridNm) && gridNm >= 1_000 && gridNm <= 10_000_000 ? gridNm : 100_000;
   const [activeNetId, setActiveNetId] = useState<string | null>(null);
@@ -1092,7 +1095,7 @@ export function PcbEditor({
   }, []);
   useEffect(() => {
     const cancelTransientTool = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || commandPaletteOpen) return;
       componentDrag.current = null;
       setPreviewPoint(null);
       outlineDrag.current = null;
@@ -1111,7 +1114,7 @@ export function PcbEditor({
     };
     window.addEventListener("keydown", cancelTransientTool);
     return () => window.removeEventListener("keydown", cancelTransientTool);
-  }, [measurement]);
+  }, [measurement, commandPaletteOpen]);
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !envelope) return;
@@ -1991,6 +1994,11 @@ export function PcbEditor({
   }
   const keyDown = useCallback(
     (event: globalThis.KeyboardEvent) => {
+      if (!conflict && (event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        if (!event.repeat) setCommandPaletteOpen(true);
+        return;
+      }
       const target = event.target;
       if (
         target instanceof HTMLElement &&
@@ -2499,6 +2507,25 @@ export function PcbEditor({
   function confirmLeave() {
     return pendingRef.current.length === 0 || window.confirm("This board has unsaved edits. Leave the editor and keep the browser draft?");
   }
+  function runEditorCommand(id: EditorCommandId) {
+    switch (id) {
+      case "tool.select": setTool("select"); break;
+      case "tool.place": setTool("place"); break;
+      case "tool.route": setTool("route"); break;
+      case "tool.via": setTool("via"); break;
+      case "tool.outline": setViewMode("2d"); setTool("outline"); setLeftTab("board"); break;
+      case "tool.measure": setMeasurement(null); setTool("measure"); break;
+      case "board.save": void save(); break;
+      case "board.validate": void validate(); break;
+      case "history.undo": undoEdit(); break;
+      case "history.redo": redoEdit(); break;
+      case "view.toggle3D": setViewMode(mode => mode === "2d" ? "2_5d" : "2d"); break;
+      case "view.fit": fitBoard(); break;
+      case "view.zoomIn": changeZoom(1.25); break;
+      case "view.zoomOut": changeZoom(1 / 1.25); break;
+      default: { const unreachable: never = id; throw new Error(`Unknown command ${unreachable}`); }
+    }
+  }
   if (!envelope)
     return (
       <main className="pcb-loading">
@@ -2527,8 +2554,20 @@ export function PcbEditor({
   });
   const importReport = envelope.import_report;
   const fidelityWarnings = importReport?.fidelity_warnings ?? [];
+  const boundCommands = editorCommands.map(command => ({
+    ...command,
+    enabled: !conflict && !saving && (
+      command.id === "board.save" ? pending.length > 0 :
+      command.id === "history.undo" ? undo.length > 0 :
+      command.id === "history.redo" ? redo.length > 0 :
+      command.id === "view.zoomIn" ? zoom < 5 :
+      command.id === "view.zoomOut" ? zoom > 0.25 : true
+    ),
+    run: () => runEditorCommand(command.id),
+  }));
   return (
     <main className="pcb-editor" data-properties-open={showMobileProperties}>
+      {commandPaletteOpen ? <EditorCommandPalette commands={boundCommands} onClose={() => setCommandPaletteOpen(false)} /> : null}
       <header className="pcb-toolbar" inert={Boolean(conflict)}>
         <button
           className="brand"
@@ -2539,6 +2578,7 @@ export function PcbEditor({
         </button>
         <strong>{envelope.name}</strong>
         <Link className="pcb-tool" href="/settings" onClick={event => { if (!confirmLeave()) event.preventDefault(); }}>Settings</Link>
+        <button className="pcb-tool" type="button" onClick={() => setCommandPaletteOpen(true)} aria-keyshortcuts="Control+K Meta+K">Commands <kbd>Ctrl/⌘ K</kbd></button>
         <div className="pcb-toolbar-actions">
           <button
             className={tool === "select" ? "pcb-tool active" : "pcb-tool"}
