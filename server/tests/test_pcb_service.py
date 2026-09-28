@@ -5,10 +5,29 @@ from server.services.pcb_service import commit_is_structurally_safe
 from server.domain.validation import Severity, ValidationCategory, ValidationReport, Violation
 import uuid
 from types import SimpleNamespace
+from sqlalchemy.dialects import postgresql
 from server.domain.templates import rectangular_two_layer_board
 from server.domain.serialization import to_payload
 
 class PcbServiceTests(unittest.TestCase):
+    def test_commit_locks_and_refreshes_board_before_revision_check(self):
+        board_id, project_id, base_id, commit_id = (uuid.uuid4() for _ in range(4))
+        stale_board = SimpleNamespace(board_id=board_id, project_id=project_id, current_revision=1)
+        locked_board = SimpleNamespace(board_id=board_id, project_id=project_id, current_revision=2)
+        current = SimpleNamespace(revision_id=uuid.uuid4())
+        existing = SimpleNamespace(revision_id=uuid.uuid4())
+        run = SimpleNamespace(board_revision_id=existing.revision_id)
+        db = Mock()
+        db.scalar.side_effect = [locked_board, existing, run]
+        service = PcbService(db)
+        service.revision_for_board = Mock(return_value=current)
+
+        self.assertEqual(service.commit(stale_board, base_id, commit_id, []), (existing, run))
+        service.revision_for_board.assert_called_once_with(locked_board)
+        lock_query = db.scalar.call_args_list[0].args[0]
+        self.assertIn("FOR UPDATE", str(lock_query.compile(dialect=postgresql.dialect())))
+        self.assertTrue(lock_query.get_execution_options()["populate_existing"])
+
     def test_revisions_are_loaded_newest_first(self):
         db = Mock(); board = Mock(); board.board_id = "board"
         statement_result = Mock(); statement_result.__iter__ = lambda self: iter(["revision-2", "revision-1"])

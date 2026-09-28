@@ -55,7 +55,17 @@ class PcbService:
         return persisted, revision, run
 
     def commit(self, board: PcbBoard, base_revision_id: uuid.UUID, client_commit_id: uuid.UUID, operations: list[dict[str, Any]]) -> tuple[PcbBoardRevision, ValidationRun]:
-        current = self.revision_for_board(board)
+        # Serialize writers before checking either the idempotency key or the
+        # base revision. A stale ORM instance must not let two writers both
+        # allocate the same next revision number.
+        locked_board = self.db.scalar(
+            select(PcbBoard)
+            .where(PcbBoard.board_id == board.board_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if locked_board is None: raise CommandError("Board no longer exists")
+        current = self.revision_for_board(locked_board)
         if current is None: raise CommandError("Board has no current revision")
         existing = self.db.scalar(select(PcbBoardRevision).where(PcbBoardRevision.board_id == board.board_id, PcbBoardRevision.client_commit_id == client_commit_id))
         if existing:
@@ -64,18 +74,18 @@ class PcbService:
             return existing, run
         if current.revision_id != base_revision_id: raise StaleRevisionError(current.revision_id)
         canonical = from_payload(current.canonical_payload)
-        materialized_operations = self._materialize_catalog_operations(board.project_id, canonical, operations)
+        materialized_operations = self._materialize_catalog_operations(locked_board.project_id, canonical, operations)
         next_board = apply_operations(canonical, materialized_operations)
         next_board.revision = current.revision + 1
         report = validate_board(next_board)
         if not commit_is_structurally_safe(report): raise CommandError("Commit violates canonical board structure")
         # Import provenance is revision-bound evidence. Keep it with descendants
         # so a user can still inspect fidelity limitations after editing an import.
-        prefix = f"projects/{board.project_id}/boards/{board.board_id}/revisions/{next_board.revision}"
-        revision = PcbBoardRevision(board_id=board.board_id, revision=next_board.revision, source_format=current.source_format, source_filename=current.source_filename, canonical_payload=to_payload(next_board), import_report=current.import_report, parent_revision_id=current.revision_id, client_commit_id=client_commit_id, snapshot_object_key=f"{prefix}/board.json")
+        prefix = f"projects/{locked_board.project_id}/boards/{locked_board.board_id}/revisions/{next_board.revision}"
+        revision = PcbBoardRevision(board_id=locked_board.board_id, revision=next_board.revision, source_format=current.source_format, source_filename=current.source_filename, canonical_payload=to_payload(next_board), import_report=current.import_report, parent_revision_id=current.revision_id, client_commit_id=client_commit_id, snapshot_object_key=f"{prefix}/board.json")
         revision.operations = [PcbBoardRevisionOperation(operation_id=uuid.UUID(str(operation["operation_id"])), sequence=index, operation_type=str(operation["type"]), payload=operation["payload"]) for index, operation in enumerate(materialized_operations)]
         run = self._run(revision, report)
-        board.current_revision = next_board.revision
+        locked_board.current_revision = next_board.revision
         self.db.add_all((revision, run)); self.db.flush(); PcbArchiveService(self.db).enqueue(revision); self.db.commit(); self.db.refresh(revision); self.db.refresh(run)
         return revision, run
 
