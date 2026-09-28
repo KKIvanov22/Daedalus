@@ -939,7 +939,7 @@ export function PcbEditor({
         board: envelope.board,
         operations: pending,
         savedAt: Date.now(),
-      }).catch(() => undefined);
+      }).catch(() => setError("Local draft backup failed. Keep this tab open and save the board before reloading."));
     }, 700);
     return () => window.clearTimeout(timer);
   }, [boardId, envelope, pending]);
@@ -2353,7 +2353,7 @@ export function PcbEditor({
         setValidationState("idle");
       }
       setUndo(items => items.map(item => ({ ...item, committed: item.committed || item.forward?.every(operation => savedIds.has(operation.operation_id)) })));
-      if (!pendingRef.current.length) void clearBoardDraft(boardId).catch(() => undefined);
+      if (!pendingRef.current.length) void clearBoardDraft(boardId).catch(() => setError("Board saved, but its old local draft could not be cleared. Retry when storage is available."));
       return true;
     } catch (cause) {
       if (cause instanceof ClientApiError && cause.status === 409) {

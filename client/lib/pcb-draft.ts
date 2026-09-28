@@ -1,6 +1,7 @@
 "use client";
 
 import type { CanonicalBoard, PcbOperation } from "@/lib/contracts";
+import { committedDraftRequest } from "./draft-transaction";
 
 const DATABASE = "daedalus-pcb";
 const STORE = "drafts";
@@ -30,10 +31,8 @@ function database(): Promise<IDBDatabase> {
 async function transaction<T>(mode: IDBTransactionMode, action: (store: IDBObjectStore) => IDBRequest<T>) {
   const db = await database();
   try {
-    return await new Promise<T>((resolve, reject) => {
-      const request = action(db.transaction(STORE, mode).objectStore(STORE));
-      request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error ?? new Error("Local draft operation failed."));
-    });
+    const tx = db.transaction(STORE, mode);
+    return await committedDraftRequest(tx, () => action(tx.objectStore(STORE)));
   } finally { db.close(); }
 }
 
@@ -47,6 +46,9 @@ export async function loadBoardDraft(boardId: string): Promise<BoardDraft | null
 
 export async function saveBoardDraft(boardId: string, draft: BoardDraft) { await transaction("readwrite", (store) => store.put(draft, draftKey(boardId))); }
 export async function clearBoardDraft(boardId: string) {
-  await transaction("readwrite", (store) => store.delete(draftKey(boardId)));
-  await transaction("readwrite", (store) => store.delete(boardId));
+  const key = draftKey(boardId);
+  await transaction("readwrite", (store) => {
+    store.delete(key);
+    return store.delete(boardId);
+  });
 }
