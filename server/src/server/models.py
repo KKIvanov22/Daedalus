@@ -182,7 +182,7 @@ class PcbBoardArchiveJob(Base):
 class PcbBoardRevisionOperation(Base):
     """Auditable commit input; snapshots remain the authoritative load checkpoint."""
     __tablename__ = "pcb_board_revision_operations"
-    __table_args__ = (UniqueConstraint("board_revision_id", "sequence", name="uq_pcb_revision_operation_sequence"), UniqueConstraint("operation_id", name="uq_pcb_revision_operation_id"))
+    __table_args__ = (UniqueConstraint("board_revision_id", "sequence", name="uq_pcb_revision_operation_sequence"),)
     operation_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     board_revision_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("pcb_board_revisions.revision_id", ondelete="CASCADE"), nullable=False, index=True)
     sequence: Mapped[int] = mapped_column(Integer, nullable=False)
