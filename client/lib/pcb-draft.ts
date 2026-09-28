@@ -2,22 +2,16 @@
 
 import type { CanonicalBoard, PcbOperation } from "@/lib/contracts";
 import { committedDraftRequest } from "./draft-transaction";
+import { browserDraftTabIdentity } from "./draft-tab-identity";
 
 const DATABASE = "daedalus-pcb";
 const STORE = "drafts";
 const VERSION = 1;
-const TAB_KEY = "daedalus-pcb-editor-tab-id";
+const checkedForkSources = new Set<string>();
 
 export type BoardDraft = { baseRevisionId: string; baseBoard?: CanonicalBoard; board: CanonicalBoard; operations: PcbOperation[]; savedAt: number };
 
-function draftKey(boardId: string): string {
-  let tabId = sessionStorage.getItem(TAB_KEY);
-  if (!tabId) {
-    tabId = crypto.randomUUID();
-    sessionStorage.setItem(TAB_KEY, tabId);
-  }
-  return `${boardId}:${tabId}`;
-}
+function draftKey(boardId: string, tabId: string): string { return `${boardId}:${tabId}`; }
 
 function database(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -37,16 +31,27 @@ async function transaction<T>(mode: IDBTransactionMode, action: (store: IDBObjec
 }
 
 export async function loadBoardDraft(boardId: string): Promise<BoardDraft | null> {
-  const value = await transaction<unknown>("readonly", (store) => store.get(draftKey(boardId)))
-    ?? await transaction<unknown>("readonly", (store) => store.get(boardId));
+  const identity = await browserDraftTabIdentity();
+  let value = await transaction<unknown>("readonly", store => store.get(draftKey(boardId, identity.id)));
+  if (!value && identity.copiedFrom && !checkedForkSources.has(boardId)) {
+    value = await transaction<unknown>("readonly", store => store.get(draftKey(boardId, identity.copiedFrom!)));
+    if (value) await transaction("readwrite", store => store.put(value, draftKey(boardId, identity.id)));
+  }
+  // A saved fork must not resurrect its source draft on later SPA navigation.
+  checkedForkSources.add(boardId);
+  value ??= await transaction<unknown>("readonly", store => store.get(boardId));
   if (!value || typeof value !== "object") return null;
   const draft = value as Partial<BoardDraft>;
   return typeof draft.baseRevisionId === "string" && typeof draft.savedAt === "number" && Array.isArray(draft.operations) && draft.board ? draft as BoardDraft : null;
 }
 
-export async function saveBoardDraft(boardId: string, draft: BoardDraft) { await transaction("readwrite", (store) => store.put(draft, draftKey(boardId))); }
+export async function saveBoardDraft(boardId: string, draft: BoardDraft) {
+  const identity = await browserDraftTabIdentity();
+  await transaction("readwrite", store => store.put(draft, draftKey(boardId, identity.id)));
+}
 export async function clearBoardDraft(boardId: string) {
-  const key = draftKey(boardId);
+  const identity = await browserDraftTabIdentity();
+  const key = draftKey(boardId, identity.id);
   await transaction("readwrite", (store) => {
     store.delete(key);
     return store.delete(boardId);
