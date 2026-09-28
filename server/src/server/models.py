@@ -149,6 +149,7 @@ class PcbBoardRevision(Base):
     import_report: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default="{}")
     parent_revision_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("pcb_board_revisions.revision_id", ondelete="RESTRICT"), nullable=True)
     client_commit_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    request_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     snapshot_object_key: Mapped[str] = mapped_column(Text, nullable=False)
     source_object_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     archive_status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="pending", index=True)

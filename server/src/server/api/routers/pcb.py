@@ -7,7 +7,7 @@ from sqlalchemy import select
 from server.api.dependencies import CurrentUser, DbSession
 from server.api.routers.projects import owned_project_or_404
 from server.importers.kicad import KicadImportError, MAX_INPUT_BYTES
-from server.services.pcb_service import PcbService, StaleRevisionError
+from server.services.pcb_service import CommitIdReuseError, PcbService, StaleRevisionError
 from server.domain.commands import CommandError
 from server.domain.templates import MIN_BOARD_DIMENSION_NM, MAX_BOARD_DIMENSION_NM
 from server.schemas.pcb import CommitBoardRequest, CreateBoardRequest, PreviewBoardRequest, RenameBoardRequest
@@ -164,6 +164,9 @@ def commit_board(board_id: uuid.UUID, body: CommitBoardRequest, current_user: Cu
         revision, run = service.commit(board, body.base_revision_id, body.client_commit_id, [operation.model_dump(mode="json") for operation in body.operations])
     except StaleRevisionError as error:
         raise HTTPException(status.HTTP_409_CONFLICT, {"reason": "stale_revision", "base_revision_id": str(body.base_revision_id), "current_revision_id": str(error.current_revision_id)}) from error
+    except CommitIdReuseError as error:
+        # 409 is reserved for stale revisions in the editor's recovery flow.
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
     except (CommandError, ValueError) as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(error)) from error
     return {"board_id": str(board.board_id), "revision_id": str(revision.revision_id), "revision": revision.revision, "board": revision.canonical_payload, "connectivity": connectivity_payload(from_payload(revision.canonical_payload)), "validation_run_id": str(run.validation_run_id), "issues": [item.payload for item in run.violations]}

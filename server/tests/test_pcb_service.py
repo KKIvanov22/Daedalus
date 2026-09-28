@@ -1,6 +1,9 @@
 import unittest
-from unittest.mock import Mock
-from server.services.pcb_service import PcbService
+from unittest.mock import Mock, patch
+from fastapi import HTTPException
+from server.api.routers.pcb import commit_board
+from server.schemas.pcb import CommitBoardRequest
+from server.services.pcb_service import CommitIdReuseError, PcbService, commit_request_hash
 from server.services.pcb_service import commit_is_structurally_safe
 from server.domain.validation import Severity, ValidationCategory, ValidationReport, Violation
 import uuid
@@ -15,7 +18,7 @@ class PcbServiceTests(unittest.TestCase):
         stale_board = SimpleNamespace(board_id=board_id, project_id=project_id, current_revision=1)
         locked_board = SimpleNamespace(board_id=board_id, project_id=project_id, current_revision=2)
         current = SimpleNamespace(revision_id=uuid.uuid4())
-        existing = SimpleNamespace(revision_id=uuid.uuid4())
+        existing = SimpleNamespace(revision_id=uuid.uuid4(), request_hash=commit_request_hash(base_id, []))
         run = SimpleNamespace(board_revision_id=existing.revision_id)
         db = Mock()
         db.scalar.side_effect = [locked_board, existing, run]
@@ -27,6 +30,65 @@ class PcbServiceTests(unittest.TestCase):
         lock_query = db.scalar.call_args_list[0].args[0]
         self.assertIn("FOR UPDATE", str(lock_query.compile(dialect=postgresql.dialect())))
         self.assertTrue(lock_query.get_execution_options()["populate_existing"])
+
+    def test_commit_retry_rejects_reused_key_with_changed_request(self):
+        board_id, project_id, base_id, commit_id = (uuid.uuid4() for _ in range(4))
+        board = SimpleNamespace(board_id=board_id, project_id=project_id)
+        existing = SimpleNamespace(request_hash=commit_request_hash(base_id, []))
+        db = Mock()
+        db.scalar.side_effect = [board, existing]
+        service = PcbService(db)
+        service.revision_for_board = Mock(return_value=SimpleNamespace(revision_id=base_id))
+        changed = [{"operation_id": str(uuid.uuid4()), "type": "create_net", "payload": {"name": "VCC"}}]
+
+        with self.assertRaises(CommitIdReuseError):
+            service.commit(board, base_id, commit_id, changed)
+        self.assertEqual(db.scalar.call_count, 2)
+        db.add_all.assert_not_called()
+        db.commit.assert_not_called()
+
+    def test_commit_request_hash_preserves_batch_order_but_not_object_key_order(self):
+        base_id = uuid.uuid4()
+        first = {"operation_id": "one", "type": "create_net", "payload": {"net_id": "a", "name": "A"}}
+        second = {"operation_id": "two", "type": "rename_net", "payload": {"net_id": "a", "name": "B"}}
+        self.assertEqual(commit_request_hash(base_id, [first]), commit_request_hash(base_id, [{"payload": {"name": "A", "net_id": "a"}, "type": "create_net", "operation_id": "one"}]))
+        self.assertNotEqual(commit_request_hash(base_id, [first, second]), commit_request_hash(base_id, [second, first]))
+        self.assertNotEqual(commit_request_hash(base_id, [first]), commit_request_hash(uuid.uuid4(), [first]))
+
+    def test_legacy_commit_retry_checks_the_recorded_commands(self):
+        canonical = rectangular_two_layer_board("board", 10_000_000, 10_000_000)
+        board_id, project_id, base_id, commit_id, operation_id = (uuid.uuid4() for _ in range(5))
+        board = SimpleNamespace(board_id=board_id, project_id=project_id)
+        operation = {"operation_id": str(operation_id), "operation_version": 1, "type": "create_net", "payload": {"net_id": str(uuid.uuid4()), "name": "VCC"}}
+        recorded = SimpleNamespace(sequence=0, operation_id=operation_id, operation_type="create_net", payload=operation["payload"])
+        existing = SimpleNamespace(revision_id=uuid.uuid4(), request_hash=None, parent_revision_id=base_id, operations=[recorded])
+        parent = SimpleNamespace(board_id=board_id, canonical_payload=to_payload(canonical))
+        run = SimpleNamespace(board_revision_id=existing.revision_id)
+        db = Mock()
+        db.scalar.side_effect = [board, existing, run]
+        db.get.return_value = parent
+        service = PcbService(db)
+        service.revision_for_board = Mock(return_value=SimpleNamespace(revision_id=uuid.uuid4()))
+
+        self.assertEqual(service.commit(board, base_id, commit_id, [operation]), (existing, run))
+        db.get.assert_called_once()
+        db.scalar.side_effect = [board, existing]
+        changed = {**operation, "payload": {**operation["payload"], "name": "GND"}}
+        with self.assertRaises(CommitIdReuseError):
+            service.commit(board, base_id, commit_id, [changed])
+
+    def test_commit_endpoint_reports_reused_id_without_triggering_stale_recovery(self):
+        board_id, base_id, commit_id = (uuid.uuid4() for _ in range(3))
+        body = CommitBoardRequest(base_revision_id=base_id, client_commit_id=commit_id, operations=[{
+            "operation_id": uuid.uuid4(), "type": "create_net", "payload": {"net_id": str(uuid.uuid4()), "name": "VCC"},
+        }])
+        with patch("server.api.routers.pcb.PcbService") as service_type:
+            service_type.return_value.board_for_owner.return_value = SimpleNamespace(board_id=board_id)
+            service_type.return_value.commit.side_effect = CommitIdReuseError()
+            with self.assertRaises(HTTPException) as caught:
+                commit_board(board_id, body, SimpleNamespace(user_id=uuid.uuid4()), Mock())
+        self.assertEqual(caught.exception.status_code, 422)
+        self.assertIn("different request", caught.exception.detail)
 
     def test_revisions_are_loaded_newest_first(self):
         db = Mock(); board = Mock(); board.board_id = "board"

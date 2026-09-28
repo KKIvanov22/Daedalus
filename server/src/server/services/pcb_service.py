@@ -1,6 +1,8 @@
 """Application service for revision-bound PCB imports and validation evidence."""
 from __future__ import annotations
 
+import hashlib
+import json
 import uuid
 from typing import Any
 
@@ -24,6 +26,18 @@ class StaleRevisionError(CommandError):
     def __init__(self, current_revision_id: uuid.UUID) -> None:
         super().__init__("The board has changed since it was loaded")
         self.current_revision_id = current_revision_id
+
+
+class CommitIdReuseError(CommandError):
+    def __init__(self) -> None:
+        super().__init__("This client commit ID was already used for a different request")
+
+
+def commit_request_hash(base_revision_id: uuid.UUID, operations: list[dict[str, Any]]) -> str:
+    """Hash the exact ordered command batch, independent of JSON key order."""
+    request = {"base_revision_id": str(base_revision_id), "operations": operations}
+    encoded = json.dumps(request, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
 
 def commit_is_structurally_safe(report: ValidationReport) -> bool:
     """DRC/ERC findings are persisted reviewable evidence, not save blockers."""
@@ -67,8 +81,25 @@ class PcbService:
         if locked_board is None: raise CommandError("Board no longer exists")
         current = self.revision_for_board(locked_board)
         if current is None: raise CommandError("Board has no current revision")
+        request_hash = commit_request_hash(base_revision_id, operations)
         existing = self.db.scalar(select(PcbBoardRevision).where(PcbBoardRevision.board_id == board.board_id, PcbBoardRevision.client_commit_id == client_commit_id))
         if existing:
+            if existing.request_hash is not None:
+                if existing.request_hash != request_hash: raise CommitIdReuseError()
+            else:
+                # Older revisions predate request hashing. Compare the replayed
+                # commands with their immutable log instead of trusting the key.
+                if existing.parent_revision_id != base_revision_id: raise CommitIdReuseError()
+                parent = self.db.get(PcbBoardRevision, base_revision_id)
+                if parent is None or parent.board_id != locked_board.board_id: raise CommitIdReuseError()
+                expected = self._materialize_catalog_operations(locked_board.project_id, from_payload(parent.canonical_payload), operations)
+                recorded = sorted(existing.operations, key=lambda item: item.sequence)
+                if len(expected) != len(recorded) or any(
+                    str(operation["operation_id"]) != str(item.operation_id)
+                    or operation["type"] != item.operation_type
+                    or operation["payload"] != item.payload
+                    for operation, item in zip(expected, recorded)
+                ): raise CommitIdReuseError()
             run = self.db.scalar(select(ValidationRun).where(ValidationRun.board_revision_id == existing.revision_id).order_by(ValidationRun.created_at.desc()))
             if run is None: raise CommandError("Existing commit has no validation result")
             return existing, run
@@ -82,7 +113,7 @@ class PcbService:
         # Import provenance is revision-bound evidence. Keep it with descendants
         # so a user can still inspect fidelity limitations after editing an import.
         prefix = f"projects/{locked_board.project_id}/boards/{locked_board.board_id}/revisions/{next_board.revision}"
-        revision = PcbBoardRevision(board_id=locked_board.board_id, revision=next_board.revision, source_format=current.source_format, source_filename=current.source_filename, canonical_payload=to_payload(next_board), import_report=current.import_report, parent_revision_id=current.revision_id, client_commit_id=client_commit_id, snapshot_object_key=f"{prefix}/board.json")
+        revision = PcbBoardRevision(board_id=locked_board.board_id, revision=next_board.revision, source_format=current.source_format, source_filename=current.source_filename, canonical_payload=to_payload(next_board), import_report=current.import_report, parent_revision_id=current.revision_id, client_commit_id=client_commit_id, request_hash=request_hash, snapshot_object_key=f"{prefix}/board.json")
         revision.operations = [PcbBoardRevisionOperation(operation_id=uuid.UUID(str(operation["operation_id"])), sequence=index, operation_type=str(operation["type"]), payload=operation["payload"]) for index, operation in enumerate(materialized_operations)]
         run = self._run(revision, report)
         locked_board.current_revision = next_board.revision
