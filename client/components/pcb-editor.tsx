@@ -36,12 +36,13 @@ import { airwiresForBoard, type Airwire } from "./connectivity-airwires";
 import { enabledCopperLayers, isRouteJunction, snapRoutePoint, viaAtJunction } from "./route-snapping";
 import { routeSegments, type RouteAngle } from "./route-geometry";
 import { hitBoardObject, type BoardObjectSelection } from "./board-hit-testing";
+import { searchBoardObjects, type BoardObjectSearchResult } from "./board-object-search";
 import { routeClearanceIssue, viaClearanceIssue } from "./routing-clearance";
 import { buildIssueTargets, resolveIssueTarget, type IssueTarget } from "./issue-navigation";
 import { EditorCommandPalette } from "./editor-command-palette";
 import { editorCommands, type EditorCommandId } from "./editor-commands";
 
-type Tool = "select" | "route" | "place" | "via" | "graphic" | "measure" | "outline";
+type Tool = "select" | "route" | "place" | "via" | "graphic" | "measure" | "outline" | "erase";
 type LeftTab = "parts" | "connectivity" | "board";
 type HistoryItem = { board: CanonicalBoard; operations: PcbOperation[]; forward?: PcbOperation[]; inverse?: PcbOperation[]; committed?: boolean; undoOperationIds?: string[] };
 type DraftConflict = { latest: BoardEnvelope; overlappingIds: string[]; message?: string };
@@ -834,6 +835,7 @@ export function PcbEditor({
     () => new Set(),
   );
   const [selectedBoardObject, setSelectedBoardObject] = useState<BoardObjectSelection | null>(null);
+  const [objectQuery, setObjectQuery] = useState("");
   const [selectionBox, setSelectionBox] = useState<SelectionBox | null>(null);
   const [measurement, setMeasurement] = useState<SelectionBox | null>(null);
   const [pending, setPending] = useState<PcbOperation[]>([]);
@@ -861,6 +863,19 @@ export function PcbEditor({
       renderCanvasRef.current?.();
     });
   }
+  const activateEraser = useCallback(() => {
+    componentDrag.current = null;
+    selectionDrag.current = null;
+    graphicStart.current = null;
+    measureStart.current = null;
+    setPreviewPoint(null);
+    setSelectionBox(null);
+    setMeasurement(null);
+    setSelectedBoardObject(null);
+    setViewMode("2d");
+    setTool("erase");
+    setError("");
+  }, []);
   const dragComponent = envelope?.board.components.find(c => c.id === componentDrag.current?.id);
   const catalogPreviewFootprint = useMemo(() => {
     const entry = catalogFootprints.find(f => f.footprint_definition_version_id === catalogFootprintVersionId);
@@ -869,6 +884,7 @@ export function PcbEditor({
   const previewFootprint = placeFromCatalog && !dragComponent ? catalogPreviewFootprint : envelope?.board.footprint_definitions.find(f => dragComponent ? f.id === dragComponent.footprint_id : f.name.startsWith(`${componentType}_`));
   const airwires = useMemo(() => envelope ? airwiresForBoard(envelope.board, envelope.connectivity) : [], [envelope]);
   const issueTargets = useMemo(() => envelope ? buildIssueTargets(envelope.board) : new Map<string, IssueTarget>(), [envelope]);
+  const objectMatches = useMemo(() => envelope ? searchBoardObjects(envelope.board, objectQuery) : [], [envelope, objectQuery]);
   useEffect(() => {
     if (envelope && !outlineTextDirty) setOutlineVerticesText(JSON.stringify(envelope.board.outline.vertices, null, 2));
   }, [envelope, outlineTextDirty]);
@@ -1563,6 +1579,37 @@ export function PcbEditor({
     setSelectedComponentIds(new Set());
     setError(`Selected ${boardObject.kind}. Press Delete to remove it.`);
   }
+  function focusBoardObject(result: BoardObjectSearchResult) {
+    if (!envelope) return;
+    const target = issueTargets.get(result.id);
+    if (!target) return;
+    componentDrag.current = null;
+    setPreviewPoint(null);
+    setSelectedBoardObject({ kind: result.kind, id: result.id });
+    setSelectedComponentId(null);
+    setSelectedComponentIds(new Set());
+    setHiddenLayerIds(current => new Set([...current].filter(id => !target.layerIds.includes(id))));
+    const copper = envelope.board.layers.find(layer => target.layerIds.includes(layer.id) && layer.enabled && layer.kind.startsWith("copper"));
+    if (copper) setActiveCopperLayerId(copper.id);
+    const rect = canvasRef.current?.getBoundingClientRect() ?? canvasWrapRef.current?.getBoundingClientRect();
+    if (rect) {
+      const bounds = boardSize(envelope.board);
+      const scale = Math.min(rect.width / Math.max(1, bounds.maxX - bounds.minX), rect.height / Math.max(1, bounds.maxY - bounds.minY)) * 0.8 * zoom;
+      setPan({ x: ((bounds.minX + bounds.maxX) / 2 - target.position.x) * scale, y: ((bounds.minY + bounds.maxY) / 2 - target.position.y) * scale });
+    }
+    setViewMode("2d");
+    setTool("select");
+    setShowMobileProperties(false);
+    setError(`${result.label} selected. Press Delete to remove it, or choose Erase to click another object.`);
+  }
+  function hitCanvasBoardObject(event: PointerEvent<HTMLCanvasElement>): BoardObjectSelection | null {
+    if (!envelope) return null;
+    const rawPoint = canvasPoint(event, "raw");
+    if (!rawPoint) return null;
+    const rect = event.currentTarget.getBoundingClientRect(), bounds = boardSize(envelope.board);
+    const scale = Math.min(rect.width / Math.max(1, bounds.maxX - bounds.minX), rect.height / Math.max(1, bounds.maxY - bounds.minY)) * 0.8 * zoom;
+    return hitBoardObject(envelope.board, rawPoint, 8 / scale, hiddenLayerIds);
+  }
   function pointerDown(event: PointerEvent<HTMLCanvasElement>) {
     if (event.button !== 0) return;
     event.currentTarget.focus();
@@ -1570,6 +1617,15 @@ export function PcbEditor({
     if (!envelope) return;
     const point = canvasPoint(event);
     if (!point) return;
+    if (tool === "erase") {
+      const target = hitCanvasBoardObject(event);
+      if (!target) { setError("No visible track, via, or graphic at that point."); return; }
+      if (target.kind === "track") deleteTrack(target.id);
+      else if (target.kind === "via") deleteVia(target.id);
+      else deleteGraphic(target.id);
+      setSelectedBoardObject(null);
+      return;
+    }
     if (tool === "outline") {
       const raw = canvasPoint(event, "raw");
       if (!raw) return;
@@ -1599,9 +1655,7 @@ export function PcbEditor({
     if (tool === "select") {
       const rawPoint = canvasPoint(event, "raw");
       if (!rawPoint) return;
-      const rect = event.currentTarget.getBoundingClientRect(), bounds = boardSize(envelope.board);
-      const scale = Math.min(rect.width / Math.max(1, bounds.maxX - bounds.minX), rect.height / Math.max(1, bounds.maxY - bounds.minY)) * 0.8 * zoom;
-      const boardObject = hitBoardObject(envelope.board, rawPoint, 8 / scale, hiddenLayerIds);
+      const boardObject = hitCanvasBoardObject(event);
       if (event.ctrlKey && boardObject) {
         componentDrag.current = null;
         setPreviewPoint(null);
@@ -1771,6 +1825,7 @@ export function PcbEditor({
 
   function continuePointerTool(point: PointNm) {
     if (!envelope || conflict) return;
+    if (tool === "erase") return;
     if (tool === "outline") { setError("Use the 2D canvas to edit outline vertices."); return; }
     if (tool === "measure") {
       if (!measureStart.current) { measureStart.current = point; setMeasurement(null); setError("Measurement: choose the end point."); }
@@ -2016,9 +2071,18 @@ export function PcbEditor({
       ) {
         event.preventDefault();
         setViewMode((mode) => (mode === "2d" ? "2_5d" : "2d"));
+        if (tool === "erase") setTool("select");
         return;
       }
       if (!envelope || conflict || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key.toLowerCase() === "e") {
+        event.preventDefault();
+        if (!event.repeat) {
+          if (tool === "erase") { setTool("select"); setError(""); }
+          else activateEraser();
+        }
+        return;
+      }
       if (event.key === "[" || event.key === "]" || (event.key.toLowerCase() === "v" && tool === "route" && routeStart.current)) {
         const copper = enabledCopperLayers(envelope.board);
         if (!copper.length) return;
@@ -2130,6 +2194,7 @@ export function PcbEditor({
       selectedComponentIds,
       selectedBoardObject,
       enqueue,
+      activateEraser,
     ],
   );
   useEffect(() => {
@@ -2512,6 +2577,7 @@ export function PcbEditor({
       case "tool.select": setTool("select"); break;
       case "tool.place": setTool("place"); break;
       case "tool.route": setTool("route"); break;
+      case "tool.erase": activateEraser(); break;
       case "tool.via": setTool("via"); break;
       case "tool.outline": setViewMode("2d"); setTool("outline"); setLeftTab("board"); break;
       case "tool.measure": setMeasurement(null); setTool("measure"); break;
@@ -2519,7 +2585,7 @@ export function PcbEditor({
       case "board.validate": void validate(); break;
       case "history.undo": undoEdit(); break;
       case "history.redo": redoEdit(); break;
-      case "view.toggle3D": setViewMode(mode => mode === "2d" ? "2_5d" : "2d"); break;
+      case "view.toggle3D": setViewMode(mode => mode === "2d" ? "2_5d" : "2d"); if (tool === "erase") setTool("select"); break;
       case "view.fit": fitBoard(); break;
       case "view.zoomIn": changeZoom(1.25); break;
       case "view.zoomOut": changeZoom(1 / 1.25); break;
@@ -2585,6 +2651,16 @@ export function PcbEditor({
             onClick={() => setTool("select")}
           >
             Select
+          </button>
+          <button
+            className={tool === "erase" ? "pcb-tool active" : "pcb-tool"}
+            type="button"
+            aria-pressed={tool === "erase"}
+            aria-keyshortcuts="E"
+            title="Erase a track, via, or graphic on the 2D board. Undo restores it."
+            onClick={activateEraser}
+          >
+            Erase
           </button>
           <button
             className={tool === "place" ? "pcb-tool active" : "pcb-tool"}
@@ -2743,9 +2819,7 @@ export function PcbEditor({
           <button
             className={viewMode === "2_5d" ? "pcb-tool active" : "pcb-tool"}
             aria-pressed={viewMode === "2_5d"}
-            onClick={() =>
-              setViewMode((mode) => (mode === "2d" ? "2_5d" : "2d"))
-            }
+            onClick={() => { setViewMode((mode) => (mode === "2d" ? "2_5d" : "2d")); if (tool === "erase") setTool("select"); }}
           >
             {viewMode === "2d" ? "3D view" : "2D view"}
           </button>
@@ -3026,7 +3100,7 @@ export function PcbEditor({
       </aside>
       <section ref={canvasWrapRef} className="pcb-canvas-wrap" inert={Boolean(conflict)}>
         {viewMode === "2_5d" ? (
-          <PcbThreeView board={envelope.board} selectedId={selectedComponentId} onSelect={(id) => { setSelectedComponentId(id); setSelectedComponentIds(new Set(id ? [id] : [])); }} onMove={moveComponent} onPlace={placeAt} onSurfaceAction={tool !== "select" && tool !== "place" ? continuePointerTool : undefined} routeAnchor={routeAnchor ?? measureStart.current} placementFootprint={tool === "place" ? previewFootprint : undefined} />
+          <PcbThreeView board={envelope.board} selectedId={selectedComponentId} onSelect={(id) => { setSelectedComponentId(id); setSelectedComponentIds(new Set(id ? [id] : [])); }} onMove={moveComponent} onPlace={placeAt} onSurfaceAction={tool !== "select" && tool !== "place" && tool !== "erase" ? continuePointerTool : undefined} routeAnchor={routeAnchor ?? measureStart.current} placementFootprint={tool === "place" ? previewFootprint : undefined} />
         ) : (
           <canvas
             tabIndex={0}
@@ -3048,7 +3122,7 @@ export function PcbEditor({
         {tool === "place" && previewFootprint ? <p className="pcb-placement-hint">{previewFootprint.name} · {((footprintBounds(previewFootprint).maxX-footprintBounds(previewFootprint).minX)/NM_PER_MM).toFixed(1)} × {((footprintBounds(previewFootprint).maxY-footprintBounds(previewFootprint).minY)/NM_PER_MM).toFixed(1)} mm · Click or drop to place · Esc cancels</p> : viewMode === "2_5d" ? <p className="pcb-placement-hint">Drag a part to move · Drag empty space to orbit · Right-drag to pan · R rotate · F flip · L lock</p> : null}
         <p className="pcb-status" aria-live="polite">
           {error ||
-            `${tool === "route" ? "Route: click waypoints · V adds via at last waypoint · Esc finishes" : tool === "place" ? `Place ${componentType}: click a position` : tool === "via" ? "Place via: click a position" : tool === "graphic" ? "Graphic: click start and end points" : tool === "outline" ? "Outline: drag a vertex handle; edit vertices in Geometry" : tool === "measure" ? "Measure: click two points" : "Select tool · Ctrl-click copper beneath parts"} · ${activeLayer ? `Layer ${activeLayer.name} · ` : ""}Grid ${activeGridNm / NM_PER_MM} mm · Zoom ${Math.round(zoom * 100)}% · ${saving ? "Saving…" : pending.length ? saveMode === "auto" ? "Autosave pending" : "Unsaved draft" : "Saved"}`}
+            `${tool === "route" ? "Route: click waypoints · V adds via at last waypoint · Esc finishes" : tool === "erase" ? "Erase: click a visible track, via, or graphic · Undo restores it · Esc exits" : tool === "place" ? `Place ${componentType}: click a position` : tool === "via" ? "Place via: click a position" : tool === "graphic" ? "Graphic: click start and end points" : tool === "outline" ? "Outline: drag a vertex handle; edit vertices in Geometry" : tool === "measure" ? "Measure: click two points" : "Select tool · Ctrl-click copper beneath parts"} · ${activeLayer ? `Layer ${activeLayer.name} · ` : ""}Grid ${activeGridNm / NM_PER_MM} mm · Zoom ${Math.round(zoom * 100)}% · ${saving ? "Saving…" : pending.length ? saveMode === "auto" ? "Autosave pending" : "Unsaved draft" : "Saved"}`}
         </p>
       </section>
       <aside className="pcb-properties" id="pcb-board-properties" inert={Boolean(conflict)}>
@@ -3065,6 +3139,20 @@ export function PcbEditor({
           <dt>Graphics</dt>
           <dd>{(envelope.board.graphics ?? []).length}</dd>
         </dl>
+        {envelope.board.traces.length || envelope.board.vias.length || (envelope.board.graphics ?? []).length ? (
+          <>
+            <p className="pcb-object-hint">Use Erase to remove a track, via, or graphic directly on the 2D board. Undo restores it. Select an object to inspect it first.</p>
+            <details className="pcb-object-finder">
+              <summary>Find board object</summary>
+              <label htmlFor="pcb-object-query">Search by type, number, net, layer, or ID</label>
+              <input id="pcb-object-query" type="search" value={objectQuery} onChange={event => setObjectQuery(event.target.value)} autoComplete="off" />
+              {objectQuery.trim() ? objectMatches.length ? (
+                <ul>{objectMatches.map(result => <li key={`${result.kind}:${result.id}`}><button type="button" onClick={() => focusBoardObject(result)}>{result.label}</button></li>)}</ul>
+              ) : <p>No matching board objects.</p> : <p>Type to find an object without opening a full list.</p>}
+              {objectMatches.length === 20 ? <p>Showing up to 20 matches. Refine the search to narrow the list.</p> : null}
+            </details>
+          </>
+        ) : null}
         {selectedTrack || selectedVia || selectedGraphic ? (
           <section className="pcb-object-inspector" aria-label="Selected board object">
             <h2>{selectedTrack ? "Selected track" : selectedVia ? "Selected via" : "Selected graphic"}</h2>
@@ -3075,29 +3163,6 @@ export function PcbEditor({
               {selectedGraphic ? <><dt>Layer</dt><dd>{envelope.board.layers.find(item => item.id === selectedGraphic.layer_id)?.name ?? "Unknown"}</dd><dt>Stroke</dt><dd>{selectedGraphic.stroke_width_nm / NM_PER_MM} mm</dd></> : null}
             </dl>
             <button className="pcb-tool" type="button" onClick={() => { if (selectedTrack) deleteTrack(selectedTrack.id); else if (selectedVia) deleteVia(selectedVia.id); else if (selectedGraphic) deleteGraphic(selectedGraphic.id); setSelectedBoardObject(null); }}>Delete selected object</button>
-          </section>
-        ) : null}
-        {envelope.board.traces.length ? (
-          <section aria-label="Board tracks">
-            <h2>Tracks</h2>
-            {envelope.board.traces.map((track, index) => (
-              <button className="pcb-tool" key={track.id} type="button" onClick={() => deleteTrack(track.id)}>
-                Delete track {index + 1}
-              </button>
-            ))}
-          </section>
-        ) : null}
-        {envelope.board.vias.length ? (
-          <section aria-label="Board vias"><h2>Vias</h2>{envelope.board.vias.map((via, index) => <button className="pcb-tool" key={via.id} type="button" onClick={() => deleteVia(via.id)}>Delete via {index + 1}</button>)}</section>
-        ) : null}
-        {(envelope.board.graphics ?? []).length ? (
-          <section aria-label="Board graphics">
-            <h2>Graphics</h2>
-            {(envelope.board.graphics ?? []).map((graphic, index) => (
-              <button className="pcb-tool" key={graphic.id} type="button" onClick={() => deleteGraphic(graphic.id)}>
-                Delete line {index + 1}
-              </button>
-            ))}
           </section>
         ) : null}
         <h2>Geometry</h2>

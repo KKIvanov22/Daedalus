@@ -2,6 +2,7 @@ export const editorCommands = [
   { id: "tool.select", label: "Select objects", group: "Tools", shortcut: "" },
   { id: "tool.place", label: "Place component", group: "Tools", shortcut: "" },
   { id: "tool.route", label: "Route copper", group: "Tools", shortcut: "" },
+  { id: "tool.erase", label: "Erase track, via, or graphic", group: "Tools", shortcut: "E" },
   { id: "tool.via", label: "Place via", group: "Tools", shortcut: "" },
   { id: "tool.outline", label: "Edit outline", group: "Tools", shortcut: "" },
   { id: "tool.measure", label: "Measure distance", group: "Tools", shortcut: "" },
