@@ -41,6 +41,7 @@ import { routeClearanceIssue, viaClearanceIssue } from "./routing-clearance";
 import { buildIssueTargets, resolveIssueTarget, type IssueTarget } from "./issue-navigation";
 import { EditorCommandPalette } from "./editor-command-palette";
 import { editorCommands, type EditorCommandId } from "./editor-commands";
+import { loadEditorResources } from "./editor-resource-loading";
 
 type Tool = "select" | "route" | "place" | "via" | "graphic" | "measure" | "outline" | "erase";
 type LeftTab = "parts" | "connectivity" | "board";
@@ -848,6 +849,7 @@ export function PcbEditor({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveMode, setSaveMode] = useState<"auto" | "manual">("auto");
+  const [resourceWarnings, setResourceWarnings] = useState<string[]>([]);
   const [newNet, setNewNet] = useState("");
   const [issues, setIssues] = useState<ValidationIssue[]>([]);
   const [simulation, setSimulation] = useState<DcSimulationResult | null>(null);
@@ -891,13 +893,13 @@ export function PcbEditor({
   useEffect(() => { if (conflict) conflictDialogRef.current?.focus(); }, [conflict]);
   useEffect(() => {
     let live = true;
-    void Promise.all([
-      clientApi.board(boardId),
-      clientApi.componentDefinitions(projectId),
-      clientApi.footprintDefinitions(projectId),
-      clientApi.preferences(),
-    ])
-      .then(async ([value, components, footprints, preferences]) => {
+    void loadEditorResources({
+      board: clientApi.board(boardId),
+      components: clientApi.componentDefinitions(projectId),
+      footprints: clientApi.footprintDefinitions(projectId),
+      preferences: clientApi.preferences(),
+    })
+      .then(async ({ board: value, components, footprints, saveMode: accountSaveMode, warnings }) => {
         let draft = null;
         try {
           draft = await loadBoardDraft(boardId);
@@ -914,7 +916,8 @@ export function PcbEditor({
           setEnvelope(restored);
           setCatalogComponents(components);
           setCatalogFootprints(footprints);
-          setSaveMode(preferences.save_mode);
+          setSaveMode(accountSaveMode);
+          setResourceWarnings(warnings);
           setCatalogComponentVersionId(
             components[0]?.component_definition_version_id ?? "",
           );
@@ -3119,6 +3122,7 @@ export function PcbEditor({
             role="application"
           />
         )}
+        {resourceWarnings.length ? <div className="pcb-resource-warnings" role="alert">{resourceWarnings.map(warning => <p key={warning}>{warning}</p>)}</div> : null}
         {tool === "place" && previewFootprint ? <p className="pcb-placement-hint">{previewFootprint.name} · {((footprintBounds(previewFootprint).maxX-footprintBounds(previewFootprint).minX)/NM_PER_MM).toFixed(1)} × {((footprintBounds(previewFootprint).maxY-footprintBounds(previewFootprint).minY)/NM_PER_MM).toFixed(1)} mm · Click or drop to place · Esc cancels</p> : viewMode === "2_5d" ? <p className="pcb-placement-hint">Drag a part to move · Drag empty space to orbit · Right-drag to pan · R rotate · F flip · L lock</p> : null}
         <p className="pcb-status" aria-live="polite">
           {error ||
