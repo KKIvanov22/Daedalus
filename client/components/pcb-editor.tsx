@@ -2682,7 +2682,18 @@ export function PcbEditor({
         <strong>{envelope.name}</strong>
         <Link className="pcb-tool" href="/settings" onClick={event => { if (!confirmLeave()) event.preventDefault(); }}>Settings</Link>
         <button className="pcb-tool" type="button" onClick={() => setCommandPaletteOpen(true)} aria-keyshortcuts="Control+K Meta+K">Commands <kbd>Ctrl/⌘ K</kbd></button>
-        <div className="pcb-toolbar-actions">
+        <button
+          className="button button-primary pcb-toolbar-save"
+          onClick={() => void save()}
+          disabled={saving || Boolean(conflict) || pending.length === 0}
+        >
+          {saving
+            ? "Saving…"
+            : pending.length
+              ? `Save ${pending.length}`
+              : "Saved"}
+        </button>
+        <div className="pcb-toolbar-actions" role="group" aria-label="Editor tools and controls" tabIndex={0}>
           <button
             className={tool === "select" ? "pcb-tool active" : "pcb-tool"}
             onClick={() => setTool("select")}
@@ -2893,17 +2904,6 @@ export function PcbEditor({
             disabled={saving || simulationState === "running"}
           >
             {simulationState === "running" ? "Solving…" : "Run DC"}
-          </button>
-          <button
-            className="button button-primary"
-            onClick={() => void save()}
-            disabled={saving || Boolean(conflict) || pending.length === 0}
-          >
-            {saving
-              ? "Saving…"
-              : pending.length
-                ? `Save ${pending.length}`
-                : "Saved"}
           </button>
         </div>
       </header>
@@ -3465,7 +3465,7 @@ export function PcbEditor({
             </>
           ) : null}
         </section>
-        <p>All changes remain local until saved as an immutable revision.</p>
+        <p>{saveMode === "auto" ? "Edits are backed up locally, then autosaved as immutable revisions." : "Edits are backed up locally until you save an immutable revision."}</p>
       </aside>
       {conflict ? <div className="pcb-conflict-backdrop">
         <div ref={conflictDialogRef} className="pcb-conflict-dialog" role="alertdialog" aria-modal="true" aria-labelledby="pcb-conflict-title" tabIndex={-1}>
