@@ -984,7 +984,9 @@ export function PcbEditor({
   }, [boardLoaded, router]);
   useEffect(() => {
     if (!envelope || pending.length === 0) return;
+    const signature = pending.map(operation => operation.operation_id).join(":");
     const timer = window.setTimeout(() => {
+      if (pendingRef.current.map(operation => operation.operation_id).join(":") !== signature) return;
       void saveBoardDraft(boardId, {
         baseRevisionId: envelope.revision_id,
         baseBoard: baseBoardRef.current ?? undefined,
@@ -2391,6 +2393,7 @@ export function PcbEditor({
     const nextPending = item.committed ? [...pending, ...inverse] : item.operations;
     pendingRef.current = nextPending;
     setPending(nextPending);
+    if (!nextPending.length) void clearBoardDraft(boardId).catch(() => setError("The reversed edit could not be cleared from local draft storage. Keep this tab open and retry."));
     setUndo((items) => items.slice(0, -1));
   }
   function redoEdit() {
@@ -2417,6 +2420,7 @@ export function PcbEditor({
       : item.operations;
     pendingRef.current = nextPending;
     setPending(nextPending);
+    if (!nextPending.length) void clearBoardDraft(boardId).catch(() => setError("The reversed edit could not be cleared from local draft storage. Keep this tab open and retry."));
     setRedo((items) => items.slice(0, -1));
   }
   async function save(): Promise<boolean> {

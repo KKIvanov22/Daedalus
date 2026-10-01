@@ -3,13 +3,16 @@
 import type { CanonicalBoard, PcbOperation } from "@/lib/contracts";
 import { committedDraftRequest } from "./draft-transaction";
 import { browserDraftTabIdentity } from "./draft-tab-identity";
+import { advanceDraftGeneration, currentDraftGeneration, draftGenerationMatches } from "./draft-generation";
+import { createDraftMutationQueue } from "./draft-mutation-queue";
 
 const DATABASE = "daedalus-pcb";
 const STORE = "drafts";
 const VERSION = 1;
 const checkedForkSources = new Set<string>();
+const mutateDraft = createDraftMutationQueue();
 
-export type BoardDraft = { baseRevisionId: string; baseBoard?: CanonicalBoard; board: CanonicalBoard; operations: PcbOperation[]; savedAt: number };
+export type BoardDraft = { baseRevisionId: string; baseBoard?: CanonicalBoard; board: CanonicalBoard; operations: PcbOperation[]; savedAt: number; generation?: string | null };
 
 function draftKey(boardId: string, tabId: string): string { return `${boardId}:${tabId}`; }
 
@@ -42,18 +45,24 @@ export async function loadBoardDraft(boardId: string): Promise<BoardDraft | null
   value ??= await transaction<unknown>("readonly", store => store.get(boardId));
   if (!value || typeof value !== "object") return null;
   const draft = value as Partial<BoardDraft>;
-  return typeof draft.baseRevisionId === "string" && typeof draft.savedAt === "number" && Array.isArray(draft.operations) && draft.board ? draft as BoardDraft : null;
+  return typeof draft.baseRevisionId === "string" && typeof draft.savedAt === "number" && Array.isArray(draft.operations) && draft.board && draftGenerationMatches(draft.generation ?? undefined, currentDraftGeneration(sessionStorage, boardId)) ? draft as BoardDraft : null;
 }
 
 export async function saveBoardDraft(boardId: string, draft: BoardDraft) {
-  const identity = await browserDraftTabIdentity();
-  await transaction("readwrite", store => store.put(draft, draftKey(boardId, identity.id)));
+  const generation = currentDraftGeneration(sessionStorage, boardId);
+  await mutateDraft(boardId, async () => {
+    const identity = await browserDraftTabIdentity();
+    await transaction("readwrite", store => store.put({ ...draft, generation }, draftKey(boardId, identity.id)));
+  });
 }
 export async function clearBoardDraft(boardId: string) {
-  const identity = await browserDraftTabIdentity();
-  const key = draftKey(boardId, identity.id);
-  await transaction("readwrite", (store) => {
-    store.delete(key);
-    return store.delete(boardId);
+  advanceDraftGeneration(sessionStorage, boardId, crypto.randomUUID());
+  await mutateDraft(boardId, async () => {
+    const identity = await browserDraftTabIdentity();
+    const key = draftKey(boardId, identity.id);
+    await transaction("readwrite", (store) => {
+      store.delete(key);
+      return store.delete(boardId);
+    });
   });
 }
