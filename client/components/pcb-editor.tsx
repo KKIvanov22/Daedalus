@@ -41,6 +41,7 @@ import { routeClearanceIssue, viaClearanceIssue } from "./routing-clearance";
 import { buildIssueTargets, resolveIssueTarget, type IssueTarget } from "./issue-navigation";
 import { EditorCommandPalette } from "./editor-command-palette";
 import { editorCommands, type EditorCommandId } from "./editor-commands";
+import { rebasedDraftHistory } from "./rebased-history";
 import { confirmedSaveMode, loadEditorResources, withSavePreferenceWarning } from "./editor-resource-loading";
 import { PREFERENCES_INVALIDATION_KEY } from "../lib/preferences-invalidation";
 
@@ -2496,12 +2497,14 @@ export function PcbEditor({
       baseBoardRef.current = latest.board;
       commitAttemptRef.current = null;
       setEnvelope({ ...latest, board: result.board, connectivity: result.connectivity });
-      setUndo([]);
+      // Old history snapshots refer to the stale revision. The replay itself is
+      // one reversible local edit against the confirmed latest board.
+      setUndo([rebasedDraftHistory(latest.board, batch)]);
       setRedo([]);
       setIssues(result.issues);
       setValidationState(result.issues.length ? "issues" : "valid");
       setConflict(null);
-      setError("Draft applied to the latest revision. Review and save when ready.");
+      setError("Draft applied to the latest revision as one undo step. Review and save when ready.");
     } catch (cause) {
       if (cause instanceof ClientApiError && cause.status === 409) {
         try {
