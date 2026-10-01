@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { clientApi, ClientApiError } from "@/lib/client-api";
 import type { User, UserPreferences } from "@/lib/contracts";
 import { useTheme } from "@/components/theme-provider";
+import { notifyPreferencesChanged } from "@/lib/preferences-invalidation";
 
 export function UserSettings() {
   const router = useRouter();
@@ -42,6 +43,7 @@ export function UserSettings() {
       const updated = await clientApi.updatePreferences({ [key]: value });
       setPreferences(updated);
       if (key === "theme" && updated.theme) setTheme(updated.theme);
+      try { notifyPreferencesChanged(window.localStorage, crypto.randomUUID()); } catch { /* Focus refresh still synchronizes tabs without local storage. */ }
       setNotice("Settings saved across your devices.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to save settings.");

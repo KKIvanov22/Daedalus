@@ -6,7 +6,7 @@ import type {
   ProjectFootprintDefinitionVersion,
   UserPreferences,
 } from "../lib/contracts";
-import { loadEditorResources } from "./editor-resource-loading.ts";
+import { confirmedSaveMode, loadEditorResources, SAVE_PREFERENCE_WARNING, withSavePreferenceWarning } from "./editor-resource-loading.ts";
 
 const board = { revision_id: "revision-1" } as BoardEnvelope;
 const components = [{ name: "Resistor" }] as ProjectComponentDefinitionVersion[];
@@ -49,4 +49,13 @@ test("board failures and any unauthorized resource still fail closed", async () 
   const unauthorized = Object.assign(new Error("session expired"), { status: 401 });
   await assert.rejects(loadEditorResources({ ...requests(), preferences: Promise.reject(unauthorized) }), unauthorized);
   await assert.rejects(loadEditorResources({ ...requests(), components: Promise.reject(unauthorized) }), unauthorized);
+});
+
+test("save-mode verification and warning updates preserve unrelated resource warnings", () => {
+  assert.equal(confirmedSaveMode(preferences), "auto");
+  assert.equal(confirmedSaveMode({ ...preferences, save_mode: "invalid" } as unknown as UserPreferences), null);
+  const libraryWarning = "Project library unavailable";
+  assert.deepEqual(withSavePreferenceWarning([libraryWarning], true), [libraryWarning, SAVE_PREFERENCE_WARNING]);
+  assert.deepEqual(withSavePreferenceWarning([libraryWarning, SAVE_PREFERENCE_WARNING], false), [libraryWarning]);
+  assert.deepEqual(withSavePreferenceWarning([libraryWarning, SAVE_PREFERENCE_WARNING], true), [libraryWarning, SAVE_PREFERENCE_WARNING]);
 });

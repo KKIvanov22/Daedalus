@@ -41,7 +41,8 @@ import { routeClearanceIssue, viaClearanceIssue } from "./routing-clearance";
 import { buildIssueTargets, resolveIssueTarget, type IssueTarget } from "./issue-navigation";
 import { EditorCommandPalette } from "./editor-command-palette";
 import { editorCommands, type EditorCommandId } from "./editor-commands";
-import { loadEditorResources } from "./editor-resource-loading";
+import { confirmedSaveMode, loadEditorResources, withSavePreferenceWarning } from "./editor-resource-loading";
+import { PREFERENCES_INVALIDATION_KEY } from "../lib/preferences-invalidation";
 
 type Tool = "select" | "route" | "place" | "via" | "graphic" | "measure" | "outline" | "erase";
 type LeftTab = "parts" | "connectivity" | "board";
@@ -952,6 +953,35 @@ export function PcbEditor({
       live = false;
     };
   }, [boardId, projectId, router]);
+  const boardLoaded = Boolean(envelope);
+  useEffect(() => {
+    if (!boardLoaded) return;
+    let active = true;
+    let requestNumber = 0;
+    const refreshSaveMode = () => {
+      const currentRequest = ++requestNumber;
+      // No pending edit should autosave while the account setting is unverified.
+      setSaveMode("manual");
+      void clientApi.preferences().then(preferences => {
+        if (!active || currentRequest !== requestNumber) return;
+        const confirmed = confirmedSaveMode(preferences);
+        setSaveMode(confirmed ?? "manual");
+        setResourceWarnings(current => withSavePreferenceWarning(current, !confirmed));
+      }).catch(cause => {
+        if (!active || currentRequest !== requestNumber) return;
+        if (cause instanceof ClientApiError && cause.status === 401) { router.replace("/auth"); return; }
+        setResourceWarnings(current => withSavePreferenceWarning(current, true));
+      });
+    };
+    const onStorage = (event: StorageEvent) => { if (event.key === PREFERENCES_INVALIDATION_KEY) refreshSaveMode(); };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("focus", refreshSaveMode);
+    return () => {
+      active = false;
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("focus", refreshSaveMode);
+    };
+  }, [boardLoaded, router]);
   useEffect(() => {
     if (!envelope || pending.length === 0) return;
     const timer = window.setTimeout(() => {
@@ -3126,7 +3156,7 @@ export function PcbEditor({
         {tool === "place" && previewFootprint ? <p className="pcb-placement-hint">{previewFootprint.name} · {((footprintBounds(previewFootprint).maxX-footprintBounds(previewFootprint).minX)/NM_PER_MM).toFixed(1)} × {((footprintBounds(previewFootprint).maxY-footprintBounds(previewFootprint).minY)/NM_PER_MM).toFixed(1)} mm · Click or drop to place · Esc cancels</p> : viewMode === "2_5d" ? <p className="pcb-placement-hint">Drag a part to move · Drag empty space to orbit · Right-drag to pan · R rotate · F flip · L lock</p> : null}
         <p className="pcb-status" aria-live="polite">
           {error ||
-            `${tool === "route" ? "Route: click waypoints · V adds via at last waypoint · Esc finishes" : tool === "erase" ? "Erase: click a visible track, via, or graphic · Undo restores it · Esc exits" : tool === "place" ? `Place ${componentType}: click a position` : tool === "via" ? "Place via: click a position" : tool === "graphic" ? "Graphic: click start and end points" : tool === "outline" ? "Outline: drag a vertex handle; edit vertices in Geometry" : tool === "measure" ? "Measure: click two points" : "Select tool · Ctrl-click copper beneath parts"} · ${activeLayer ? `Layer ${activeLayer.name} · ` : ""}Grid ${activeGridNm / NM_PER_MM} mm · Zoom ${Math.round(zoom * 100)}% · ${saving ? "Saving…" : pending.length ? saveMode === "auto" ? "Autosave pending" : "Unsaved draft" : "Saved"}`}
+            `${tool === "route" ? "Route: click waypoints · V adds via at last waypoint · Esc finishes" : tool === "erase" ? "Erase: click a visible track, via, or graphic · Undo restores it · Esc exits" : tool === "place" ? `Place ${componentType}: click a position` : tool === "via" ? "Place via: click a position" : tool === "graphic" ? "Graphic: click start and end points" : tool === "outline" ? "Outline: drag a vertex handle; edit vertices in Geometry" : tool === "measure" ? "Measure: click two points" : "Select tool · Ctrl-click copper beneath parts"} · ${activeLayer ? `Layer ${activeLayer.name} · ` : ""}Grid ${activeGridNm / NM_PER_MM} mm · Zoom ${Math.round(zoom * 100)}% · ${saving ? "Saving…" : pending.length ? saveMode === "auto" ? "Autosave pending" : "Unsaved draft" : "Saved"} · ${saveMode === "auto" ? "Autosave on" : "Manual save"}`}
         </p>
       </section>
       <aside className="pcb-properties" id="pcb-board-properties" inert={Boolean(conflict)}>

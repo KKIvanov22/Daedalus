@@ -12,6 +12,17 @@ type Requests = {
   preferences: Promise<UserPreferences>;
 };
 
+export const SAVE_PREFERENCE_WARNING = "Account save preference could not be confirmed. Autosave is off; use Save to commit your edits.";
+
+export function confirmedSaveMode(preferences: UserPreferences): UserPreferences["save_mode"] | null {
+  return preferences.save_mode === "auto" || preferences.save_mode === "manual" ? preferences.save_mode : null;
+}
+
+export function withSavePreferenceWarning(warnings: string[], showWarning: boolean): string[] {
+  const otherWarnings = warnings.filter(warning => warning !== SAVE_PREFERENCE_WARNING);
+  return showWarning ? [...otherWarnings, SAVE_PREFERENCE_WARNING] : otherWarnings;
+}
+
 function requireAuthentication(reason: unknown): void {
   if (reason && typeof reason === "object" && "status" in reason && reason.status === 401) throw reason;
 }
@@ -33,13 +44,9 @@ export async function loadEditorResources(requests: Requests) {
   if (components.status === "rejected" || footprints.status === "rejected") {
     warnings.push("Project library is temporarily unavailable. Existing board content remains editable, but library placement is disabled.");
   }
-  const saveMode = preferences.status === "fulfilled" &&
-    (preferences.value.save_mode === "auto" || preferences.value.save_mode === "manual")
-    ? preferences.value.save_mode
-    : "manual";
-  if (preferences.status === "rejected" || saveMode !== preferences.value.save_mode) {
-    warnings.push("Account save preference could not be confirmed. Autosave is off; use Save to commit your edits.");
-  }
+  const confirmed = preferences.status === "fulfilled" ? confirmedSaveMode(preferences.value) : null;
+  const saveMode = confirmed ?? "manual";
+  if (!confirmed) warnings.push(SAVE_PREFERENCE_WARNING);
   return {
     board: board.value,
     components: components.status === "fulfilled" ? components.value : [],
