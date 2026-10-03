@@ -44,6 +44,7 @@ import { editorCommands, type EditorCommandId } from "./editor-commands";
 import { previewMatchesDraft } from "./editor-preview-state";
 import { autoSaveRetryDelayMs, draftKey, hasCommitBlockingIssues, isPermanentSaveFailure } from "./editor-autosave-policy";
 import { needsCommittedUndo } from "./editor-save-history";
+import { createOrReuseCommitAttempt, pendingAfterCommit, targetOperations, type CommitAttempt } from "./editor-commit-attempt";
 import { rebasedDraftHistory } from "./rebased-history";
 import { confirmedSaveMode, loadEditorResources, withSavePreferenceWarning } from "./editor-resource-loading";
 import { PREFERENCES_INVALIDATION_KEY } from "../lib/preferences-invalidation";
@@ -789,7 +790,7 @@ export function PcbEditor({
   const simulationRunRef = useRef(0);
   const pendingRef = useRef<PcbOperation[]>([]);
   const baseBoardRef = useRef<CanonicalBoard | null>(null);
-  const commitAttemptRef = useRef<{ signature: string; id: string } | null>(null);
+  const commitAttemptRef = useRef<CommitAttempt | null>(null);
   const submittedOperationIdsRef = useRef<ReadonlySet<string> | null>(null);
   const autoSaveRetryRef = useRef<{ key: string; failures: number; delayMs: number } | null>(null);
   const componentsSelectorRef = useRef<HTMLDivElement>(null);
@@ -1010,7 +1011,9 @@ export function PcbEditor({
     if (!envelope || pending.length === 0 || saving || conflict || saveMode !== "auto") return;
     const key = draftKey(envelope.revision_id, pending.map(operation => operation.operation_id));
     if (autoSavePausedKey === key) return;
-    const delay = autoSaveRetryRef.current?.key === key ? autoSaveRetryRef.current.delayMs : 2000;
+    const unresolved = commitAttemptRef.current;
+    const retryKey = unresolved ? draftKey(unresolved.baseRevisionId, unresolved.operations.map(operation => operation.operation_id)) : key;
+    const delay = autoSaveRetryRef.current?.key === retryKey ? autoSaveRetryRef.current.delayMs : 2000;
     const timer = window.setTimeout(() => { void save(); }, delay);
     return () => window.clearTimeout(timer);
   // `save` intentionally stays out of dependencies: including its changing closure
@@ -2446,61 +2449,59 @@ export function PcbEditor({
   }
   async function save(): Promise<boolean> {
     if (conflict) { setError("Resolve the draft conflict before saving."); return false; }
-    if (!envelope || pending.length === 0 || saving) return pending.length === 0;
-    const batch = pendingRef.current;
-    if (!batch.length) return true;
+    if (!envelope || saving) return false;
+    const targetIds = new Set(pendingRef.current.map(operation => operation.operation_id));
+    if (!targetIds.size && !commitAttemptRef.current) return true;
     setSaving(true);
     setError("");
-    const signature = batch.map(operation => operation.operation_id).join(":");
-    const key = draftKey(envelope.revision_id, batch.map(operation => operation.operation_id));
-    submittedOperationIdsRef.current = new Set(batch.map(operation => operation.operation_id));
+    let baseRevisionId = envelope.revision_id;
     try {
-      if (commitAttemptRef.current?.signature !== signature)
-        commitAttemptRef.current = { signature, id: uuid() };
-      const result = await clientApi.commitBoard(
-        boardId,
-        envelope.revision_id,
-        batch,
-        commitAttemptRef.current.id,
-      );
-      commitAttemptRef.current = null;
-      autoSaveRetryRef.current = null;
-      setAutoSavePausedKey(null);
-      baseBoardRef.current = result.board;
-      const savedIds = new Set(batch.map(operation => operation.operation_id));
-      pendingRef.current = pendingRef.current.filter(operation => !savedIds.has(operation.operation_id));
-      setEnvelope((current) =>
-        current
-          ? {
-              ...current,
-              revision_id: result.revision_id,
-              revision: result.revision,
-              board: pendingRef.current.length ? { ...current.board, revision: result.revision } : result.board,
-              connectivity: pendingRef.current.length ? undefined : result.connectivity,
-            }
-          : current,
-      );
-      setPending(current => current.filter(operation => !savedIds.has(operation.operation_id)));
-      if (!pendingRef.current.length) {
-        setIssues(result.issues);
-        setValidationState(result.issues.length ? "issues" : "valid");
-      } else {
-        setIssues([]);
-        setValidationState("idle");
+      while (true) {
+        const batch = targetOperations(pendingRef.current, targetIds);
+        if (!batch.length && !commitAttemptRef.current) break;
+        const attempt = createOrReuseCommitAttempt(commitAttemptRef.current, baseRevisionId, batch, uuid);
+        commitAttemptRef.current = attempt;
+        submittedOperationIdsRef.current = new Set(attempt.operations.map(operation => operation.operation_id));
+        const result = await clientApi.commitBoard(boardId, attempt.baseRevisionId, attempt.operations, attempt.id);
+        commitAttemptRef.current = null;
+        autoSaveRetryRef.current = null;
+        setAutoSavePausedKey(null);
+        baseBoardRef.current = result.board;
+        baseRevisionId = result.revision_id;
+        const savedIds = new Set(attempt.operations.map(operation => operation.operation_id));
+        pendingRef.current = pendingAfterCommit(pendingRef.current, attempt);
+        setEnvelope(current => current ? {
+          ...current,
+          revision_id: result.revision_id,
+          revision: result.revision,
+          board: pendingRef.current.length ? { ...current.board, revision: result.revision } : result.board,
+          connectivity: pendingRef.current.length ? undefined : result.connectivity,
+        } : current);
+        setPending(current => current.filter(operation => !savedIds.has(operation.operation_id)));
+        if (!pendingRef.current.length) {
+          setIssues(result.issues);
+          setValidationState(result.issues.length ? "issues" : "valid");
+        } else {
+          setIssues([]);
+          setValidationState("idle");
+        }
+        setUndo(items => items.map(item => ({ ...item, committed: item.committed || item.forward?.every(operation => savedIds.has(operation.operation_id)) })));
+        if (!pendingRef.current.length) void clearBoardDraft(boardId).catch(() => setError("Board saved, but its old local draft could not be cleared. Retry when storage is available."));
       }
-      setUndo(items => items.map(item => ({ ...item, committed: item.committed || item.forward?.every(operation => savedIds.has(operation.operation_id)) })));
-      if (!pendingRef.current.length) void clearBoardDraft(boardId).catch(() => setError("Board saved, but its old local draft could not be cleared. Retry when storage is available."));
-      return true;
+      return pendingRef.current.length === 0;
     } catch (cause) {
+      const attempt = commitAttemptRef.current;
+      const retryKey = attempt ? draftKey(attempt.baseRevisionId, attempt.operations.map(operation => operation.operation_id)) : draftKey(baseRevisionId, pendingRef.current.map(operation => operation.operation_id));
       if (cause instanceof ClientApiError && isPermanentSaveFailure(cause.status)) {
         commitAttemptRef.current = null;
         submittedOperationIdsRef.current = null;
-        setAutoSavePausedKey(key);
+        setAutoSavePausedKey(draftKey(baseRevisionId, pendingRef.current.map(operation => operation.operation_id)));
       } else if (!(cause instanceof ClientApiError && cause.status === 409)) {
-        const failures = autoSaveRetryRef.current?.key === key ? autoSaveRetryRef.current.failures + 1 : 1;
-        autoSaveRetryRef.current = { key, failures, delayMs: autoSaveRetryDelayMs(failures, cause instanceof ClientApiError ? cause.retryAfter : null) };
+        const failures = autoSaveRetryRef.current?.key === retryKey ? autoSaveRetryRef.current.failures + 1 : 1;
+        autoSaveRetryRef.current = { key: retryKey, failures, delayMs: autoSaveRetryDelayMs(failures, cause instanceof ClientApiError ? cause.retryAfter : null) };
       }
       if (cause instanceof ClientApiError && cause.status === 409) {
+        commitAttemptRef.current = null;
         submittedOperationIdsRef.current = null;
         try {
           const latest = await clientApi.board(boardId);
@@ -2530,6 +2531,7 @@ export function PcbEditor({
       await saveBoardDraft(boardId, { baseRevisionId: latest.revision_id, baseBoard: latest.board, board: result.board, operations: batch, savedAt: Date.now() });
       baseBoardRef.current = latest.board;
       commitAttemptRef.current = null;
+      submittedOperationIdsRef.current = null;
       setEnvelope({ ...latest, board: result.board, connectivity: result.connectivity });
       // Old history snapshots refer to the stale revision. The replay itself is
       // one reversible local edit against the confirmed latest board.
@@ -2566,6 +2568,7 @@ export function PcbEditor({
       pendingRef.current = [];
       baseBoardRef.current = conflict.latest.board;
       commitAttemptRef.current = null;
+      submittedOperationIdsRef.current = null;
       setPending([]);
       setUndo([]);
       setRedo([]);
