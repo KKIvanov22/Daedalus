@@ -27,6 +27,7 @@ import {
   clearBoardDraft,
   loadBoardDraft,
   saveBoardDraft,
+  type BoardDraft,
 } from "@/lib/pcb-draft";
 import { PcbThreeView } from "@/components/pcb-three-view";
 import { ComponentCatalog } from "@/components/component-catalog";
@@ -45,6 +46,7 @@ import { previewMatchesDraft } from "./editor-preview-state";
 import { autoSaveRetryDelayMs, draftKey, hasCommitBlockingIssues, isPermanentSaveFailure } from "./editor-autosave-policy";
 import { needsCommittedUndo } from "./editor-save-history";
 import { createOrReuseCommitAttempt, pendingAfterCommit, targetOperations, validRecoveredCommitAttempt, type CommitAttempt } from "./editor-commit-attempt";
+import { createCoalescedDraftBackup } from "./editor-draft-backup";
 import { rebasedDraftHistory } from "./rebased-history";
 import { confirmedSaveMode, loadEditorResources, withSavePreferenceWarning } from "./editor-resource-loading";
 import { PREFERENCES_INVALIDATION_KEY } from "../lib/preferences-invalidation";
@@ -794,6 +796,7 @@ export function PcbEditor({
   const recoveredLatestBoardRef = useRef<BoardEnvelope | null>(null);
   const submittedOperationIdsRef = useRef<ReadonlySet<string> | null>(null);
   const autoSaveRetryRef = useRef<{ key: string; failures: number; delayMs: number } | null>(null);
+  const draftBackupRef = useRef<ReturnType<typeof createCoalescedDraftBackup<BoardDraft>> | null>(null);
   const componentsSelectorRef = useRef<HTMLDivElement>(null);
   const conflictDialogRef = useRef<HTMLDivElement>(null);
   const componentDrag = useRef<{ id: string; offset: PointNm; origin: PointNm; moved: boolean } | null>(null);
@@ -997,21 +1000,32 @@ export function PcbEditor({
     };
   }, [boardLoaded, router]);
   useEffect(() => {
-    if (!envelope || pending.length === 0) return;
-    const signature = pending.map(operation => operation.operation_id).join(":");
-    const timer = window.setTimeout(() => {
-      if (pendingRef.current.map(operation => operation.operation_id).join(":") !== signature) return;
-      void saveBoardDraft(boardId, {
-        baseRevisionId: envelope.revision_id,
-        baseBoard: baseBoardRef.current ?? undefined,
-        board: envelope.board,
-        operations: pending,
-        commitAttempt: commitAttemptRef.current ?? undefined,
-        savedAt: Date.now(),
-      }).catch(() => setError("Local draft backup failed. Keep this tab open and save the board before reloading."));
-    }, 700);
-    return () => window.clearTimeout(timer);
-  }, [boardId, envelope, pending]);
+    const backup = createCoalescedDraftBackup<BoardDraft>(snapshot => {
+      if (!pendingRef.current.length ||
+          pendingRef.current.map(operation => operation.operation_id).join(":") !== snapshot.operations.map(operation => operation.operation_id).join(":") ||
+          (snapshot.baseBoard ?? null) !== baseBoardRef.current) return;
+      void saveBoardDraft(boardId, { ...snapshot, commitAttempt: commitAttemptRef.current ?? undefined })
+        .catch(() => setError("Local draft backup failed. Keep this tab open and save the board before reloading."));
+    });
+    draftBackupRef.current = backup;
+    return () => {
+      backup.flush();
+      if (draftBackupRef.current === backup) draftBackupRef.current = null;
+    };
+  }, [boardId]);
+  useEffect(() => {
+    const backup = draftBackupRef.current;
+    if (!backup) return;
+    if (!envelope || !pending.length) { backup.cancel(); return; }
+    backup.update({
+      baseRevisionId: envelope.revision_id,
+      baseBoard: baseBoardRef.current ?? undefined,
+      board: envelope.board,
+      operations: pending,
+      commitAttempt: commitAttemptRef.current ?? undefined,
+      savedAt: Date.now(),
+    });
+  }, [envelope, pending]);
   useEffect(() => {
     if (!envelope || pending.length === 0 || saving || conflict || saveMode !== "auto") return;
     const key = draftKey(envelope.revision_id, pending.map(operation => operation.operation_id));
@@ -1207,6 +1221,19 @@ export function PcbEditor({
     return () =>
       canvas.removeEventListener("pointerdown", start, { capture: true });
   }, [envelope, pan]);
+  const stageLocalDraft = useCallback((baseRevisionId: string, board: CanonicalBoard, operations: PcbOperation[]) => {
+    const backup = draftBackupRef.current;
+    if (!backup) return;
+    if (!operations.length) { backup.cancel(); return; }
+    backup.update({
+      baseRevisionId,
+      baseBoard: baseBoardRef.current ?? undefined,
+      board,
+      operations,
+      commitAttempt: commitAttemptRef.current ?? undefined,
+      savedAt: Date.now(),
+    });
+  }, []);
   const enqueue = useCallback(
     (operation: PcbOperation | PcbOperation[], nextBoard: CanonicalBoard) => {
       if (!envelope || conflict) return;
@@ -1217,6 +1244,7 @@ export function PcbEditor({
       ]);
       setRedo([]);
       pendingRef.current = [...pendingRef.current, ...operations];
+      stageLocalDraft(envelope.revision_id, nextBoard, pendingRef.current);
       setPending((items) => [...items, ...operations]);
       setEnvelope((current) =>
         current ? { ...current, board: nextBoard, connectivity: undefined } : current,
@@ -1227,7 +1255,7 @@ export function PcbEditor({
       setValidationState("idle");
       setIssues([]);
     },
-    [envelope, pending, conflict],
+    [envelope, pending, conflict, stageLocalDraft],
   );
   function addNet() {
     if (!envelope || !newNet.trim()) return;
@@ -2421,6 +2449,7 @@ export function PcbEditor({
     setIssues([]);
     const nextPending = committedOrInFlight ? [...pending, ...inverse] : item.operations;
     pendingRef.current = nextPending;
+    stageLocalDraft(envelope.revision_id, item.board, nextPending);
     setPending(nextPending);
     if (!nextPending.length) void clearBoardDraft(boardId).catch(() => setError("The reversed edit could not be cleared from local draft storage. Keep this tab open and retry."));
     setUndo((items) => items.slice(0, -1));
@@ -2448,6 +2477,7 @@ export function PcbEditor({
         : [...pending, ...(item.forward ?? []).map(operation => ({ ...operation, operation_id: uuid() }))]
       : item.operations;
     pendingRef.current = nextPending;
+    stageLocalDraft(envelope.revision_id, item.board, nextPending);
     setPending(nextPending);
     if (!nextPending.length) void clearBoardDraft(boardId).catch(() => setError("The reversed edit could not be cleared from local draft storage. Keep this tab open and retry."));
     setRedo((items) => items.slice(0, -1));
