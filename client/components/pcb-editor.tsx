@@ -41,6 +41,7 @@ import { routeClearanceIssue, viaClearanceIssue } from "./routing-clearance";
 import { buildIssueTargets, resolveIssueTarget, type IssueTarget } from "./issue-navigation";
 import { EditorCommandPalette } from "./editor-command-palette";
 import { editorCommands, type EditorCommandId } from "./editor-commands";
+import { previewMatchesDraft } from "./editor-preview-state";
 import { rebasedDraftHistory } from "./rebased-history";
 import { confirmedSaveMode, loadEditorResources, withSavePreferenceWarning } from "./editor-resource-loading";
 import { PREFERENCES_INVALIDATION_KEY } from "../lib/preferences-invalidation";
@@ -1016,15 +1017,18 @@ export function PcbEditor({
     if (!envelope || pending.length === 0 || conflict) return;
     const baseRevisionId = envelope.revision_id;
     const signature = pending.map(operation => operation.operation_id).join(":");
+    const draftBaseBoard = baseBoardRef.current;
     const timer = window.setTimeout(() => {
       void clientApi.previewBoard(boardId, baseRevisionId, pending).then(result => {
-        if (pendingRef.current.map(operation => operation.operation_id).join(":") !== signature) return;
+        if (!previewMatchesDraft(signature, pendingRef.current, draftBaseBoard, baseBoardRef.current)) return;
         setEnvelope(current => current?.revision_id === baseRevisionId ? { ...current, board: result.board, connectivity: result.connectivity } : current);
+        setIssues(result.issues);
+        setValidationState(result.issues.length ? "issues" : "valid");
       }).catch(cause => {
-        if (pendingRef.current.map(operation => operation.operation_id).join(":") !== signature) return;
+        if (!previewMatchesDraft(signature, pendingRef.current, draftBaseBoard, baseBoardRef.current)) return;
         if (cause instanceof ClientApiError && cause.status === 409) {
           void clientApi.board(boardId).then(latest => {
-            if (pendingRef.current.map(operation => operation.operation_id).join(":") !== signature) return;
+            if (!previewMatchesDraft(signature, pendingRef.current, draftBaseBoard, baseBoardRef.current)) return;
             setConflict({ latest, overlappingIds: overlappingDraftChanges(baseBoardRef.current, latest.board, pendingRef.current) });
             setError("This board changed elsewhere. Review the draft conflict below.");
           }).catch(() => setError("The board changed elsewhere, but its latest revision could not be loaded."));
@@ -3420,7 +3424,7 @@ export function PcbEditor({
             </ul>
           </>
         ) : (
-          <p>Run validation to inspect the authoritative results.</p>
+          <p>{validationState === "valid" ? pending.length ? "The current draft has no validation issues." : "The saved revision has no validation issues." : "Run validation to inspect the authoritative results."}</p>
         )}
         <section className="pcb-simulation-panel" aria-label="DC operating-point results">
           <h2>Electric flow</h2>
