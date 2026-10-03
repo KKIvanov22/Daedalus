@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { PcbOperation } from "../lib/contracts";
-import { createOrReuseCommitAttempt, pendingAfterCommit, targetOperations } from "./editor-commit-attempt.ts";
+import { createOrReuseCommitAttempt, pendingAfterCommit, targetOperations, validRecoveredCommitAttempt } from "./editor-commit-attempt.ts";
 
 test("a new commit captures an immutable command batch and base revision", () => {
   const original = [{ operation_id: "one" }] as PcbOperation[];
@@ -30,4 +30,14 @@ test("an acknowledged retry leaves newer commands for a separate commit on the c
   assert.equal(second.baseRevisionId, "confirmed-base-two");
   assert.equal(second.id, "commit-two");
   assert.deepEqual(second.operations.map(item => item.operation_id), ["two"]);
+});
+
+test("reload recovers only an exact attempt contained in the saved draft", () => {
+  const operation = { operation_id: "one", operation_version: 1, type: "delete_track", payload: { track_id: "track" } } as PcbOperation;
+  const attempt = createOrReuseCommitAttempt(null, "base", [operation], () => "commit");
+  assert.deepEqual(validRecoveredCommitAttempt(attempt, [operation], "base"), attempt);
+  assert.equal(validRecoveredCommitAttempt(attempt, [], "base"), null);
+  assert.equal(validRecoveredCommitAttempt(attempt, [operation], "other-base"), null);
+  assert.equal(validRecoveredCommitAttempt({ ...attempt, operations: [{ ...operation, payload: { track_id: "other" } }] }, [operation], "base"), null);
+  assert.equal(validRecoveredCommitAttempt(attempt, [{ operation_id: "newer" } as PcbOperation, operation], "base"), null);
 });

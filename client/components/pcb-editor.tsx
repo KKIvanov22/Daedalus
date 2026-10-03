@@ -44,7 +44,7 @@ import { editorCommands, type EditorCommandId } from "./editor-commands";
 import { previewMatchesDraft } from "./editor-preview-state";
 import { autoSaveRetryDelayMs, draftKey, hasCommitBlockingIssues, isPermanentSaveFailure } from "./editor-autosave-policy";
 import { needsCommittedUndo } from "./editor-save-history";
-import { createOrReuseCommitAttempt, pendingAfterCommit, targetOperations, type CommitAttempt } from "./editor-commit-attempt";
+import { createOrReuseCommitAttempt, pendingAfterCommit, targetOperations, validRecoveredCommitAttempt, type CommitAttempt } from "./editor-commit-attempt";
 import { rebasedDraftHistory } from "./rebased-history";
 import { confirmedSaveMode, loadEditorResources, withSavePreferenceWarning } from "./editor-resource-loading";
 import { PREFERENCES_INVALIDATION_KEY } from "../lib/preferences-invalidation";
@@ -791,6 +791,7 @@ export function PcbEditor({
   const pendingRef = useRef<PcbOperation[]>([]);
   const baseBoardRef = useRef<CanonicalBoard | null>(null);
   const commitAttemptRef = useRef<CommitAttempt | null>(null);
+  const recoveredLatestBoardRef = useRef<BoardEnvelope | null>(null);
   const submittedOperationIdsRef = useRef<ReadonlySet<string> | null>(null);
   const autoSaveRetryRef = useRef<{ key: string; failures: number; delayMs: number } | null>(null);
   const componentsSelectorRef = useRef<HTMLDivElement>(null);
@@ -917,12 +918,15 @@ export function PcbEditor({
           /* Draft storage is best-effort and never blocks editing. */
         }
         if (live) {
+          const recoveredAttempt = draft?.operations.length ? validRecoveredCommitAttempt(draft.commitAttempt, draft.operations, draft.baseRevisionId) : null;
           const restored = draft?.operations.length
             ? { ...value, revision_id: draft.baseRevisionId, board: draft.board, connectivity: undefined }
             : value;
           baseBoardRef.current = draft?.operations.length ? draft.baseBoard ?? null : value.board;
+          commitAttemptRef.current = recoveredAttempt;
+          recoveredLatestBoardRef.current = recoveredAttempt ? value : null;
           submittedOperationIdsRef.current = null;
-          if (draft?.operations.length && draft.baseRevisionId !== value.revision_id)
+          if (draft?.operations.length && draft.baseRevisionId !== value.revision_id && !recoveredAttempt)
             setConflict({ latest: value, overlappingIds: overlappingDraftChanges(draft.baseBoard ?? null, value.board, draft.operations) });
           setEnvelope(restored);
           setCatalogComponents(components);
@@ -1002,6 +1006,7 @@ export function PcbEditor({
         baseBoard: baseBoardRef.current ?? undefined,
         board: envelope.board,
         operations: pending,
+        commitAttempt: commitAttemptRef.current ?? undefined,
         savedAt: Date.now(),
       }).catch(() => setError("Local draft backup failed. Keep this tab open and save the board before reloading."));
     }, 700);
@@ -1027,7 +1032,7 @@ export function PcbEditor({
     return () => window.removeEventListener("beforeunload", warn);
   }, [pending.length]);
   useEffect(() => {
-    if (!envelope || pending.length === 0 || conflict) return;
+    if (!envelope || pending.length === 0 || conflict || commitAttemptRef.current) return;
     const baseRevisionId = envelope.revision_id;
     const signature = pending.map(operation => operation.operation_id).join(":");
     const key = draftKey(baseRevisionId, pending.map(operation => operation.operation_id));
@@ -2462,6 +2467,19 @@ export function PcbEditor({
         const attempt = createOrReuseCommitAttempt(commitAttemptRef.current, baseRevisionId, batch, uuid);
         commitAttemptRef.current = attempt;
         submittedOperationIdsRef.current = new Set(attempt.operations.map(operation => operation.operation_id));
+        try {
+          await saveBoardDraft(boardId, {
+            baseRevisionId: attempt.baseRevisionId,
+            baseBoard: baseBoardRef.current ?? undefined,
+            board: envelope.board,
+            operations: pendingRef.current,
+            commitAttempt: attempt,
+            savedAt: Date.now(),
+          });
+        } catch {
+          const warning = "Local commit recovery backup is unavailable. Keep this tab open until the board is saved.";
+          setResourceWarnings(current => current.includes(warning) ? current : [...current, warning]);
+        }
         const result = await clientApi.commitBoard(boardId, attempt.baseRevisionId, attempt.operations, attempt.id);
         commitAttemptRef.current = null;
         autoSaveRetryRef.current = null;
@@ -2487,6 +2505,14 @@ export function PcbEditor({
         }
         setUndo(items => items.map(item => ({ ...item, committed: item.committed || item.forward?.every(operation => savedIds.has(operation.operation_id)) })));
         if (!pendingRef.current.length) void clearBoardDraft(boardId).catch(() => setError("Board saved, but its old local draft could not be cleared. Retry when storage is available."));
+        const recoveredLatest = recoveredLatestBoardRef.current;
+        if (!pendingRef.current.length && recoveredLatest && recoveredLatest.revision > result.revision) {
+          baseBoardRef.current = recoveredLatest.board;
+          setEnvelope(recoveredLatest);
+          setIssues([]);
+          setValidationState("idle");
+        }
+        recoveredLatestBoardRef.current = null;
       }
       return pendingRef.current.length === 0;
     } catch (cause) {
@@ -2494,6 +2520,7 @@ export function PcbEditor({
       const retryKey = attempt ? draftKey(attempt.baseRevisionId, attempt.operations.map(operation => operation.operation_id)) : draftKey(baseRevisionId, pendingRef.current.map(operation => operation.operation_id));
       if (cause instanceof ClientApiError && isPermanentSaveFailure(cause.status)) {
         commitAttemptRef.current = null;
+        recoveredLatestBoardRef.current = null;
         submittedOperationIdsRef.current = null;
         setAutoSavePausedKey(draftKey(baseRevisionId, pendingRef.current.map(operation => operation.operation_id)));
       } else if (!(cause instanceof ClientApiError && cause.status === 409)) {
@@ -2502,6 +2529,7 @@ export function PcbEditor({
       }
       if (cause instanceof ClientApiError && cause.status === 409) {
         commitAttemptRef.current = null;
+        recoveredLatestBoardRef.current = null;
         submittedOperationIdsRef.current = null;
         try {
           const latest = await clientApi.board(boardId);
@@ -2531,6 +2559,7 @@ export function PcbEditor({
       await saveBoardDraft(boardId, { baseRevisionId: latest.revision_id, baseBoard: latest.board, board: result.board, operations: batch, savedAt: Date.now() });
       baseBoardRef.current = latest.board;
       commitAttemptRef.current = null;
+      recoveredLatestBoardRef.current = null;
       submittedOperationIdsRef.current = null;
       setEnvelope({ ...latest, board: result.board, connectivity: result.connectivity });
       // Old history snapshots refer to the stale revision. The replay itself is
@@ -2552,7 +2581,7 @@ export function PcbEditor({
   }
   function downloadDraft() {
     if (!envelope) return;
-    const draft = { baseRevisionId: envelope.revision_id, baseBoard: baseBoardRef.current, board: envelope.board, operations: pendingRef.current, savedAt: Date.now() };
+    const draft = { baseRevisionId: envelope.revision_id, baseBoard: baseBoardRef.current, board: envelope.board, operations: pendingRef.current, commitAttempt: commitAttemptRef.current, savedAt: Date.now() };
     const url = URL.createObjectURL(new Blob([JSON.stringify(draft, null, 2)], { type: "application/json" }));
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -2568,6 +2597,7 @@ export function PcbEditor({
       pendingRef.current = [];
       baseBoardRef.current = conflict.latest.board;
       commitAttemptRef.current = null;
+      recoveredLatestBoardRef.current = null;
       submittedOperationIdsRef.current = null;
       setPending([]);
       setUndo([]);

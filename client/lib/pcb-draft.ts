@@ -12,7 +12,8 @@ const VERSION = 1;
 const checkedForkSources = new Set<string>();
 const mutateDraft = createDraftMutationQueue();
 
-export type BoardDraft = { baseRevisionId: string; baseBoard?: CanonicalBoard; board: CanonicalBoard; operations: PcbOperation[]; savedAt: number; generation?: string | null };
+export type CommitAttempt = { id: string; baseRevisionId: string; operations: PcbOperation[] };
+export type BoardDraft = { baseRevisionId: string; baseBoard?: CanonicalBoard; board: CanonicalBoard; operations: PcbOperation[]; commitAttempt?: CommitAttempt; savedAt: number; generation?: string | null };
 
 function draftKey(boardId: string, tabId: string): string { return `${boardId}:${tabId}`; }
 
