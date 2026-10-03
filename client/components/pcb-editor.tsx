@@ -43,6 +43,7 @@ import { EditorCommandPalette } from "./editor-command-palette";
 import { editorCommands, type EditorCommandId } from "./editor-commands";
 import { previewMatchesDraft } from "./editor-preview-state";
 import { autoSaveRetryDelayMs, draftKey, hasCommitBlockingIssues, isPermanentSaveFailure } from "./editor-autosave-policy";
+import { needsCommittedUndo } from "./editor-save-history";
 import { rebasedDraftHistory } from "./rebased-history";
 import { confirmedSaveMode, loadEditorResources, withSavePreferenceWarning } from "./editor-resource-loading";
 import { PREFERENCES_INVALIDATION_KEY } from "../lib/preferences-invalidation";
@@ -789,6 +790,7 @@ export function PcbEditor({
   const pendingRef = useRef<PcbOperation[]>([]);
   const baseBoardRef = useRef<CanonicalBoard | null>(null);
   const commitAttemptRef = useRef<{ signature: string; id: string } | null>(null);
+  const submittedOperationIdsRef = useRef<ReadonlySet<string> | null>(null);
   const autoSaveRetryRef = useRef<{ key: string; failures: number; delayMs: number } | null>(null);
   const componentsSelectorRef = useRef<HTMLDivElement>(null);
   const conflictDialogRef = useRef<HTMLDivElement>(null);
@@ -918,6 +920,7 @@ export function PcbEditor({
             ? { ...value, revision_id: draft.baseRevisionId, board: draft.board, connectivity: undefined }
             : value;
           baseBoardRef.current = draft?.operations.length ? draft.baseBoard ?? null : value.board;
+          submittedOperationIdsRef.current = null;
           if (draft?.operations.length && draft.baseRevisionId !== value.revision_id)
             setConflict({ latest: value, overlappingIds: overlappingDraftChanges(draft.baseBoard ?? null, value.board, draft.operations) });
           setEnvelope(restored);
@@ -2392,14 +2395,15 @@ export function PcbEditor({
     if (!item || !envelope || saving || conflict) return;
     routeStart.current = null;
     setRouteAnchor(null);
-    if (item.committed && !item.inverse) {
+    const committedOrInFlight = needsCommittedUndo(item.committed, item.forward, submittedOperationIdsRef.current);
+    if (committedOrInFlight && !item.inverse) {
       setError("This edit cannot be reversed safely.");
       return;
     }
-    const inverse = item.committed ? (item.inverse ?? []).map(operation => ({ ...operation, operation_id: uuid() })) : [];
+    const inverse = committedOrInFlight ? (item.inverse ?? []).map(operation => ({ ...operation, operation_id: uuid() })) : [];
     setRedo((items) => [
       ...items,
-      { ...item, board: envelope.board, operations: pending, undoOperationIds: inverse.map(operation => operation.operation_id) },
+      { ...item, committed: committedOrInFlight, board: envelope.board, operations: pending, undoOperationIds: inverse.map(operation => operation.operation_id) },
     ]);
     setEnvelope({ ...envelope, board: item.board });
     simulationRunRef.current += 1;
@@ -2407,7 +2411,7 @@ export function PcbEditor({
     setSimulationState("idle");
     setValidationState("idle");
     setIssues([]);
-    const nextPending = item.committed ? [...pending, ...inverse] : item.operations;
+    const nextPending = committedOrInFlight ? [...pending, ...inverse] : item.operations;
     pendingRef.current = nextPending;
     setPending(nextPending);
     if (!nextPending.length) void clearBoardDraft(boardId).catch(() => setError("The reversed edit could not be cleared from local draft storage. Keep this tab open and retry."));
@@ -2443,11 +2447,13 @@ export function PcbEditor({
   async function save(): Promise<boolean> {
     if (conflict) { setError("Resolve the draft conflict before saving."); return false; }
     if (!envelope || pending.length === 0 || saving) return pending.length === 0;
+    const batch = pendingRef.current;
+    if (!batch.length) return true;
     setSaving(true);
     setError("");
-    const batch = pendingRef.current;
     const signature = batch.map(operation => operation.operation_id).join(":");
     const key = draftKey(envelope.revision_id, batch.map(operation => operation.operation_id));
+    submittedOperationIdsRef.current = new Set(batch.map(operation => operation.operation_id));
     try {
       if (commitAttemptRef.current?.signature !== signature)
         commitAttemptRef.current = { signature, id: uuid() };
@@ -2488,12 +2494,14 @@ export function PcbEditor({
     } catch (cause) {
       if (cause instanceof ClientApiError && isPermanentSaveFailure(cause.status)) {
         commitAttemptRef.current = null;
+        submittedOperationIdsRef.current = null;
         setAutoSavePausedKey(key);
       } else if (!(cause instanceof ClientApiError && cause.status === 409)) {
         const failures = autoSaveRetryRef.current?.key === key ? autoSaveRetryRef.current.failures + 1 : 1;
         autoSaveRetryRef.current = { key, failures, delayMs: autoSaveRetryDelayMs(failures, cause instanceof ClientApiError ? cause.retryAfter : null) };
       }
       if (cause instanceof ClientApiError && cause.status === 409) {
+        submittedOperationIdsRef.current = null;
         try {
           const latest = await clientApi.board(boardId);
           setConflict({ latest, overlappingIds: overlappingDraftChanges(baseBoardRef.current, latest.board, pendingRef.current) });
