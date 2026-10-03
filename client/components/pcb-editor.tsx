@@ -47,12 +47,12 @@ import { autoSaveRetryDelayMs, draftKey, hasCommitBlockingIssues, isPermanentSav
 import { needsCommittedUndo } from "./editor-save-history";
 import { createOrReuseCommitAttempt, pendingAfterCommit, targetOperations, validRecoveredCommitAttempt, type CommitAttempt } from "./editor-commit-attempt";
 import { createCoalescedDraftBackup } from "./editor-draft-backup";
+import { editorPanelTabs, nextEditorPanelTab, type EditorPanelTab } from "./editor-panel-tabs";
 import { rebasedDraftHistory } from "./rebased-history";
 import { confirmedSaveMode, loadEditorResources, withSavePreferenceWarning } from "./editor-resource-loading";
 import { PREFERENCES_INVALIDATION_KEY } from "../lib/preferences-invalidation";
 
 type Tool = "select" | "route" | "place" | "via" | "graphic" | "measure" | "outline" | "erase";
-type LeftTab = "parts" | "connectivity" | "board";
 type HistoryItem = { board: CanonicalBoard; operations: PcbOperation[]; forward?: PcbOperation[]; inverse?: PcbOperation[]; committed?: boolean; undoOperationIds?: string[] };
 type DraftConflict = { latest: BoardEnvelope; overlappingIds: string[]; message?: string };
 type PanOffset = { x: number; y: number };
@@ -868,7 +868,7 @@ export function PcbEditor({
   const [issues, setIssues] = useState<ValidationIssue[]>([]);
   const [simulation, setSimulation] = useState<DcSimulationResult | null>(null);
   const [simulationState, setSimulationState] = useState<SimulationState>("idle");
-  const [leftTab, setLeftTab] = useState<LeftTab>("parts");
+  const [leftTab, setLeftTab] = useState<EditorPanelTab>("parts");
   const [validationState, setValidationState] = useState<"idle" | "valid" | "issues">("idle");
   const [focusedPinId, setFocusedPinId] = useState<string | null>(null);
   const [pinFilter, setPinFilter] = useState("");
@@ -3010,13 +3010,19 @@ export function PcbEditor({
       </header>
       <aside className="pcb-sidebar" inert={Boolean(conflict)}>
         <div className="pcb-sidebar-tabs" role="tablist" aria-label="Editor panels">
-          {(["parts", "connectivity", "board"] as const).map((tab) => (
-            <button key={tab} type="button" role="tab" aria-selected={leftTab === tab} className={leftTab === tab ? "active" : ""} onClick={() => setLeftTab(tab)}>
+          {editorPanelTabs.map((tab) => (
+            <button key={tab} id={`pcb-tab-${tab}`} type="button" role="tab" aria-selected={leftTab === tab} aria-controls={leftTab === tab ? `pcb-panel-${tab}` : undefined} tabIndex={leftTab === tab ? 0 : -1} className={leftTab === tab ? "active" : ""} onClick={() => setLeftTab(tab)} onKeyDown={event => {
+              const next = nextEditorPanelTab(tab, event.key);
+              if (!next) return;
+              event.preventDefault();
+              setLeftTab(next);
+              document.getElementById(`pcb-tab-${next}`)?.focus();
+            }}>
               {tab === "parts" ? "Parts" : tab === "connectivity" ? "Nets" : "Board"}
             </button>
           ))}
         </div>
-        {leftTab === "parts" ? <div
+        {leftTab === "parts" ? <div id="pcb-panel-parts" role="tabpanel" aria-labelledby="pcb-tab-parts" className="pcb-sidebar-panel"><div
           ref={componentsSelectorRef}
           className={componentDrag.current ? "pcb-components-drop-target is-active" : "pcb-components-drop-target"}
           aria-label="Components selector: release a held component here to cancel its move"
@@ -3029,28 +3035,29 @@ export function PcbEditor({
             setTool("place");
             setError(`Place ${envelope.board.component_definitions.find((item) => item.generic_type === genericType)?.name ?? genericType}: click the board.`);
           }}
-        /></div> : null}
-        {leftTab === "connectivity" ? <>
+        /></div></div> : null}
+        {leftTab === "connectivity" ? <div id="pcb-panel-connectivity" role="tabpanel" aria-labelledby="pcb-tab-connectivity" className="pcb-sidebar-panel">
         <h2>Connectivity</h2>
-        <div className="pcb-net-create">
+        <form className="pcb-net-create" onSubmit={event => { event.preventDefault(); addNet(); }}>
           <input
+            name="new_net_name"
+            aria-label="New net name"
+            autoComplete="off"
             value={newNet}
             onChange={(event) => setNewNet(event.target.value)}
             placeholder="Net name"
             maxLength={160}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") addNet();
-            }}
           />
-          <button className="pcb-tool" onClick={addNet}>
+          <button className="pcb-tool" type="submit" aria-label="Add net">
             Add
           </button>
-        </div>
+        </form>
         <div className="pcb-net-list">
           {envelope.board.nets.map((net) => (
             <button
               key={net.id}
               className={activeNetId === net.id ? "pcb-net active" : "pcb-net"}
+              aria-pressed={activeNetId === net.id}
               onClick={() => setActiveNetId(net.id)}
             >
               {net.name}
@@ -3075,6 +3082,7 @@ export function PcbEditor({
             <button
               className="pcb-tool"
               type="button"
+              aria-label={`Delete net ${activeNet.name}`}
               onClick={deleteActiveNet}
             >
               Delete
@@ -3095,8 +3103,8 @@ export function PcbEditor({
             </label>
           </form>
         ) : null}
-        </> : null}
-        {leftTab === "board" ? <>
+        </div> : null}
+        {leftTab === "board" ? <div id="pcb-panel-board" role="tabpanel" aria-labelledby="pcb-tab-board" className="pcb-sidebar-panel">
         <h2>Rules</h2>
         <form className="pcb-net-class-form" onSubmit={createNetClass}>
           <label className="field">
@@ -3234,7 +3242,7 @@ export function PcbEditor({
             ) : null}
           </section>
         ) : null}
-        </> : null}
+        </div> : null}
       </aside>
       <section ref={canvasWrapRef} className="pcb-canvas-wrap" inert={Boolean(conflict)}>
         {viewMode === "2_5d" ? (
