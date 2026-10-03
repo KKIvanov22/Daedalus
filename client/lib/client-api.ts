@@ -145,7 +145,7 @@ export const clientApi = {
     operations: PcbOperation[],
     clientCommitId: string,
   ) =>
-    request<{ revision_id: string; revision: number; board: BoardEnvelope["board"]; connectivity: NonNullable<BoardEnvelope["connectivity"]>; issues: Array<{ human_message: string; severity: string; message_code: string; entity_ids?: string[]; location?: [number, number] | null }> }>(
+    request<{ revision_id: string; revision: number; board: BoardEnvelope["board"]; connectivity: NonNullable<BoardEnvelope["connectivity"]>; issues: Array<{ human_message: string; category?: string; severity: string; message_code: string; entity_ids?: string[]; location?: [number, number] | null }> }>(
       `/api/boards/${boardId}/commits`,
       {
         method: "POST",
@@ -158,7 +158,7 @@ export const clientApi = {
       },
     ),
   previewBoard: (boardId: string, baseRevisionId: string, operations: PcbOperation[]) =>
-    request<{ base_revision_id: string; board: BoardEnvelope["board"]; connectivity: NonNullable<BoardEnvelope["connectivity"]>; issues: Array<{ human_message: string; severity: string; message_code: string; entity_ids?: string[]; location?: [number, number] | null }> }>(
+    request<{ base_revision_id: string; board: BoardEnvelope["board"]; connectivity: NonNullable<BoardEnvelope["connectivity"]>; issues: Array<{ human_message: string; category?: string; severity: string; message_code: string; entity_ids?: string[]; location?: [number, number] | null }> }>(
       `/api/boards/${boardId}/preview`,
       { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ base_revision_id: baseRevisionId, operations }) },
     ),

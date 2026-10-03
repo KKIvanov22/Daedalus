@@ -42,6 +42,7 @@ import { buildIssueTargets, resolveIssueTarget, type IssueTarget } from "./issue
 import { EditorCommandPalette } from "./editor-command-palette";
 import { editorCommands, type EditorCommandId } from "./editor-commands";
 import { previewMatchesDraft } from "./editor-preview-state";
+import { autoSaveRetryDelayMs, draftKey, hasCommitBlockingIssues, isPermanentSaveFailure } from "./editor-autosave-policy";
 import { rebasedDraftHistory } from "./rebased-history";
 import { confirmedSaveMode, loadEditorResources, withSavePreferenceWarning } from "./editor-resource-loading";
 import { PREFERENCES_INVALIDATION_KEY } from "../lib/preferences-invalidation";
@@ -55,6 +56,7 @@ type ViewMode = "2d" | "2_5d";
 type SelectionBox = { start: PointNm; end: PointNm };
 type ValidationIssue = {
   human_message: string;
+  category?: string;
   severity: string;
   message_code: string;
   entity_ids?: string[];
@@ -787,6 +789,7 @@ export function PcbEditor({
   const pendingRef = useRef<PcbOperation[]>([]);
   const baseBoardRef = useRef<CanonicalBoard | null>(null);
   const commitAttemptRef = useRef<{ signature: string; id: string } | null>(null);
+  const autoSaveRetryRef = useRef<{ key: string; failures: number; delayMs: number } | null>(null);
   const componentsSelectorRef = useRef<HTMLDivElement>(null);
   const conflictDialogRef = useRef<HTMLDivElement>(null);
   const componentDrag = useRef<{ id: string; offset: PointNm; origin: PointNm; moved: boolean } | null>(null);
@@ -851,6 +854,7 @@ export function PcbEditor({
   const [selectedOutlineVertex, setSelectedOutlineVertex] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [autoSavePausedKey, setAutoSavePausedKey] = useState<string | null>(null);
   const [saveMode, setSaveMode] = useState<"auto" | "manual">("auto");
   const [resourceWarnings, setResourceWarnings] = useState<string[]>([]);
   const [newNet, setNewNet] = useState("");
@@ -1001,12 +1005,15 @@ export function PcbEditor({
   }, [boardId, envelope, pending]);
   useEffect(() => {
     if (!envelope || pending.length === 0 || saving || conflict || saveMode !== "auto") return;
-    const timer = window.setTimeout(() => { void save(); }, 2000);
+    const key = draftKey(envelope.revision_id, pending.map(operation => operation.operation_id));
+    if (autoSavePausedKey === key) return;
+    const delay = autoSaveRetryRef.current?.key === key ? autoSaveRetryRef.current.delayMs : 2000;
+    const timer = window.setTimeout(() => { void save(); }, delay);
     return () => window.clearTimeout(timer);
   // `save` intentionally stays out of dependencies: including its changing closure
   // would continually restart an idle debounce while the editor renders.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [envelope, pending, saving, conflict, saveMode]);
+  }, [envelope, pending, saving, conflict, saveMode, autoSavePausedKey]);
   useEffect(() => {
     if (!pending.length) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
@@ -1017,6 +1024,7 @@ export function PcbEditor({
     if (!envelope || pending.length === 0 || conflict) return;
     const baseRevisionId = envelope.revision_id;
     const signature = pending.map(operation => operation.operation_id).join(":");
+    const key = draftKey(baseRevisionId, pending.map(operation => operation.operation_id));
     const draftBaseBoard = baseBoardRef.current;
     const timer = window.setTimeout(() => {
       void clientApi.previewBoard(boardId, baseRevisionId, pending).then(result => {
@@ -1024,6 +1032,7 @@ export function PcbEditor({
         setEnvelope(current => current?.revision_id === baseRevisionId ? { ...current, board: result.board, connectivity: result.connectivity } : current);
         setIssues(result.issues);
         setValidationState(result.issues.length ? "issues" : "valid");
+        setAutoSavePausedKey(hasCommitBlockingIssues(result.issues) ? key : current => current === key ? null : current);
       }).catch(cause => {
         if (!previewMatchesDraft(signature, pendingRef.current, draftBaseBoard, baseBoardRef.current)) return;
         if (cause instanceof ClientApiError && cause.status === 409) {
@@ -1032,7 +1041,10 @@ export function PcbEditor({
             setConflict({ latest, overlappingIds: overlappingDraftChanges(baseBoardRef.current, latest.board, pendingRef.current) });
             setError("This board changed elsewhere. Review the draft conflict below.");
           }).catch(() => setError("The board changed elsewhere, but its latest revision could not be loaded."));
-        } else setError(cause instanceof Error ? cause.message : "Unable to check the current draft.");
+        } else {
+          if (cause instanceof ClientApiError && isPermanentSaveFailure(cause.status)) setAutoSavePausedKey(key);
+          setError(cause instanceof Error ? cause.message : "Unable to check the current draft.");
+        }
       });
     }, 180);
     return () => window.clearTimeout(timer);
@@ -2433,9 +2445,10 @@ export function PcbEditor({
     if (!envelope || pending.length === 0 || saving) return pending.length === 0;
     setSaving(true);
     setError("");
+    const batch = pendingRef.current;
+    const signature = batch.map(operation => operation.operation_id).join(":");
+    const key = draftKey(envelope.revision_id, batch.map(operation => operation.operation_id));
     try {
-      const batch = pendingRef.current;
-      const signature = batch.map(operation => operation.operation_id).join(":");
       if (commitAttemptRef.current?.signature !== signature)
         commitAttemptRef.current = { signature, id: uuid() };
       const result = await clientApi.commitBoard(
@@ -2445,6 +2458,8 @@ export function PcbEditor({
         commitAttemptRef.current.id,
       );
       commitAttemptRef.current = null;
+      autoSaveRetryRef.current = null;
+      setAutoSavePausedKey(null);
       baseBoardRef.current = result.board;
       const savedIds = new Set(batch.map(operation => operation.operation_id));
       pendingRef.current = pendingRef.current.filter(operation => !savedIds.has(operation.operation_id));
@@ -2471,6 +2486,13 @@ export function PcbEditor({
       if (!pendingRef.current.length) void clearBoardDraft(boardId).catch(() => setError("Board saved, but its old local draft could not be cleared. Retry when storage is available."));
       return true;
     } catch (cause) {
+      if (cause instanceof ClientApiError && isPermanentSaveFailure(cause.status)) {
+        commitAttemptRef.current = null;
+        setAutoSavePausedKey(key);
+      } else if (!(cause instanceof ClientApiError && cause.status === 409)) {
+        const failures = autoSaveRetryRef.current?.key === key ? autoSaveRetryRef.current.failures + 1 : 1;
+        autoSaveRetryRef.current = { key, failures, delayMs: autoSaveRetryDelayMs(failures, cause instanceof ClientApiError ? cause.retryAfter : null) };
+      }
       if (cause instanceof ClientApiError && cause.status === 409) {
         try {
           const latest = await clientApi.board(boardId);
@@ -2654,6 +2676,7 @@ export function PcbEditor({
   const selectedTrack = selectedBoardObject?.kind === "track" ? envelope.board.traces.find(item => item.id === selectedBoardObject.id) : undefined;
   const selectedVia = selectedBoardObject?.kind === "via" ? envelope.board.vias.find(item => item.id === selectedBoardObject.id) : undefined;
   const selectedGraphic = selectedBoardObject?.kind === "graphic" ? (envelope.board.graphics ?? []).find(item => item.id === selectedBoardObject.id) : undefined;
+  const autoSavePaused = saveMode === "auto" && pending.length > 0 && autoSavePausedKey === draftKey(envelope.revision_id, pending.map(operation => operation.operation_id));
   const selectedObjectNet = selectedTrack?.net_id ?? selectedVia?.net_id;
   const selectedDefinition = selectedComponent
     ? envelope.board.component_definitions.find((definition) => definition.id === selectedComponent.definition_id)
@@ -3167,8 +3190,9 @@ export function PcbEditor({
         {tool === "place" && previewFootprint ? <p className="pcb-placement-hint">{previewFootprint.name} · {((footprintBounds(previewFootprint).maxX-footprintBounds(previewFootprint).minX)/NM_PER_MM).toFixed(1)} × {((footprintBounds(previewFootprint).maxY-footprintBounds(previewFootprint).minY)/NM_PER_MM).toFixed(1)} mm · Click or drop to place · Esc cancels</p> : viewMode === "2_5d" ? <p className="pcb-placement-hint">Drag a part to move · Drag empty space to orbit · Right-drag to pan · R rotate · F flip · L lock</p> : null}
         <p className="pcb-status" aria-live="polite">
           {error ||
-            `${tool === "route" ? "Route: click waypoints · V adds via at last waypoint · Esc finishes" : tool === "erase" ? "Erase: click a visible track, via, or graphic · Undo restores it · Esc exits" : tool === "place" ? `Place ${componentType}: click a position` : tool === "via" ? "Place via: click a position" : tool === "graphic" ? "Graphic: click start and end points" : tool === "outline" ? "Outline: drag a vertex handle; edit vertices in Geometry" : tool === "measure" ? "Measure: click two points" : "Select tool · Ctrl-click copper beneath parts"} · ${activeLayer ? `Layer ${activeLayer.name} · ` : ""}Grid ${activeGridNm / NM_PER_MM} mm · Zoom ${Math.round(zoom * 100)}% · ${saving ? "Saving…" : pending.length ? saveMode === "auto" ? "Autosave pending" : "Unsaved draft" : "Saved"} · ${saveMode === "auto" ? "Autosave on" : "Manual save"}`}
+            `${tool === "route" ? "Route: click waypoints · V adds via at last waypoint · Esc finishes" : tool === "erase" ? "Erase: click a visible track, via, or graphic · Undo restores it · Esc exits" : tool === "place" ? `Place ${componentType}: click a position` : tool === "via" ? "Place via: click a position" : tool === "graphic" ? "Graphic: click start and end points" : tool === "outline" ? "Outline: drag a vertex handle; edit vertices in Geometry" : tool === "measure" ? "Measure: click two points" : "Select tool · Ctrl-click copper beneath parts"} · ${activeLayer ? `Layer ${activeLayer.name} · ` : ""}Grid ${activeGridNm / NM_PER_MM} mm · Zoom ${Math.round(zoom * 100)}% · ${saving ? "Saving…" : autoSavePaused ? "Autosave paused" : pending.length ? saveMode === "auto" ? "Autosave pending" : "Unsaved draft" : "Saved"} · ${saveMode === "auto" ? "Autosave on" : "Manual save"}`}
         </p>
+        {autoSavePaused ? <p className="pcb-status" role="alert">Autosave is paused for this draft. Resolve the issue or use Save to retry; your edits remain local.</p> : null}
       </section>
       <aside className="pcb-properties" id="pcb-board-properties" inert={Boolean(conflict)}>
         <h2>Board</h2>
