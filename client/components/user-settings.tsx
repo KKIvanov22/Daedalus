@@ -1,41 +1,68 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { clientApi, ClientApiError } from "@/lib/client-api";
 import type { User, UserPreferences } from "@/lib/contracts";
 import { useTheme } from "@/components/theme-provider";
-import { notifyPreferencesChanged } from "@/lib/preferences-invalidation";
+import { notifyPreferencesChanged, PREFERENCES_INVALIDATION_KEY } from "@/lib/preferences-invalidation";
 
 export function UserSettings() {
   const router = useRouter();
-  const { theme, setTheme } = useTheme();
+  const { setTheme } = useTheme();
   const [user, setUser] = useState<User | null>(null);
   const [preferences, setPreferences] = useState<UserPreferences | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const activeRef = useRef(false);
+  const requestRef = useRef(0);
+  const busyRef = useRef(false);
+  const refreshQueuedRef = useRef(false);
 
-  useEffect(() => {
-    let active = true;
-    void Promise.all([clientApi.session(), clientApi.preferences()]).then(([nextUser, nextPreferences]) => {
-      if (!active) return;
+  const refresh = useCallback(async () => {
+    if (busyRef.current) { refreshQueuedRef.current = true; return; }
+    const request = ++requestRef.current;
+    try {
+      const [nextUser, nextPreferences] = await Promise.all([clientApi.session(), clientApi.preferences()]);
+      if (!activeRef.current || request !== requestRef.current) return;
       setUser(nextUser);
       setPreferences(nextPreferences);
+      setError("");
       setLoading(false);
-    }).catch(cause => {
-      if (!active) return;
+    } catch (cause) {
+      if (!activeRef.current || request !== requestRef.current) return;
       if (cause instanceof ClientApiError && cause.status === 401) router.replace("/auth");
       else setError(cause instanceof Error ? cause.message : "Unable to load settings.");
       setLoading(false);
-    });
-    return () => { active = false; };
+    }
   }, [router]);
 
+  useEffect(() => {
+    activeRef.current = true;
+    let mounted = true;
+    queueMicrotask(() => { if (mounted) void refresh(); });
+    const onFocus = () => { void refresh(); };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === PREFERENCES_INVALIDATION_KEY) void refresh();
+    };
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      mounted = false;
+      activeRef.current = false;
+      requestRef.current += 1;
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [refresh]);
+
   async function update<K extends keyof UserPreferences>(key: K, value: UserPreferences[K]) {
-    if (!preferences || busy) return;
+    if (!preferences || busyRef.current) return;
+    busyRef.current = true;
+    requestRef.current += 1;
     setBusy(true);
     setError("");
     setNotice("");
@@ -46,8 +73,13 @@ export function UserSettings() {
       try { notifyPreferencesChanged(window.localStorage, crypto.randomUUID()); } catch { /* Focus refresh still synchronizes tabs without local storage. */ }
       setNotice("Settings saved across your devices.");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to save settings.");
-    } finally { setBusy(false); }
+      if (cause instanceof ClientApiError && cause.status === 401) router.replace("/auth");
+      else setError(cause instanceof Error ? cause.message : "Unable to save settings.");
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+      if (refreshQueuedRef.current) { refreshQueuedRef.current = false; void refresh(); }
+    }
   }
 
   return <main className="settings-page">
@@ -57,14 +89,14 @@ export function UserSettings() {
     {notice ? <p className="settings-notice" role="status">{notice}</p> : null}
     {loading ? <p role="status">Loading settings…</p> : preferences && user ? <div className="settings-sections">
       <section className="settings-section" aria-labelledby="appearance-title"><div><p className="eyebrow">Appearance</p><h2 id="appearance-title">Theme</h2><p>Use the same theme when you sign in on another device.</p></div><div className="settings-options" role="group" aria-label="Theme">
-        <button type="button" className={(preferences.theme ?? theme) === "light" ? "settings-choice active" : "settings-choice"} aria-pressed={(preferences.theme ?? theme) === "light"} disabled={busy} onClick={() => void update("theme", "light")}>Light</button>
-        <button type="button" className={(preferences.theme ?? theme) === "dark" ? "settings-choice active" : "settings-choice"} aria-pressed={(preferences.theme ?? theme) === "dark"} disabled={busy} onClick={() => void update("theme", "dark")}>Dark</button>
+        <button type="button" className={(preferences.theme ?? "light") === "light" ? "settings-choice active" : "settings-choice"} aria-pressed={(preferences.theme ?? "light") === "light"} disabled={busy} onClick={() => void update("theme", "light")}>Light</button>
+        <button type="button" className={(preferences.theme ?? "light") === "dark" ? "settings-choice active" : "settings-choice"} aria-pressed={(preferences.theme ?? "light") === "dark"} disabled={busy} onClick={() => void update("theme", "dark")}>Dark</button>
       </div></section>
       <section className="settings-section" aria-labelledby="saving-title"><div><p className="eyebrow">Editor</p><h2 id="saving-title">Save mode</h2><p>Drafts stay in this browser until the board is saved to your project.</p></div><div className="settings-options" role="group" aria-label="Save mode">
         <button type="button" className={preferences.save_mode === "auto" ? "settings-choice active" : "settings-choice"} aria-pressed={preferences.save_mode === "auto"} disabled={busy} onClick={() => void update("save_mode", "auto")}>Autosave <small>Save shortly after each edit</small></button>
         <button type="button" className={preferences.save_mode === "manual" ? "settings-choice active" : "settings-choice"} aria-pressed={preferences.save_mode === "manual"} disabled={busy} onClick={() => void update("save_mode", "manual")}>Manual <small>Save when you choose</small></button>
       </div></section>
       <section className="settings-section" aria-labelledby="account-title"><div><p className="eyebrow">Account</p><h2 id="account-title">Signed in as</h2><p>{user.display_name} · {user.email}</p></div></section>
-    </div> : null}
+    </div> : <button type="button" className="button button-secondary" onClick={() => { setLoading(true); void refresh(); }}>Retry loading settings</button>}
   </main>;
 }
