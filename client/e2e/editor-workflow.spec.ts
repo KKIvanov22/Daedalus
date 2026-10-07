@@ -75,3 +75,127 @@ test("narrow editor keeps its canvas and essential controls reachable", async ({
   const horizontalOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   expect(horizontalOverflow).toBe(false);
 });
+
+test("canvas eraser removes a track with undo, redo, save, and reload", async ({ page }) => {
+  const boardPath = await isolatedBoard(page);
+  const boardId = boardPath.split("/").at(-1);
+  const boardApi = `/api/boards/${boardId}`;
+  const origin = new URL(test.info().project.use.baseURL as string).origin;
+  const loaded = await (await page.request.get(boardApi)).json();
+  const copperLayer = loaded.board.layers.find((layer: { kind: string; enabled: boolean }) => layer.enabled && layer.kind.startsWith("copper"));
+  expect(copperLayer).toBeTruthy();
+  const netId = randomUUID();
+  const trackId = randomUUID();
+  const seeded = await page.request.post(`${boardApi}/commits`, {
+    headers: { Origin: origin },
+    data: { base_revision_id: loaded.revision_id, client_commit_id: randomUUID(), operations: [
+      { operation_id: randomUUID(), operation_version: 1, type: "create_net", payload: { net_id: netId, name: "ERASER_TEST" } },
+      { operation_id: randomUUID(), operation_version: 1, type: "add_track_segment", payload: {
+        track_id: trackId, net_id: netId, layer_id: copperLayer.id, width_nm: 200_000,
+        start: { x: 5_000_000, y: 10_000_000 }, end: { x: 15_000_000, y: 10_000_000 },
+      } },
+    ] },
+  });
+  expect(seeded.status()).toBe(201);
+  const preferences = await page.request.patch("/api/auth/preferences", { headers: { Origin: origin }, data: { save_mode: "manual" } });
+  expect(preferences.status()).toBe(200);
+
+  await page.goto(boardPath);
+  const canvas = page.getByRole("application", { name: "PCB editor canvas" });
+  await expect(canvas).toBeVisible();
+  await page.getByRole("button", { name: "Erase", exact: true }).click();
+  await canvas.click();
+  await expect(page.locator(".pcb-status").first()).toContainText("Track queued for removal");
+  const beforeSave = await (await page.request.get(boardApi)).json();
+  expect(beforeSave.board.traces.some((track: { id: string }) => track.id === trackId)).toBe(true);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+  await canvas.click();
+  await expect(page.locator(".pcb-status").first()).toContainText("Track queued for removal");
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Save 1" })).toBeVisible();
+  await page.getByRole("button", { name: "Save 1" }).click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+  await page.reload();
+  const persisted = await (await page.request.get(boardApi)).json();
+  expect(persisted.board.traces.some((track: { id: string }) => track.id === trackId)).toBe(false);
+});
+
+test("route tool commits a canvas-drawn track on the selected net", async ({ page }) => {
+  const boardPath = await isolatedBoard(page);
+  const boardId = boardPath.split("/").at(-1);
+  const boardApi = `/api/boards/${boardId}`;
+  const origin = new URL(test.info().project.use.baseURL as string).origin;
+  const preferences = await page.request.patch("/api/auth/preferences", { headers: { Origin: origin }, data: { save_mode: "manual" } });
+  expect(preferences.status()).toBe(200);
+
+  await page.goto(boardPath);
+  await page.getByRole("tab", { name: "Nets" }).click();
+  await page.getByRole("textbox", { name: "New net name" }).fill("ROUTED_NET");
+  await page.getByRole("button", { name: "Add net" }).click();
+  await expect(page.getByRole("button", { name: "ROUTED_NET", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Route", exact: true }).click();
+  const canvas = page.getByRole("application", { name: "PCB editor canvas" });
+  const rect = await canvas.boundingBox();
+  expect(rect).not.toBeNull();
+  const halfSegmentPixels = Math.min(rect!.width, rect!.height) * 0.08;
+  const middleX = rect!.x + rect!.width / 2;
+  const middleY = rect!.y + rect!.height / 2;
+  await page.mouse.click(middleX - halfSegmentPixels, middleY);
+  await expect(page.locator(".pcb-status").first()).toContainText("Route started");
+  await page.mouse.click(middleX + halfSegmentPixels, middleY);
+  await expect(page.locator(".pcb-status").first()).toContainText("Waypoint added");
+  expect((await (await page.request.get(boardApi)).json()).board.traces).toHaveLength(0);
+  await page.getByRole("button", { name: /^Save [1-9]/ }).click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+  await page.reload();
+  const persisted = (await (await page.request.get(boardApi)).json()).board;
+  const net = persisted.nets.find((item: { name: string }) => item.name === "ROUTED_NET");
+  expect(net).toBeTruthy();
+  expect(persisted.traces).toHaveLength(1);
+  expect(persisted.traces[0].net_id).toBe(net.id);
+});
+
+test("stale local draft rebases across two browser contexts without losing either net", async ({ page, browser }) => {
+  const boardPath = await isolatedBoard(page);
+  const boardId = boardPath.split("/").at(-1);
+  const boardApi = `/api/boards/${boardId}`;
+  const origin = new URL(test.info().project.use.baseURL as string).origin;
+  const preferences = await page.request.patch("/api/auth/preferences", { headers: { Origin: origin }, data: { save_mode: "manual" } });
+  expect(preferences.status()).toBe(200);
+
+  await page.goto(boardPath);
+  await page.getByRole("tab", { name: "Nets" }).click();
+  await page.getByRole("textbox", { name: "New net name" }).fill("LOCAL_NET");
+  await page.getByRole("button", { name: "Add net" }).click();
+  await expect(page.getByRole("button", { name: "LOCAL_NET", exact: true })).toBeVisible();
+
+  const secondContext = await browser.newContext({ baseURL: origin });
+  try {
+    await secondContext.addCookies(await page.context().cookies());
+    const other = await secondContext.newPage();
+    await other.goto(boardPath);
+    await other.getByRole("tab", { name: "Nets" }).click();
+    await other.getByRole("textbox", { name: "New net name" }).fill("REMOTE_NET");
+    await other.getByRole("button", { name: "Add net" }).click();
+    await other.getByRole("button", { name: "Save 1" }).click();
+    await expect(other.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+
+    const conflict = page.getByRole("alertdialog", { name: "Board revision conflict" });
+    if (!(await conflict.isVisible())) await page.getByRole("button", { name: "Save 1" }).click();
+    await expect(conflict).toBeVisible();
+    await expect(conflict).toContainText("local edit is still intact");
+    await conflict.getByRole("button", { name: "Apply my draft to latest" }).click();
+    await expect(conflict).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "LOCAL_NET", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "REMOTE_NET", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Save 1" }).click();
+    await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+    await page.reload();
+    const persisted = (await (await page.request.get(boardApi)).json()).board;
+    expect(persisted.nets.map((net: { name: string }) => net.name)).toEqual(expect.arrayContaining(["LOCAL_NET", "REMOTE_NET"]));
+  } finally {
+    await secondContext.close();
+  }
+});
