@@ -251,6 +251,21 @@ class BoardCommandTests(unittest.TestCase):
         deleted = apply_operations(created, [self.operation("delete_net", {"net_id": str(self.net_id)})])
         self.assertEqual(deleted.nets, [])
 
+    def test_copper_zone_prevents_net_deletion_until_zone_is_removed(self) -> None:
+        zone_id = uuid.uuid4()
+        board = apply_operations(self.board, [
+            self.operation("create_net", {"net_id": str(self.net_id), "name": "GND"}),
+            self.operation("add_zone", {"zone_id": str(zone_id), "net_id": str(self.net_id), "layer_ids": [str(self.layer_id)], "outline": [{"x": 10_000_000, "y": 10_000_000}, {"x": 30_000_000, "y": 10_000_000}, {"x": 30_000_000, "y": 30_000_000}, {"x": 10_000_000, "y": 30_000_000}]}),
+        ])
+        with self.assertRaisesRegex(CommandError, "zone references"):
+            apply_operations(board, [self.operation("delete_net", {"net_id": str(self.net_id)})])
+        deleted = apply_operations(board, [
+            self.operation("delete_zone", {"zone_id": str(zone_id)}),
+            self.operation("delete_net", {"net_id": str(self.net_id)}),
+        ])
+        self.assertEqual(deleted.zones, [])
+        self.assertEqual(deleted.nets, [])
+
     def test_creates_and_assigns_a_net_class(self) -> None:
         net_class_id = uuid.uuid4()
         net_class = self.operation("create_net_class", {"net_class_id": str(net_class_id), "name": "Power", "track_width_nm": 500_000, "clearance_nm": 250_000, "via_diameter_nm": 700_000, "via_drill_nm": 300_000})

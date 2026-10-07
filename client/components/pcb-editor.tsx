@@ -39,6 +39,7 @@ import { routeSegments, type RouteAngle } from "./route-geometry";
 import { hitBoardObject, type BoardObjectSelection } from "./board-hit-testing";
 import { searchBoardObjects, type BoardObjectSearchResult } from "./board-object-search";
 import { routeClearanceIssue, viaClearanceIssue } from "./routing-clearance";
+import { netHasBoardReferences } from "./net-references.ts";
 import { outlineOperationPayload } from "./outline-operation.ts";
 import { buildIssueTargets, resolveIssueTarget, type IssueTarget } from "./issue-navigation";
 import { EditorCommandPalette } from "./editor-command-palette";
@@ -1451,12 +1452,8 @@ export function PcbEditor({
     if (!envelope || !activeNetId) return;
     const net = envelope.board.nets.find((item) => item.id === activeNetId);
     if (!net) return;
-    if (
-      envelope.board.terminals.some((item) => item.net_id === net.id) ||
-      envelope.board.traces.some((item) => item.net_id === net.id) ||
-      envelope.board.vias.some((item) => item.net_id === net.id)
-    ) {
-      setError(`${net.name} still has connectivity references.`);
+    if (netHasBoardReferences(envelope.board, net.id)) {
+      setError(`${net.name} still has pad, copper, or zone references.`);
       return;
     }
     enqueue(

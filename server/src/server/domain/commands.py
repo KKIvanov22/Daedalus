@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import replace
+from itertools import chain
 from math import cos, radians, sin
 from typing import Any
 
@@ -224,7 +225,7 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
     elif kind == "delete_net":
         net_id = _id(payload.get("net_id"), "net_id")
         if not any(item.id == net_id for item in result.nets): raise CommandError("Net not found")
-        if any(item.net_id == net_id for item in result.terminals) or any(item.net_id == net_id for item in result.traces) or any(item.net_id == net_id for item in result.vias): raise CommandError("Net still has connectivity references")
+        if any(item.net_id == net_id for item in chain(result.terminals, result.traces, result.vias, result.zones)): raise CommandError("Net still has pad, copper, or zone references")
         result.nets = [item for item in result.nets if item.id != net_id]
     elif kind == "place_component":
         component_id, definition_id, footprint_id = _id(payload.get("component_id"), "component_id"), _id(payload.get("definition_id"), "definition_id"), _id(payload.get("footprint_id"), "footprint_id")
