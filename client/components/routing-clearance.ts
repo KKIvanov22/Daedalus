@@ -1,4 +1,4 @@
-import type { CanonicalBoard, PointNm } from "../lib/contracts";
+import type { BoardPolygon, CanonicalBoard, PointNm } from "../lib/contracts";
 
 type Segment = { start: PointNm; end: PointNm };
 
@@ -36,6 +36,30 @@ function segmentDistance(first: Segment, second: Segment): number {
   return Math.min(pointToSegmentDistance(first.start, second), pointToSegmentDistance(first.end, second), pointToSegmentDistance(second.start, first), pointToSegmentDistance(second.end, first));
 }
 
+function polygonEdges(polygon: BoardPolygon): Segment[] {
+  return polygon.vertices.map((start, index) => ({ start, end: polygon.vertices[(index + 1) % polygon.vertices.length] }));
+}
+
+function polygonContains(polygon: BoardPolygon, point: PointNm): boolean {
+  let inside = false;
+  for (const edge of polygonEdges(polygon)) {
+    if (pointToSegmentDistance(point, edge) === 0) return true;
+    const { start: a, end: b } = edge;
+    if ((a.y > point.y) !== (b.y > point.y) && point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
+function pointOverlapsKeepout(point: PointNm, radius: number, outline: BoardPolygon, holes: BoardPolygon[]): boolean {
+  if (!polygonContains(outline, point) && polygonEdges(outline).every(edge => pointToSegmentDistance(point, edge) > radius)) return false;
+  return !holes.some(hole => polygonContains(hole, point) && polygonEdges(hole).every(edge => pointToSegmentDistance(point, edge) > radius));
+}
+
+function segmentOverlapsKeepout(segment: Segment, radius: number, outline: BoardPolygon, holes: BoardPolygon[]): boolean {
+  if (!polygonContains(outline, segment.start) && !polygonContains(outline, segment.end) && polygonEdges(outline).every(edge => segmentDistance(segment, edge) > radius)) return false;
+  return !holes.some(hole => polygonContains(hole, segment.start) && polygonContains(hole, segment.end) && polygonEdges(hole).every(edge => segmentDistance(segment, edge) > radius));
+}
+
 function clearanceLookup(board: CanonicalBoard): (leftNetId: string, rightNetId: string | null) => number {
   const classById = new Map((board.net_classes ?? []).map(item => [item.id, item]));
   const netById = new Map(board.nets.map(item => [item.id, item]));
@@ -48,6 +72,12 @@ function clearanceLookup(board: CanonicalBoard): (leftNetId: string, rightNetId:
 
 /** Fast editor preflight. Canonical preview and save validation remain authoritative. */
 export function routeClearanceIssue(board: CanonicalBoard, segments: readonly Segment[], netId: string, layerId: string, widthNm: number): string | null {
+  for (const keepout of board.keepouts ?? []) {
+    if (keepout.layer_ids.includes(layerId) && segments.some(segment => segmentOverlapsKeepout(segment, widthNm / 2, keepout.geometry, []))) return "Route intersects a copper keepout.";
+  }
+  for (const zone of board.zones ?? []) {
+    if (zone.keepout && zone.layer_ids.includes(layerId) && segments.some(segment => segmentOverlapsKeepout(segment, widthNm / 2, zone.outline, zone.holes))) return "Route intersects a copper keepout zone.";
+  }
   const requiredClearance = clearanceLookup(board);
   for (const terminal of board.terminals) {
     if (terminal.net_id === netId || !terminal.layer_ids.includes(layerId)) continue;
@@ -77,6 +107,12 @@ export function viaClearanceIssue(board: CanonicalBoard, position: PointNm, netI
   const start = layerOrder.get(startLayerId), end = layerOrder.get(endLayerId);
   if (start === undefined || end === undefined) return "Via layers are unavailable.";
   const coveredLayers = new Set(board.layers.filter(layer => layer.kind.startsWith("copper") && layer.order >= Math.min(start, end) && layer.order <= Math.max(start, end)).map(layer => layer.id));
+  for (const keepout of board.keepouts ?? []) {
+    if (keepout.layer_ids.some(layerId => coveredLayers.has(layerId)) && pointOverlapsKeepout(position, diameterNm / 2, keepout.geometry, [])) return "Via intersects a copper keepout.";
+  }
+  for (const zone of board.zones ?? []) {
+    if (zone.keepout && zone.layer_ids.some(layerId => coveredLayers.has(layerId)) && pointOverlapsKeepout(position, diameterNm / 2, zone.outline, zone.holes)) return "Via intersects a copper keepout zone.";
+  }
   for (const terminal of board.terminals) {
     if (terminal.net_id === netId || !terminal.layer_ids.some(layerId => coveredLayers.has(layerId))) continue;
     const required = requiredClearance(netId, terminal.net_id) + diameterNm / 2 + terminal.radius_nm;

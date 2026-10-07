@@ -60,6 +60,7 @@ export type BoardTrack = {
   segments: Array<{ start: PointNm; end: PointNm }>;
 };
 export type BoardPolygon = { vertices: PointNm[] };
+export type BoardKeepout = { id: string; layer_ids: string[]; geometry: BoardPolygon };
 export type BoardZone = {
   id: string;
   net_id: string | null;
@@ -95,6 +96,7 @@ export type CanonicalBoard = {
   constraints: BoardDesignConstraints;
   outline: BoardPolygon;
   cutouts?: BoardPolygon[];
+  keepouts?: BoardKeepout[];
   zones?: BoardZone[];
   graphics?: BoardGraphic[];
   layers: BoardLayer[];

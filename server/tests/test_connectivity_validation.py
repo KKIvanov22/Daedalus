@@ -2,7 +2,7 @@ import unittest
 import uuid
 from dataclasses import replace
 
-from server.domain.board import Board, Layer, LayerKind, Net, NetClass, PadTerminal, Trace, Via, ViaType, Zone
+from server.domain.board import Board, Keepout, Layer, LayerKind, Net, NetClass, PadTerminal, Trace, Via, ViaType, Zone
 from server.domain.connectivity import analyze_connectivity, connectivity_payload
 from server.domain.geometry import LineSegment, Point2D, Polygon
 from server.domain.validation import validate_board
@@ -51,6 +51,32 @@ class ConnectivityValidationTests(unittest.TestCase):
         board = self.board(); net = Net(uuid.uuid4(), "VCC"); board.nets = [net]
         board.traces = [Trace(uuid.uuid4(), net.id, self.layer.id, 200_000, (LineSegment(Point2D(100_000, 1_000_000), Point2D(2_000_000, 1_000_000)),))]
         self.assertIn("copper_to_edge_clearance_too_small", [item.message_code for item in validate_board(board).violations])
+
+    def test_keepouts_detect_crossing_width_vias_and_pads_on_covered_layers(self):
+        board = self.board(); net = Net(uuid.uuid4(), "VCC"); board.nets = [net]
+        back = Layer(uuid.uuid4(), 1, "B.Cu", LayerKind.COPPER_SIGNAL); board.layers.append(back)
+        polygon = Polygon((Point2D(4_000_000, 4_000_000), Point2D(6_000_000, 4_000_000), Point2D(6_000_000, 6_000_000), Point2D(4_000_000, 6_000_000)))
+        board.keepouts = [Keepout(uuid.uuid4(), (self.layer.id,), polygon)]
+        crossing = Trace(uuid.uuid4(), net.id, self.layer.id, 200_000, (LineSegment(Point2D(3_000_000, 5_000_000), Point2D(7_000_000, 5_000_000)),))
+        near_edge = Trace(uuid.uuid4(), net.id, self.layer.id, 200_000, (LineSegment(Point2D(3_000_000, 3_950_000), Point2D(7_000_000, 3_950_000)),))
+        back_only = Trace(uuid.uuid4(), net.id, back.id, 200_000, crossing.segments)
+        via = Via(uuid.uuid4(), net.id, Point2D(5_000_000, 5_000_000), ViaType.THROUGH, 700_000, 300_000, self.layer.id, back.id)
+        pad = self.terminal(net.id, 5_000_000)
+        pad = replace(pad, position=Point2D(5_000_000, 5_000_000))
+        board.traces = [crossing, near_edge, back_only]; board.vias = [via]; board.terminals = [pad]
+        offenders = {item.entity_ids[0] for item in validate_board(board).violations if item.message_code == "keepout_violation"}
+        self.assertEqual(offenders, {crossing.id, near_edge.id, via.id, pad.id})
+
+    def test_keepout_zone_hole_excludes_copper_fully_inside_it(self):
+        board = self.board(); net = Net(uuid.uuid4(), "VCC"); board.nets = [net]
+        outline = Polygon((Point2D(3_000_000, 3_000_000), Point2D(7_000_000, 3_000_000), Point2D(7_000_000, 7_000_000), Point2D(3_000_000, 7_000_000)))
+        hole = Polygon((Point2D(4_000_000, 4_000_000), Point2D(6_000_000, 4_000_000), Point2D(6_000_000, 6_000_000), Point2D(4_000_000, 6_000_000)))
+        board.zones = [Zone(uuid.uuid4(), None, (self.layer.id,), outline, (hole,), keepout=True)]
+        inside_hole = Trace(uuid.uuid4(), net.id, self.layer.id, 200_000, (LineSegment(Point2D(4_500_000, 5_000_000), Point2D(5_500_000, 5_000_000)),))
+        crossing_hole = Trace(uuid.uuid4(), net.id, self.layer.id, 200_000, (LineSegment(Point2D(3_500_000, 5_000_000), Point2D(6_500_000, 5_000_000)),))
+        board.traces = [inside_hole, crossing_hole]
+        offenders = {item.entity_ids[0] for item in validate_board(board).violations if item.message_code == "keepout_violation"}
+        self.assertEqual(offenders, {crossing_hole.id})
 
     def test_detects_trace_on_non_copper_layer(self):
         board = self.board(); net = Net(uuid.uuid4(), "VCC"); board.nets = [net]

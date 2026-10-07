@@ -31,3 +31,20 @@ test("via preflight checks copper and drill clearances across its layers", () =>
   assert.match(viaClearanceIssue(board, { x: 7_900_000, y: 3_000_000 }, "signal", 600_000, 300_000, "front", "back") ?? "", /via/);
   assert.equal(viaClearanceIssue(board, { x: 9_000_000, y: 8_000_000 }, "signal", 600_000, 300_000, "front", "back"), null);
 });
+
+test("route and via preflight respect keepout geometry, copper width, layers, and zone holes", () => {
+  const square = (min: number, max: number) => ({ vertices: [{ x: min, y: min }, { x: max, y: min }, { x: max, y: max }, { x: min, y: max }] });
+  const protectedBoard: CanonicalBoard = {
+    ...board, terminals: [], traces: [], vias: [],
+    keepouts: [{ id: "keepout", layer_ids: ["front"], geometry: square(4_000_000, 6_000_000) }],
+    zones: [{ id: "zone", net_id: null, layer_ids: ["back"], outline: square(3_000_000, 7_000_000), holes: [square(4_000_000, 6_000_000)], clearance_nm: 150_000, min_thickness_nm: 150_000, priority: 0, keepout: true }],
+  };
+  const crossing = [{ start: { x: 3_000_000, y: 5_000_000 }, end: { x: 7_000_000, y: 5_000_000 } }];
+  assert.match(routeClearanceIssue(protectedBoard, crossing, "signal", "front", 200_000) ?? "", /keepout/);
+  assert.match(routeClearanceIssue(protectedBoard, line(3_000_000, 3_950_000), "signal", "front", 200_000) ?? "", /keepout/);
+  assert.equal(routeClearanceIssue(protectedBoard, line(7_000_000, 8_000_000), "signal", "front", 200_000), null);
+  assert.match(routeClearanceIssue(protectedBoard, crossing, "signal", "back", 200_000) ?? "", /keepout zone/);
+  assert.equal(routeClearanceIssue(protectedBoard, line(4_500_000, 5_000_000), "signal", "back", 200_000), null);
+  assert.match(viaClearanceIssue(protectedBoard, { x: 5_000_000, y: 5_000_000 }, "signal", 600_000, 300_000, "front", "back") ?? "", /keepout/);
+  assert.equal(viaClearanceIssue(protectedBoard, { x: 8_000_000, y: 8_000_000 }, "signal", 600_000, 300_000, "front", "back"), null);
+});

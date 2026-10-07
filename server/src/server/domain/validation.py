@@ -10,7 +10,7 @@ from typing import Protocol
 
 from .board import Board, GraphicKind, LayerKind, PadTerminal, PinElectricalType, Trace, ViaType
 from .connectivity import analyze_connectivity, copper_bounds
-from .geometry import BoundingBox, LineSegment, Polygon, SpatialIndex, segments_intersect
+from .geometry import BoundingBox, LineSegment, Point2D, Polygon, SpatialIndex, segments_intersect
 
 
 class ValidationCategory(StrEnum):
@@ -171,6 +171,18 @@ def _polygons_overlap(first: Polygon, second: Polygon) -> bool:
     return any(segments_intersect(first_edge, second_edge) for first_edge in first.edges() for second_edge in second.edges()) or first.contains(second.vertices[0]) or second.contains(first.vertices[0])
 
 
+def _point_overlaps_keepout(point: Point2D, radius: float, outline: Polygon, holes: tuple[Polygon, ...]) -> bool:
+    if not outline.contains(point) and all(edge.distance_to_point(point) > radius for edge in outline.edges()):
+        return False
+    return not any(hole.contains(point) and all(edge.distance_to_point(point) > radius for edge in hole.edges()) for hole in holes)
+
+
+def _segment_overlaps_keepout(segment: LineSegment, radius: float, outline: Polygon, holes: tuple[Polygon, ...]) -> bool:
+    if not (outline.contains(segment.start) or outline.contains(segment.end) or any(segment.distance_to_segment(edge) <= radius for edge in outline.edges())):
+        return False
+    return not any(hole.contains(segment.start) and hole.contains(segment.end) and all(segment.distance_to_segment(edge) > radius for edge in hole.edges()) for hole in holes)
+
+
 class DrcRule:
     rule_id = "DRC.BASIC"; category = ValidationCategory.DRC
     def evaluate(self, board: Board) -> list[Violation]:
@@ -283,10 +295,28 @@ class DrcRule:
                 distance = int(((first.position.x - second.position.x) ** 2 + (first.position.y - second.position.y) ** 2) ** .5 - (first.drill_nm + second.drill_nm) / 2)
                 if distance < board.constraints.hole_to_hole_clearance_nm:
                     items.append(Violation(self.rule_id, self.category, Severity.ERROR, "hole_to_hole_clearance_too_small", "Via drills are too close", (first.id, second.id), max(0, distance), board.constraints.hole_to_hole_clearance_nm))
+        keepout_index = SpatialIndex()
         for keepout in board.keepouts:
-            for trace in board.traces:
-                if trace.layer_id in keepout.layer_ids and any(keepout.geometry.contains(point) for segment in trace.segments for point in (segment.start, segment.end)):
-                    items.append(Violation(self.rule_id, self.category, Severity.ERROR, "keepout_violation", "Trace intersects a copper keepout", (trace.id, keepout.id)))
+            keepout_index.insert(keepout.geometry.bounding_box, (keepout.id, set(keepout.layer_ids), keepout.geometry, ()))
+        for zone in board.zones:
+            if zone.keepout:
+                keepout_index.insert(zone.outline.bounding_box, (zone.id, set(zone.layer_ids), zone.outline, zone.holes))
+        for trace in board.traces:
+            if not trace.segments: continue
+            for keepout_id, layer_ids, outline, holes in keepout_index.query(trace_bounds[trace.id]):
+                if trace.layer_id in layer_ids and any(_segment_overlaps_keepout(segment, trace.width_nm / 2, outline, holes) for segment in trace.segments):
+                    items.append(Violation(self.rule_id, self.category, Severity.ERROR, "keepout_violation", "Trace intersects a copper keepout", (trace.id, keepout_id)))
+        for via in board.vias:
+            start_order = board.layer(via.start_layer_id).order if board.layer(via.start_layer_id) else 0
+            end_order = board.layer(via.end_layer_id).order if board.layer(via.end_layer_id) else 0
+            covered_layers = {layer.id for layer in board.layers if min(start_order, end_order) <= layer.order <= max(start_order, end_order) and layer.kind in {LayerKind.COPPER_SIGNAL, LayerKind.COPPER_PLANE}}
+            for keepout_id, layer_ids, outline, holes in keepout_index.query(via_bounds[via.id]):
+                if covered_layers.intersection(layer_ids) and _point_overlaps_keepout(via.position, via.diameter_nm / 2, outline, holes):
+                    items.append(Violation(self.rule_id, self.category, Severity.ERROR, "keepout_violation", "Via intersects a copper keepout", (via.id, keepout_id)))
+        for terminal in board.terminals:
+            for keepout_id, layer_ids, outline, holes in keepout_index.query(terminal_bounds[terminal.id]):
+                if set(terminal.layer_ids).intersection(layer_ids) and _point_overlaps_keepout(terminal.position, terminal.radius_nm, outline, holes):
+                    items.append(Violation(self.rule_id, self.category, Severity.ERROR, "keepout_violation", "Pad intersects a copper keepout", (terminal.id, keepout_id)))
         courtyards = [(component.id, _courtyard(board, component.id)) for component in board.components]
         for index, (first_id, first) in enumerate(courtyards):
             if first is None: continue
