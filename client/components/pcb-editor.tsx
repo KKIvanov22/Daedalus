@@ -238,14 +238,17 @@ function draw(
     context.lineTo(rect.width, p.y);
     context.stroke();
   }
-  const polygonPath = (vertices: PointNm[]) => {
-    context.beginPath();
+  const appendPolygonPath = (vertices: PointNm[]) => {
     vertices.forEach((vertex, index) => {
       const p = point(vertex);
       if (index === 0) context.moveTo(p.x, p.y);
       else context.lineTo(p.x, p.y);
     });
     context.closePath();
+  };
+  const polygonPath = (vertices: PointNm[]) => {
+    context.beginPath();
+    appendPolygonPath(vertices);
   };
   if (viewMode === "2_5d") {
     const depth = { x: 14, y: 12 };
@@ -298,21 +301,35 @@ function draw(
     context.restore();
   }
   for (const zone of board.zones ?? []) {
-    polygonPath(zone.outline.vertices);
+    if (zone.layer_ids.every((layerId) => hiddenLayerIds.has(layerId))) continue;
+    context.beginPath();
+    appendPolygonPath(zone.outline.vertices);
+    for (const hole of zone.holes) appendPolygonPath(hole.vertices);
     context.fillStyle = zone.keepout
       ? "rgba(255, 102, 79, .13)"
       : "rgba(255, 209, 102, .12)";
-    context.fill();
+    context.fill("evenodd");
     context.strokeStyle = zone.keepout ? "#ee664f" : "#ffd166";
+    context.setLineDash([5, 4]);
+    context.lineWidth = 1.5;
+    polygonPath(zone.outline.vertices);
+    context.stroke();
+    for (const hole of zone.holes) {
+      polygonPath(hole.vertices);
+      context.stroke();
+    }
+    context.setLineDash([]);
+  }
+  for (const keepout of board.keepouts ?? []) {
+    if (keepout.layer_ids.every((layerId) => hiddenLayerIds.has(layerId))) continue;
+    polygonPath(keepout.geometry.vertices);
+    context.fillStyle = "rgba(255, 102, 79, .13)";
+    context.fill();
+    context.strokeStyle = "#ee664f";
     context.setLineDash([5, 4]);
     context.lineWidth = 1.5;
     context.stroke();
     context.setLineDash([]);
-    for (const hole of zone.holes) {
-      polygonPath(hole.vertices);
-      context.fillStyle = "#183c32";
-      context.fill();
-    }
   }
   for (const cutout of board.cutouts ?? []) {
     polygonPath(cutout.vertices);
