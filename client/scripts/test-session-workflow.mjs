@@ -159,6 +159,20 @@ const crossingResponse = await request(`${boardPath}/preview`, {
 });
 assert.equal(crossingResponse.status, 200, "Crossing-route preview failed");
 assert.ok((await crossingResponse.json()).issues.some(issue => issue.message_code === "keepout_violation"), "Crossing route must trigger keepout DRC");
+const invalidOutline = { operation_id: randomUUID(), operation_version: 1, type: "edit_board_outline",
+  payload: { vertices: [{ x: 0, y: 0 }, { x: 3_000_000, y: 0 }, { x: 3_000_000, y: 3_000_000 }, { x: 0, y: 3_000_000 }], cutouts: [] } };
+const invalidDraft = { base_revision_id: zoneCommit.revision_id, operations: [invalidOutline] };
+const invalidPreviewResponse = await request(`${boardPath}/preview`, {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(invalidDraft),
+});
+assert.equal(invalidPreviewResponse.status, 200, "Structurally invalid draft should remain previewable");
+assert.ok((await invalidPreviewResponse.json()).issues.some(issue => issue.message_code === "invalid_zone_geometry"));
+const invalidCommitResponse = await request(`${boardPath}/commits`, {
+  method: "POST", headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ ...invalidDraft, client_commit_id: randomUUID() }),
+});
+assert.equal(invalidCommitResponse.status, 422, "Structurally invalid drafts must never be committed");
+assert.equal((await (await request(boardPath)).json()).revision_id, zoneCommit.revision_id, "Rejected commit must not advance the board");
 
 const initialPreferencesResponse = await request("/api/auth/preferences");
 assert.equal(initialPreferencesResponse.status, 200, "Initial preferences failed to load");
@@ -185,4 +199,4 @@ const logout = await request("/api/auth/logout", { method: "POST" });
 assert.equal(logout.status, 204);
 applyCookies(logout);
 assert.equal(jar.size, 0);
-console.log("PASS: session recovery; board preview, commit, conflict, reload, keepout DRC; account settings persistence and validation; logout.");
+console.log("PASS: session recovery; board preview, commit, conflict, reload, keepout DRC, structural save gate; account settings; logout.");
