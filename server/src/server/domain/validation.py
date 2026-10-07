@@ -103,6 +103,25 @@ class StructuralRule:
                 copper_layers = sorted((layer for layer in board.layers if layer.enabled and layer.kind in {LayerKind.COPPER_SIGNAL, LayerKind.COPPER_PLANE}), key=lambda layer: layer.order)
                 if len(copper_layers) >= 2 and {via.start_layer_id, via.end_layer_id} != {copper_layers[0].id, copper_layers[-1].id}:
                     violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_via_span", "Through vias must span the outermost enabled copper layers", (via.id,)))
+        for keepout in board.keepouts:
+            if (
+                not keepout.layer_ids
+                or len(set(keepout.layer_ids)) != len(keepout.layer_ids)
+                or any(
+                    (layer := board.layer(layer_id)) is None
+                    or layer.kind not in {LayerKind.COPPER_SIGNAL, LayerKind.COPPER_PLANE}
+                    or not layer.enabled
+                    for layer_id in keepout.layer_ids
+                )
+            ):
+                violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_keepout_layer_reference", "Keepout must reference enabled copper layers", (keepout.id,)))
+            if (
+                not keepout.geometry.is_simple()
+                or not all(board.outline.contains(vertex) and not any(cutout.contains(vertex) for cutout in board.cutouts) for vertex in keepout.geometry.vertices)
+                or any(segments_intersect(keepout_edge, boundary_edge) for keepout_edge in keepout.geometry.edges() for boundary in (board.outline, *board.cutouts) for boundary_edge in boundary.edges())
+                or any(keepout.geometry.contains(cutout.vertices[0]) for cutout in board.cutouts)
+            ):
+                violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_keepout_geometry", "Keepout must be simple and lie inside the board outside cutouts", (keepout.id,)))
         for zone in board.zones:
             if zone.net_id is None and not zone.keepout:
                 violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "zone_missing_net", "Copper zone requires a net", (zone.id,)))

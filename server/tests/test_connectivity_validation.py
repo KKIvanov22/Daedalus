@@ -5,6 +5,7 @@ from dataclasses import replace
 from server.domain.board import Board, Keepout, Layer, LayerKind, Net, NetClass, PadTerminal, Trace, Via, ViaType, Zone
 from server.domain.connectivity import analyze_connectivity, connectivity_payload
 from server.domain.geometry import LineSegment, Point2D, Polygon
+from server.domain.serialization import from_payload, to_payload
 from server.domain.validation import validate_board
 
 
@@ -77,6 +78,36 @@ class ConnectivityValidationTests(unittest.TestCase):
         board.traces = [inside_hole, crossing_hole]
         offenders = {item.entity_ids[0] for item in validate_board(board).violations if item.message_code == "keepout_violation"}
         self.assertEqual(offenders, {crossing_hole.id})
+
+    def test_keepout_rejects_missing_or_non_copper_layers_and_invalid_geometry(self):
+        board = self.board()
+        edge = Layer(uuid.uuid4(), 1, "Edge.Cuts", LayerKind.EDGE); board.layers.append(edge)
+        valid = Polygon((Point2D(2_000_000, 2_000_000), Point2D(3_000_000, 2_000_000), Point2D(3_000_000, 3_000_000), Point2D(2_000_000, 3_000_000)))
+        outside = Polygon((Point2D(9_000_000, 2_000_000), Point2D(11_000_000, 2_000_000), Point2D(11_000_000, 3_000_000), Point2D(9_000_000, 3_000_000)))
+        bowtie = Polygon((Point2D(4_000_000, 4_000_000), Point2D(6_000_000, 6_000_000), Point2D(4_000_000, 6_000_000), Point2D(6_000_000, 4_000_000)))
+        invalid_layers = Keepout(uuid.uuid4(), (self.layer.id, edge.id, uuid.uuid4()), valid)
+        invalid_geometry = Keepout(uuid.uuid4(), (self.layer.id,), outside)
+        self_intersecting = Keepout(uuid.uuid4(), (self.layer.id,), bowtie)
+        board.keepouts = [invalid_layers, invalid_geometry, self_intersecting]
+        issues = {(item.message_code, item.entity_ids[0]) for item in validate_board(board).violations}
+        self.assertIn(("invalid_keepout_layer_reference", invalid_layers.id), issues)
+        self.assertIn(("invalid_keepout_geometry", invalid_geometry.id), issues)
+        self.assertIn(("invalid_keepout_geometry", self_intersecting.id), issues)
+
+    def test_keepout_cannot_enclose_a_board_cutout(self):
+        board = self.board()
+        board.cutouts = [Polygon((Point2D(4_000_000, 4_000_000), Point2D(6_000_000, 4_000_000), Point2D(6_000_000, 6_000_000), Point2D(4_000_000, 6_000_000)))]
+        surrounding = Polygon((Point2D(3_000_000, 3_000_000), Point2D(7_000_000, 3_000_000), Point2D(7_000_000, 7_000_000), Point2D(3_000_000, 7_000_000)))
+        board.keepouts = [Keepout(uuid.uuid4(), (self.layer.id,), surrounding)]
+        self.assertIn("invalid_keepout_geometry", [item.message_code for item in validate_board(board).violations])
+
+    def test_keepout_survives_canonical_round_trip(self):
+        board = self.board()
+        geometry = Polygon((Point2D(2_000_000, 2_000_000), Point2D(3_000_000, 2_000_000), Point2D(3_000_000, 3_000_000), Point2D(2_000_000, 3_000_000)))
+        board.keepouts = [Keepout(uuid.uuid4(), (self.layer.id,), geometry)]
+        restored = from_payload(to_payload(board))
+        self.assertEqual(restored.keepouts, board.keepouts)
+        self.assertNotIn("invalid_keepout_geometry", [item.message_code for item in validate_board(restored).violations])
 
     def test_detects_trace_on_non_copper_layer(self):
         board = self.board(); net = Net(uuid.uuid4(), "VCC"); board.nets = [net]
