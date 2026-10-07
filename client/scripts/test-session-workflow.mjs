@@ -94,8 +94,74 @@ assert.ok(replay.headers.getSetCookie().every(cookie => /Max-Age=0/i.test(cookie
 assert.equal((await request("/api/auth/session", {}, new Map())).status, 401);
 assert.equal((await request("/api/auth/session")).status, 200, "A rejected old token must not affect the current session");
 
+const projectResponse = await request("/api/projects", {
+  method: "POST", headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ name: `Editor regression ${suffix}`, description: "Isolated local-stack workflow check" }),
+});
+assert.equal(projectResponse.status, 201, "Project creation failed");
+applyCookies(projectResponse);
+const { project } = await projectResponse.json();
+const boardResponse = await request(`/api/projects/${project.project_id}/boards`, {
+  method: "POST", headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ name: "QA board", width_nm: 20_000_000, height_nm: 20_000_000 }),
+});
+assert.equal(boardResponse.status, 201, "Board creation failed");
+applyCookies(boardResponse);
+const created = await boardResponse.json();
+const boardPath = `/api/boards/${created.board_id}`;
+const netId = randomUUID();
+const createNet = { operation_id: randomUUID(), operation_version: 1, type: "create_net", payload: { net_id: netId, name: "QA_SIGNAL" } };
+const initialDraft = { base_revision_id: created.revision_id, operations: [createNet] };
+const previewResponse = await request(`${boardPath}/preview`, {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(initialDraft),
+});
+assert.equal(previewResponse.status, 200, "Draft preview failed");
+assert.ok((await previewResponse.json()).board.nets.some(net => net.id === netId));
+const commitBody = { ...initialDraft, client_commit_id: randomUUID() };
+const commitOptions = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(commitBody) };
+const committedResponse = await request(`${boardPath}/commits`, commitOptions);
+assert.equal(committedResponse.status, 201, "Board commit failed");
+const committed = await committedResponse.json();
+assert.notEqual(committed.revision_id, created.revision_id);
+const repeatedResponse = await request(`${boardPath}/commits`, commitOptions);
+assert.equal(repeatedResponse.status, 201, "Idempotent commit retry failed");
+assert.equal((await repeatedResponse.json()).revision_id, committed.revision_id);
+const staleResponse = await request(`${boardPath}/commits`, {
+  method: "POST", headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ ...initialDraft, client_commit_id: randomUUID() }),
+});
+assert.equal(staleResponse.status, 409, "A stale revision must be rejected");
+const loadedResponse = await request(boardPath);
+assert.equal(loadedResponse.status, 200, "Committed board reload failed");
+const loaded = await loadedResponse.json();
+assert.equal(loaded.revision_id, committed.revision_id);
+assert.ok(loaded.board.nets.some(net => net.id === netId));
+
+const copperLayer = loaded.board.layers.find(layer => layer.enabled && layer.kind.startsWith("copper"));
+assert.ok(copperLayer, "Created board has no enabled copper layer");
+const keepoutZone = {
+  operation_id: randomUUID(), operation_version: 1, type: "add_zone",
+  payload: { zone_id: randomUUID(), layer_ids: [copperLayer.id], keepout: true,
+    outline: [{ x: 4_000_000, y: 4_000_000 }, { x: 6_000_000, y: 4_000_000 }, { x: 6_000_000, y: 6_000_000 }, { x: 4_000_000, y: 6_000_000 }] },
+};
+const zoneResponse = await request(`${boardPath}/commits`, {
+  method: "POST", headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ base_revision_id: committed.revision_id, client_commit_id: randomUUID(), operations: [keepoutZone] }),
+});
+assert.equal(zoneResponse.status, 201, "Keepout-zone commit failed");
+const zoneCommit = await zoneResponse.json();
+const crossing = { operation_id: randomUUID(), operation_version: 1, type: "add_track_segment",
+  payload: { track_id: randomUUID(), net_id: netId, layer_id: copperLayer.id, width_nm: 200_000,
+    start: { x: 3_000_000, y: 5_000_000 }, end: { x: 7_000_000, y: 5_000_000 } } };
+const crossingResponse = await request(`${boardPath}/preview`, {
+  method: "POST", headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ base_revision_id: zoneCommit.revision_id, operations: [crossing] }),
+});
+assert.equal(crossingResponse.status, 200, "Crossing-route preview failed");
+assert.ok((await crossingResponse.json()).issues.some(issue => issue.message_code === "keepout_violation"), "Crossing route must trigger keepout DRC");
+
 const logout = await request("/api/auth/logout", { method: "POST" });
 assert.equal(logout.status, 204);
 applyCookies(logout);
 assert.equal(jar.size, 0);
-console.log("PASS: access-cookie expiry, 12 concurrent requests with one rotation, access recovery, replay rejection, logout.");
+console.log("PASS: session recovery and replay rejection; project/board creation, preview, idempotent commit, stale conflict, reload, keepout DRC, logout.");
