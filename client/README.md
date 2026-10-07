@@ -6,6 +6,8 @@ The workspace requires a current browser with Web Locks and local storage, serve
 
 Run `npm test`, `npm run lint`, and `npx tsc --noEmit` before committing. With the local Docker stack running, `npm run test:session` exercises expiry, concurrent renewal, replay rejection, and logout through the real API. It creates one isolated QA account per run and never prints or stores its credentials. It refuses non-loopback targets.
 
+With Google Chrome installed and the same local stack running, `npm run test:e2e` exercises settings persistence, editor undo/redo and save/reload, the eraser control, and narrow-screen reachability in a real browser. It creates isolated QA accounts and boards, refuses non-loopback targets, and retains a trace and screenshot only when a test fails. Override the local origin with `PCB_E2E_ORIGIN` if the stack uses another loopback port.
+
 For a browser expiry regression, run `node scripts/session-test-proxy.mjs` in an interactive terminal. Open `http://127.0.0.2:3100` and sign into a QA account. This loopback-only proxy gives access cookies a two-second lifetime without changing backend TTLs or the regular app's cookies. Open two tabs, wait at least three seconds, reload both, and verify the board, settings, and validation still work. Sign out in one tab and verify the other cannot save under the ended session. Type `q` in the proxy terminal to stop it. Never deploy this test proxy.
 
 ## Getting Started
