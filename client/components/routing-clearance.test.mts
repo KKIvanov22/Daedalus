@@ -32,6 +32,20 @@ test("via preflight checks copper and drill clearances across its layers", () =>
   assert.equal(viaClearanceIssue(board, { x: 9_000_000, y: 8_000_000 }, "signal", 600_000, 300_000, "front", "back"), null);
 });
 
+test("broad-phase rejection keeps exact clearance boundaries unchanged", () => {
+  assert.match(routeClearanceIssue(board, line(2_000_000, 1_649_999), "signal", "front", 200_000) ?? "", /pad/);
+  assert.equal(routeClearanceIssue(board, line(2_000_000, 1_650_000), "signal", "front", 200_000), null);
+  const stricterBoard: CanonicalBoard = { ...board, net_classes: [{ ...board.net_classes![0], clearance_nm: 600_000 }] };
+  assert.match(routeClearanceIssue(stricterBoard, line(2_000_000, 1_650_000), "signal", "front", 200_000) ?? "", /pad/);
+  assert.match(viaClearanceIssue(board, { x: 3_000_000, y: 1_849_999 }, "signal", 600_000, 300_000, "front", "back") ?? "", /pad/);
+  assert.equal(viaClearanceIssue(board, { x: 3_000_000, y: 1_850_000 }, "signal", 600_000, 300_000, "front", "back"), null);
+  const distantBoard: CanonicalBoard = { ...board, terminals: [], vias: [], traces: Array.from({ length: 2_000 }, (_, index) => ({
+    id: `distant-${index}`, net_id: "other", layer_id: "front", width_nm: 200_000,
+    segments: [{ start: { x: 100_000_000 + index * 1_000_000, y: 100_000_000 }, end: { x: 100_500_000 + index * 1_000_000, y: 100_000_000 } }],
+  })) };
+  assert.equal(routeClearanceIssue(distantBoard, line(2_000_000, 2_000_000), "signal", "front", 200_000), null);
+});
+
 test("route and via preflight respect keepout geometry, copper width, layers, and zone holes", () => {
   const square = (min: number, max: number) => ({ vertices: [{ x: min, y: min }, { x: max, y: min }, { x: max, y: max }, { x: min, y: max }] });
   const protectedBoard: CanonicalBoard = {

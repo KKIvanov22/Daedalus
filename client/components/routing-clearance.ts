@@ -1,6 +1,48 @@
 import type { BoardPolygon, CanonicalBoard, PointNm } from "../lib/contracts";
 
 type Segment = { start: PointNm; end: PointNm };
+type Bounds = { minX: number; minY: number; maxX: number; maxY: number };
+const polygonBoundsCache = new WeakMap<BoardPolygon, Bounds>();
+const clearanceCache = new WeakMap<CanonicalBoard, (leftNetId: string, rightNetId: string | null) => number>();
+
+function polygonBounds(polygon: BoardPolygon): Bounds {
+  const cached = polygonBoundsCache.get(polygon);
+  if (cached) return cached;
+  const bounds: Bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  for (const point of polygon.vertices) {
+    bounds.minX = Math.min(bounds.minX, point.x);
+    bounds.minY = Math.min(bounds.minY, point.y);
+    bounds.maxX = Math.max(bounds.maxX, point.x);
+    bounds.maxY = Math.max(bounds.maxY, point.y);
+  }
+  polygonBoundsCache.set(polygon, bounds);
+  return bounds;
+}
+
+function pointMayBeNearSegment(point: PointNm, segment: Segment, radius: number): boolean {
+  return point.x >= Math.min(segment.start.x, segment.end.x) - radius && point.x <= Math.max(segment.start.x, segment.end.x) + radius &&
+    point.y >= Math.min(segment.start.y, segment.end.y) - radius && point.y <= Math.max(segment.start.y, segment.end.y) + radius;
+}
+
+function segmentsMayBeNear(first: Segment, second: Segment, radius: number): boolean {
+  return Math.max(first.start.x, first.end.x) + radius >= Math.min(second.start.x, second.end.x) &&
+    Math.max(second.start.x, second.end.x) + radius >= Math.min(first.start.x, first.end.x) &&
+    Math.max(first.start.y, first.end.y) + radius >= Math.min(second.start.y, second.end.y) &&
+    Math.max(second.start.y, second.end.y) + radius >= Math.min(first.start.y, first.end.y);
+}
+
+function pointMayBeNearPolygon(point: PointNm, polygon: BoardPolygon, radius: number): boolean {
+  const bounds = polygonBounds(polygon);
+  return point.x >= bounds.minX - radius && point.x <= bounds.maxX + radius && point.y >= bounds.minY - radius && point.y <= bounds.maxY + radius;
+}
+
+function segmentMayBeNearPolygon(segment: Segment, polygon: BoardPolygon, radius: number): boolean {
+  const bounds = polygonBounds(polygon);
+  return Math.max(segment.start.x, segment.end.x) + radius >= bounds.minX &&
+    Math.min(segment.start.x, segment.end.x) - radius <= bounds.maxX &&
+    Math.max(segment.start.y, segment.end.y) + radius >= bounds.minY &&
+    Math.min(segment.start.y, segment.end.y) - radius <= bounds.maxY;
+}
 
 function pointDistance(first: PointNm, second: PointNm): number {
   return Math.hypot(first.x - second.x, first.y - second.y);
@@ -51,23 +93,29 @@ function polygonContains(polygon: BoardPolygon, point: PointNm): boolean {
 }
 
 function pointOverlapsKeepout(point: PointNm, radius: number, outline: BoardPolygon, holes: BoardPolygon[]): boolean {
+  if (!pointMayBeNearPolygon(point, outline, radius)) return false;
   if (!polygonContains(outline, point) && polygonEdges(outline).every(edge => pointToSegmentDistance(point, edge) > radius)) return false;
   return !holes.some(hole => polygonContains(hole, point) && polygonEdges(hole).every(edge => pointToSegmentDistance(point, edge) > radius));
 }
 
 function segmentOverlapsKeepout(segment: Segment, radius: number, outline: BoardPolygon, holes: BoardPolygon[]): boolean {
+  if (!segmentMayBeNearPolygon(segment, outline, radius)) return false;
   if (!polygonContains(outline, segment.start) && !polygonContains(outline, segment.end) && polygonEdges(outline).every(edge => segmentDistance(segment, edge) > radius)) return false;
   return !holes.some(hole => polygonContains(hole, segment.start) && polygonContains(hole, segment.end) && polygonEdges(hole).every(edge => segmentDistance(segment, edge) > radius));
 }
 
 function clearanceLookup(board: CanonicalBoard): (leftNetId: string, rightNetId: string | null) => number {
+  const cached = clearanceCache.get(board);
+  if (cached) return cached;
   const classById = new Map((board.net_classes ?? []).map(item => [item.id, item]));
   const netById = new Map(board.nets.map(item => [item.id, item]));
-  return (leftNetId, rightNetId) => {
+  const lookup = (leftNetId: string, rightNetId: string | null) => {
     const leftClass = classById.get(netById.get(leftNetId)?.class_id ?? "");
     const rightClass = classById.get(netById.get(rightNetId ?? "")?.class_id ?? "");
     return Math.max(board.constraints.min_clearance_nm, leftClass?.clearance_nm ?? 0, rightClass?.clearance_nm ?? 0);
   };
+  clearanceCache.set(board, lookup);
+  return lookup;
 }
 
 /** Fast editor preflight. Canonical preview and save validation remain authoritative. */
@@ -82,12 +130,12 @@ export function routeClearanceIssue(board: CanonicalBoard, segments: readonly Se
   for (const terminal of board.terminals) {
     if (terminal.net_id === netId || !terminal.layer_ids.includes(layerId)) continue;
     const required = requiredClearance(netId, terminal.net_id) + widthNm / 2 + terminal.radius_nm;
-    if (segments.some(segment => pointToSegmentDistance(terminal.position, segment) < required)) return "Route is too close to another net's or an unassigned pad.";
+    if (segments.some(segment => pointMayBeNearSegment(terminal.position, segment, required) && pointToSegmentDistance(terminal.position, segment) < required)) return "Route is too close to another net's or an unassigned pad.";
   }
   for (const trace of board.traces) {
     if (trace.net_id === netId || trace.layer_id !== layerId) continue;
     const required = requiredClearance(netId, trace.net_id) + (widthNm + trace.width_nm) / 2;
-    if (segments.some(segment => trace.segments.some(existing => segmentDistance(segment, existing) < required))) return "Route violates copper clearance to another net's track.";
+    if (segments.some(segment => trace.segments.some(existing => segmentsMayBeNear(segment, existing, required) && segmentDistance(segment, existing) < required))) return "Route violates copper clearance to another net's track.";
   }
   const layerOrder = new Map(board.layers.map(layer => [layer.id, layer.order]));
   const activeOrder = layerOrder.get(layerId);
@@ -96,7 +144,7 @@ export function routeClearanceIssue(board: CanonicalBoard, segments: readonly Se
     const start = layerOrder.get(via.start_layer_id ?? ""), end = layerOrder.get(via.end_layer_id ?? "");
     if (start === undefined || end === undefined || activeOrder < Math.min(start, end) || activeOrder > Math.max(start, end)) continue;
     const required = requiredClearance(netId, via.net_id) + (widthNm + via.diameter_nm) / 2;
-    if (segments.some(segment => pointToSegmentDistance(via.position, segment) < required)) return "Route violates copper clearance to another net's via.";
+    if (segments.some(segment => pointMayBeNearSegment(via.position, segment, required) && pointToSegmentDistance(via.position, segment) < required)) return "Route violates copper clearance to another net's via.";
   }
   return null;
 }
@@ -116,17 +164,21 @@ export function viaClearanceIssue(board: CanonicalBoard, position: PointNm, netI
   for (const terminal of board.terminals) {
     if (terminal.net_id === netId || !terminal.layer_ids.some(layerId => coveredLayers.has(layerId))) continue;
     const required = requiredClearance(netId, terminal.net_id) + diameterNm / 2 + terminal.radius_nm;
-    if (pointDistance(position, terminal.position) < required) return "Via is too close to another net's or an unassigned pad.";
+    if (Math.abs(position.x - terminal.position.x) <= required && Math.abs(position.y - terminal.position.y) <= required && pointDistance(position, terminal.position) < required) return "Via is too close to another net's or an unassigned pad.";
   }
   for (const trace of board.traces) {
     if (trace.net_id === netId || !coveredLayers.has(trace.layer_id)) continue;
     const required = requiredClearance(netId, trace.net_id) + (diameterNm + trace.width_nm) / 2;
-    if (trace.segments.some(segment => pointToSegmentDistance(position, segment) < required)) return "Via violates copper clearance to another net's track.";
+    if (trace.segments.some(segment => pointMayBeNearSegment(position, segment, required) && pointToSegmentDistance(position, segment) < required)) return "Via violates copper clearance to another net's track.";
   }
   for (const via of board.vias) {
+    const drillRequired = board.constraints.hole_to_hole_clearance_nm + (drillNm + (via.drill_nm ?? 0)) / 2;
+    const copperRequired = via.net_id === netId ? 0 : requiredClearance(netId, via.net_id) + (diameterNm + via.diameter_nm) / 2;
+    const broadRadius = Math.max(drillRequired, copperRequired);
+    if (Math.abs(position.x - via.position.x) > broadRadius || Math.abs(position.y - via.position.y) > broadRadius) continue;
     const distance = pointDistance(position, via.position);
-    if (distance - (drillNm + (via.drill_nm ?? 0)) / 2 < board.constraints.hole_to_hole_clearance_nm) return "Via violates hole-to-hole clearance.";
-    if (via.net_id !== netId && distance - (diameterNm + via.diameter_nm) / 2 < requiredClearance(netId, via.net_id)) return "Via violates copper clearance to another net's via.";
+    if (distance < drillRequired) return "Via violates hole-to-hole clearance.";
+    if (via.net_id !== netId && distance < copperRequired) return "Via violates copper clearance to another net's via.";
   }
   return null;
 }
