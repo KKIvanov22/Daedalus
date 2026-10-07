@@ -160,8 +160,29 @@ const crossingResponse = await request(`${boardPath}/preview`, {
 assert.equal(crossingResponse.status, 200, "Crossing-route preview failed");
 assert.ok((await crossingResponse.json()).issues.some(issue => issue.message_code === "keepout_violation"), "Crossing route must trigger keepout DRC");
 
+const initialPreferencesResponse = await request("/api/auth/preferences");
+assert.equal(initialPreferencesResponse.status, 200, "Initial preferences failed to load");
+assert.equal(initialPreferencesResponse.headers.get("Cache-Control"), "no-store");
+assert.deepEqual(await initialPreferencesResponse.json(), { theme: null, save_mode: "auto" });
+const settingsResponse = await request("/api/auth/preferences", {
+  method: "PATCH", headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ theme: "dark", save_mode: "manual" }),
+});
+assert.equal(settingsResponse.status, 200, "Account settings update failed");
+assert.deepEqual(await settingsResponse.json(), { theme: "dark", save_mode: "manual" });
+const reloadedPreferencesResponse = await request("/api/auth/preferences");
+assert.equal(reloadedPreferencesResponse.status, 200, "Account settings reload failed");
+assert.deepEqual(await reloadedPreferencesResponse.json(), { theme: "dark", save_mode: "manual" });
+const unknownSettingResponse = await request("/api/auth/preferences", {
+  method: "PATCH", headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ unknown_setting: true }),
+});
+assert.equal(unknownSettingResponse.status, 422, "Unknown account settings must be rejected");
+assert.deepEqual(await (await request("/api/auth/preferences")).json(), { theme: "dark", save_mode: "manual" });
+assert.equal((await (await request(boardPath)).json()).revision_id, zoneCommit.revision_id, "Settings must not mutate board revisions");
+
 const logout = await request("/api/auth/logout", { method: "POST" });
 assert.equal(logout.status, 204);
 applyCookies(logout);
 assert.equal(jar.size, 0);
-console.log("PASS: session recovery and replay rejection; project/board creation, preview, idempotent commit, stale conflict, reload, keepout DRC, logout.");
+console.log("PASS: session recovery; board preview, commit, conflict, reload, keepout DRC; account settings persistence and validation; logout.");
