@@ -162,6 +162,43 @@ assert.equal(adjustedOutlineResponse.status, 201, "Outline edit with an existing
 const outlineCommit = await adjustedOutlineResponse.json();
 assert.deepEqual((await (await request(boardPath)).json()).board.cutouts[0].vertices, cutoutVertices, "Outline edit must preserve the cutout after reload");
 
+const resistor = outlineCommit.board.component_definitions.find(item => item.generic_type === "resistor");
+const resistorFootprint = outlineCommit.board.footprint_definitions.find(item => item.name === "resistor_through_hole");
+assert.ok(resistor && resistorFootprint, "Native board lacks its built-in resistor library");
+const componentId = randomUUID();
+const terminalIds = Object.fromEntries(resistorFootprint.pads.map(pad => [pad.id, randomUUID()]));
+const placeResponse = await request(`${boardPath}/commits`, {
+  method: "POST", headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ base_revision_id: outlineCommit.revision_id, client_commit_id: randomUUID(), operations: [{
+    operation_id: randomUUID(), operation_version: 1, type: "place_component",
+    payload: { component_id: componentId, definition_id: resistor.id, footprint_id: resistorFootprint.id,
+      reference: "R1", position: { x: 10_000_000, y: 16_000_000 }, terminal_ids: terminalIds },
+  }] }),
+});
+assert.equal(placeResponse.status, 201, "Component placement failed");
+const placed = await placeResponse.json();
+assert.deepEqual(new Set(placed.board.terminals.filter(item => item.component_id === componentId).map(item => item.id)), new Set(Object.values(terminalIds)));
+let componentRevision = placed.revision_id;
+for (const [type, payload] of [
+  ["move_component", { component_id: componentId, position: { x: 11_000_000, y: 16_000_000 } }],
+  ["rotate_component", { component_id: componentId, rotation_degrees: 90 }],
+  ["flip_component", { component_id: componentId }],
+]) {
+  const response = await request(`${boardPath}/commits`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ base_revision_id: componentRevision, client_commit_id: randomUUID(), operations: [
+      { operation_id: randomUUID(), operation_version: 1, type, payload },
+    ] }),
+  });
+  assert.equal(response.status, 201, `${type} failed`);
+  componentRevision = (await response.json()).revision_id;
+}
+const transformedBoard = (await (await request(boardPath)).json()).board;
+const transformed = transformedBoard.components.find(item => item.id === componentId);
+assert.deepEqual({ position: transformed.position, rotation_degrees: transformed.rotation_degrees, side: transformed.side },
+  { position: { x: 11_000_000, y: 16_000_000 }, rotation_degrees: 90, side: "bottom" });
+assert.deepEqual(new Set(transformedBoard.terminals.filter(item => item.component_id === componentId).map(item => item.id)), new Set(Object.values(terminalIds)));
+
 const copperLayer = loaded.board.layers.find(layer => layer.enabled && layer.kind.startsWith("copper"));
 assert.ok(copperLayer, "Created board has no enabled copper layer");
 const keepoutZone = {
@@ -171,7 +208,7 @@ const keepoutZone = {
 };
 const zoneResponse = await request(`${boardPath}/commits`, {
   method: "POST", headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({ base_revision_id: outlineCommit.revision_id, client_commit_id: randomUUID(), operations: [keepoutZone] }),
+  body: JSON.stringify({ base_revision_id: componentRevision, client_commit_id: randomUUID(), operations: [keepoutZone] }),
 });
 assert.equal(zoneResponse.status, 201, "Keepout-zone commit failed");
 const zoneCommit = await zoneResponse.json();
@@ -224,4 +261,4 @@ const logout = await request("/api/auth/logout", { method: "POST" });
 assert.equal(logout.status, 204);
 applyCookies(logout);
 assert.equal(jar.size, 0);
-console.log("PASS: session recovery; board preview, commit, conflict, cutout edit/reload, keepout DRC, structural save gate; account settings; logout.");
+console.log("PASS: session recovery; board preview, commit, conflict, cutout and component edit/reload, keepout DRC, structural save gate; account settings; logout.");

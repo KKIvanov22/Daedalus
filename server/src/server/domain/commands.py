@@ -115,10 +115,13 @@ def _component_terminals(board: Board, instance: ComponentInstance, terminal_ids
     definition = next((item for item in board.component_definitions if item.id == instance.definition_id), None)
     footprint = next((item for item in board.footprint_definitions if item.id == instance.footprint_id), None)
     if definition is None or footprint is None: raise CommandError("Component library dependency is missing")
-    pins = {item.number: item for item in definition.pins}; terminal_list: list[PadTerminal] = []
+    terminal_list: list[PadTerminal] = []
     for pad in footprint.pads:
-        pin = pins.get(pad.terminal_number or pad.number)
-        if pin is None: raise CommandError("Footprint pad does not map to a component terminal")
+        matches = [pin for pin in definition.pins if pin.number == (pad.terminal_number or pad.number)]
+        if not matches:
+            matches = [pin for pin in definition.pins if pin.pad_number == pad.number]
+        if len(matches) != 1: raise CommandError("Footprint pad must map to exactly one component terminal")
+        pin = matches[0]
         terminal_list.append(PadTerminal(terminal_ids[pad.id] if terminal_ids is not None else uuid.uuid4(), instance.id, pin.id, pad.id, None, _position(pad.local_position, instance.position, instance.rotation_degrees, instance.side), pad.copper_layer_ids, max(pad.size_x_nm, pad.size_y_nm) // 2))
     return terminal_list
 

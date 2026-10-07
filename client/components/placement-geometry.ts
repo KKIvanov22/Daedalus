@@ -92,8 +92,10 @@ export function placedBoard(board: CanonicalBoard, component: CanonicalBoard["co
   const footprint = board.footprint_definitions.find(item => item.id === component.footprint_id);
   if (!definition || !footprint || !footprint.pads) throw new Error("Component library dependency is missing.");
   const terminals = footprint.pads.map(pad => {
-    const pin = definition.pins?.find(item => item.number === (pad.terminal_number ?? pad.number) || item.pad_number === pad.number);
-    if (!pin || !terminalIds[pad.id]) throw new Error("Component pads do not match the selected definition.");
+    const direct = definition.pins?.filter(item => item.number === (pad.terminal_number || pad.number)) ?? [];
+    const matches = direct.length ? direct : definition.pins?.filter(item => item.pad_number === pad.number) ?? [];
+    if (matches.length !== 1 || !terminalIds[pad.id]) throw new Error("Component pads must map to exactly one terminal in the selected definition.");
+    const pin = matches[0];
     return { id: terminalIds[pad.id], component_id: component.id, pin_id: pin.id, pad_id: pad.id, net_id: null, position: terminalPosition(pad.local_position, component.position, component.rotation_degrees, component.side), radius_nm: Math.floor(Math.max(pad.size_x_nm, pad.size_y_nm) / 2), layer_ids: pad.copper_layer_ids ?? [] };
   });
   return { ...board, components: [...board.components, component], terminals: [...board.terminals, ...terminals] };

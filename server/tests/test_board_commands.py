@@ -1,5 +1,6 @@
 import unittest
 import uuid
+from dataclasses import replace
 
 from server.domain.commands import CommandError, apply_operations
 from server.domain.board import Layer, LayerKind
@@ -139,6 +140,24 @@ class BoardCommandTests(unittest.TestCase):
         self.assertEqual({str(terminal.id) for terminal in placed.terminals}, set(terminal_ids.values()))
         rotated = apply_operations(placed, [self.operation("rotate_component", {"component_id": str(component_id), "rotation_degrees": 90})])
         self.assertEqual({str(terminal.id) for terminal in rotated.terminals}, set(terminal_ids.values()))
+
+    def test_component_pad_number_mapping_survives_move_and_rotation(self) -> None:
+        definition, footprint = self.board.component_definitions[0], self.board.footprint_definitions[0]
+        aliased = replace(definition, pins=tuple(replace(pin, number=f"P{pin.number}", pad_number=pin.number) for pin in definition.pins))
+        self.board.component_definitions[0] = aliased
+        component_id = uuid.uuid4()
+        placed = apply_operations(self.board, [self.operation("place_component", {"component_id": str(component_id), "definition_id": str(aliased.id), "footprint_id": str(footprint.id), "reference": "R1", "position": {"x": 10_000_000, "y": 10_000_000}})])
+        self.assertEqual({terminal.pin_id for terminal in placed.terminals}, {pin.id for pin in aliased.pins})
+        moved = apply_operations(placed, [self.operation("move_component", {"component_id": str(component_id), "position": {"x": 20_000_000, "y": 10_000_000}})])
+        rotated = apply_operations(moved, [self.operation("rotate_component", {"component_id": str(component_id), "rotation_degrees": 90})])
+        self.assertEqual({terminal.id for terminal in rotated.terminals}, {terminal.id for terminal in placed.terminals})
+
+    def test_component_pad_number_mapping_rejects_ambiguity(self) -> None:
+        definition, footprint = self.board.component_definitions[0], self.board.footprint_definitions[0]
+        ambiguous = replace(definition, pins=tuple(replace(pin, number=f"P{pin.number}", pad_number=footprint.pads[0].number) for pin in definition.pins))
+        self.board.component_definitions[0] = ambiguous
+        with self.assertRaisesRegex(CommandError, "exactly one"):
+            apply_operations(self.board, [self.operation("place_component", {"component_id": str(uuid.uuid4()), "definition_id": str(ambiguous.id), "footprint_id": str(footprint.id), "reference": "R1", "position": {"x": 10_000_000, "y": 10_000_000}})])
 
     def test_placement_rejects_incomplete_terminal_ids(self) -> None:
         definition, footprint = self.board.component_definitions[0], self.board.footprint_definitions[0]

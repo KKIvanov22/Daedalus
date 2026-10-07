@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { inverseOperations } from "./placement-geometry.ts";
+import { inverseOperations, placedBoard } from "./placement-geometry.ts";
 import type { CanonicalBoard, PcbOperation } from "../lib/contracts";
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -46,4 +46,22 @@ test("restores deleted multi-segment trace and via metadata", () => {
   before.vias = [{ id: uuid(12), net_id: uuid(2), position: { x: 3, y: 2 }, diameter_nm: 600, drill_nm: 300, start_layer_id: uuid(11), end_layer_id: uuid(13), via_type: "through" }];
   assert.deepEqual(inverseOperations(before, [operation("delete_track", { track_id: uuid(10) })])?.[0].payload.segments, before.traces[0].segments);
   assert.deepEqual(inverseOperations(before, [operation("delete_via", { via_id: uuid(12) })])?.[0].payload.start_layer_id, uuid(11));
+});
+
+test("placement maps pad-number aliases once and rejects ambiguous pins", () => {
+  const before = board();
+  before.component_definitions = [{ id: uuid(5), generic_type: "resistor", pins: [
+    { id: uuid(8), number: "A", pad_number: "1", name: "A" },
+    { id: uuid(9), number: "B", pad_number: "2", name: "B" },
+  ] }];
+  before.footprint_definitions = [{ id: uuid(6), name: "two-pad", pads: [
+    { id: uuid(10), number: "1", local_position: { x: -2, y: 0 }, size_x_nm: 2, size_y_nm: 2, copper_layer_ids: [] },
+    { id: uuid(11), number: "2", local_position: { x: 2, y: 0 }, size_x_nm: 2, size_y_nm: 2, copper_layer_ids: [] },
+  ] }];
+  const component = { id: uuid(4), definition_id: uuid(5), footprint_id: uuid(6), reference: "R1", position: { x: 20, y: 30 }, rotation_degrees: 0, side: "top", locked: false, value: "10k", properties: {} };
+  const terminalIds = { [uuid(10)]: uuid(12), [uuid(11)]: uuid(13) };
+  const placed = placedBoard(before, component, terminalIds);
+  assert.deepEqual(placed.terminals.map(terminal => terminal.pin_id), [uuid(8), uuid(9)]);
+  before.component_definitions[0].pins![1].pad_number = "1";
+  assert.throws(() => placedBoard(before, component, terminalIds), /exactly one terminal/);
 });
