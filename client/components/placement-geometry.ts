@@ -1,4 +1,5 @@
 import type { CanonicalBoard, PointNm, PcbOperation } from "@/lib/contracts";
+import { outlineOperationPayload } from "./outline-operation.ts";
 
 export function inverseOperations(board: CanonicalBoard, operations: PcbOperation[]): PcbOperation[] | undefined {
   const inverse: PcbOperation[] = [];
@@ -37,7 +38,7 @@ export function inverseOperations(board: CanonicalBoard, operations: PcbOperatio
       } break;
       case "set_component_locked": if (component) reversed = [make("set_component_locked", { component_id: component.id, locked: component.locked })]; break;
       case "update_component_properties": if (component) reversed = [make("update_component_properties", { component_id: component.id, value: component.value, properties: component.properties })]; break;
-      case "edit_board_outline": reversed = [make("edit_board_outline", { vertices: board.outline.vertices, cutouts: (board.cutouts ?? []).map(item => item.vertices) })]; break;
+      case "edit_board_outline": reversed = [make("edit_board_outline", outlineOperationPayload(board.outline.vertices, board.cutouts))]; break;
       case "add_zone": reversed = [make("delete_zone", { zone_id: payload.zone_id })]; break;
       case "delete_zone": if (zone) reversed = [make("add_zone", { zone_id: zone.id, net_id: zone.net_id, layer_ids: zone.layer_ids, outline: zone.outline.vertices, holes: zone.holes.map(item => item.vertices), clearance_nm: zone.clearance_nm, min_thickness_nm: zone.min_thickness_nm, priority: zone.priority, keepout: zone.keepout })]; break;
       case "add_graphic": reversed = [make("delete_graphic", { graphic_id: payload.graphic_id })]; break;

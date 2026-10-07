@@ -39,6 +39,7 @@ import { routeSegments, type RouteAngle } from "./route-geometry";
 import { hitBoardObject, type BoardObjectSelection } from "./board-hit-testing";
 import { searchBoardObjects, type BoardObjectSearchResult } from "./board-object-search";
 import { routeClearanceIssue, viaClearanceIssue } from "./routing-clearance";
+import { outlineOperationPayload } from "./outline-operation.ts";
 import { buildIssueTargets, resolveIssueTarget, type IssueTarget } from "./issue-navigation";
 import { EditorCommandPalette } from "./editor-command-palette";
 import { editorCommands, type EditorCommandId } from "./editor-commands";
@@ -1625,7 +1626,7 @@ export function PcbEditor({
       operation_id: uuid(),
       operation_version: 1,
       type: "edit_board_outline",
-      payload: { vertices, cutouts: envelope.board.cutouts ?? [] },
+      payload: outlineOperationPayload(vertices, envelope.board.cutouts),
     };
     enqueue(operation, { ...envelope.board, outline: { vertices } });
     setOutlineVerticesText(JSON.stringify(vertices, null, 2));

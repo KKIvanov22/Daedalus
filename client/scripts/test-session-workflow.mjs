@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { coordinatedSessionFetch } from "../lib/session-coordinator.ts";
+import { outlineOperationPayload } from "../components/outline-operation.ts";
 
 const base = new URL(process.env.SESSION_TEST_ORIGIN ?? "http://127.0.0.1:3000");
 if (!["127.0.0.1", "localhost", "[::1]"].includes(base.hostname)) throw new Error("Session regression is restricted to a local test stack.");
@@ -137,6 +138,30 @@ const loaded = await loadedResponse.json();
 assert.equal(loaded.revision_id, committed.revision_id);
 assert.ok(loaded.board.nets.some(net => net.id === netId));
 
+const cutoutVertices = [{ x: 10_000_000, y: 10_000_000 }, { x: 12_000_000, y: 10_000_000 }, { x: 12_000_000, y: 12_000_000 }, { x: 10_000_000, y: 12_000_000 }];
+const firstOutlineResponse = await request(`${boardPath}/commits`, {
+  method: "POST", headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ base_revision_id: committed.revision_id, client_commit_id: randomUUID(), operations: [{
+    operation_id: randomUUID(), operation_version: 1, type: "edit_board_outline",
+    payload: { vertices: loaded.board.outline.vertices, cutouts: [cutoutVertices] },
+  }] }),
+});
+assert.equal(firstOutlineResponse.status, 201, "Board cutout creation failed");
+const cutoutCommit = await firstOutlineResponse.json();
+const adjustedVertices = cutoutCommit.board.outline.vertices.map(vertex => vertex.x === 20_000_000 && vertex.y === 20_000_000 ? { x: 19_000_000, y: 20_000_000 } : vertex);
+assert.notDeepEqual(adjustedVertices, cutoutCommit.board.outline.vertices);
+const adjustedPayload = outlineOperationPayload(adjustedVertices, cutoutCommit.board.cutouts);
+assert.ok(Array.isArray(adjustedPayload.cutouts[0]), "Editor must send cutout vertices rather than polygon objects");
+const adjustedOutlineResponse = await request(`${boardPath}/commits`, {
+  method: "POST", headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ base_revision_id: cutoutCommit.revision_id, client_commit_id: randomUUID(), operations: [{
+    operation_id: randomUUID(), operation_version: 1, type: "edit_board_outline", payload: adjustedPayload,
+  }] }),
+});
+assert.equal(adjustedOutlineResponse.status, 201, "Outline edit with an existing cutout failed");
+const outlineCommit = await adjustedOutlineResponse.json();
+assert.deepEqual((await (await request(boardPath)).json()).board.cutouts[0].vertices, cutoutVertices, "Outline edit must preserve the cutout after reload");
+
 const copperLayer = loaded.board.layers.find(layer => layer.enabled && layer.kind.startsWith("copper"));
 assert.ok(copperLayer, "Created board has no enabled copper layer");
 const keepoutZone = {
@@ -146,7 +171,7 @@ const keepoutZone = {
 };
 const zoneResponse = await request(`${boardPath}/commits`, {
   method: "POST", headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({ base_revision_id: committed.revision_id, client_commit_id: randomUUID(), operations: [keepoutZone] }),
+  body: JSON.stringify({ base_revision_id: outlineCommit.revision_id, client_commit_id: randomUUID(), operations: [keepoutZone] }),
 });
 assert.equal(zoneResponse.status, 201, "Keepout-zone commit failed");
 const zoneCommit = await zoneResponse.json();
@@ -199,4 +224,4 @@ const logout = await request("/api/auth/logout", { method: "POST" });
 assert.equal(logout.status, 204);
 applyCookies(logout);
 assert.equal(jar.size, 0);
-console.log("PASS: session recovery; board preview, commit, conflict, reload, keepout DRC, structural save gate; account settings; logout.");
+console.log("PASS: session recovery; board preview, commit, conflict, cutout edit/reload, keepout DRC, structural save gate; account settings; logout.");
