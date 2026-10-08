@@ -325,6 +325,61 @@ test("stale local draft rebases across two browser contexts without losing eithe
   }
 });
 
+test("overlapping edits warn before replay and remain reversible until explicitly saved", async ({ page, browser }) => {
+  const boardPath = await isolatedBoard(page);
+  const boardId = boardPath.split("/").at(-1);
+  const boardApi = `/api/boards/${boardId}`;
+  const origin = new URL(test.info().project.use.baseURL as string).origin;
+  const preferences = await page.request.patch("/api/auth/preferences", { headers: { Origin: origin }, data: { save_mode: "manual" } });
+  expect(preferences.status()).toBe(200);
+
+  await page.goto(boardPath);
+  await page.getByRole("tab", { name: "Nets" }).click();
+  await page.getByRole("textbox", { name: "New net name" }).fill("BASE_NET");
+  await page.getByRole("button", { name: "Add net" }).click();
+  await page.getByRole("button", { name: "Save 1" }).click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+
+  const secondContext = await browser.newContext({ baseURL: origin });
+  try {
+    await secondContext.addCookies(await page.context().cookies());
+    const other = await secondContext.newPage();
+    await other.goto(boardPath);
+    await other.getByRole("tab", { name: "Nets" }).click();
+    await expect(other.getByRole("button", { name: "BASE_NET", exact: true })).toBeVisible();
+
+    await page.getByRole("textbox", { name: "Active net name" }).fill("LOCAL_NET");
+    await page.getByRole("button", { name: "Rename", exact: true }).click();
+    await other.getByRole("textbox", { name: "Active net name" }).fill("REMOTE_NET");
+    await other.getByRole("button", { name: "Rename", exact: true }).click();
+    await other.getByRole("button", { name: "Save 1" }).click();
+    await expect(other.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+
+    const conflict = page.getByRole("alertdialog", { name: "Board revision conflict" });
+    if (!(await conflict.isVisible())) await page.getByRole("button", { name: "Save 1" }).click();
+    await expect(conflict).toContainText("local edit is still intact");
+    await expect(conflict).toContainText("also changed on the server");
+    const accessibility = await new AxeBuilder({ page }).analyze();
+    expect(accessibility.violations.map(violation => ({ id: violation.id, targets: violation.nodes.map(node => node.target) }))).toEqual([]);
+    const serverNetName = async () => (await (await page.request.get(boardApi)).json()).board.nets[0].name as string;
+    expect(await serverNetName()).toBe("REMOTE_NET");
+
+    await conflict.getByRole("button", { name: "Apply my draft to latest" }).click();
+    await expect(conflict).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "LOCAL_NET", exact: true })).toBeVisible();
+    expect(await serverNetName()).toBe("REMOTE_NET");
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(page.getByRole("button", { name: "REMOTE_NET", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Redo", exact: true }).click();
+    await expect(page.getByRole("button", { name: "LOCAL_NET", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Save 1" }).click();
+    await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+    expect(await serverNetName()).toBe("LOCAL_NET");
+  } finally {
+    await secondContext.close();
+  }
+});
+
 test("settings and editor have no automated accessibility violations", async ({ page }) => {
   const boardPath = await isolatedBoard(page);
   const problems: { state: string; id: string; impact: string | null | undefined; targets: (string | string[])[][] }[] = [];
