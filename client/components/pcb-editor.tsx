@@ -964,6 +964,13 @@ export function PcbEditor({
           setPlaceFromCatalog(components.length > 0 && footprints.length > 0);
           setPending(draft?.operations ?? []);
           pendingRef.current = draft?.operations ?? [];
+          // A recovered local draft is one reversible edit against the same
+          // authoritative revision. Uncertain in-flight commits and stale
+          // revisions must resolve through the commit/conflict path first.
+          setUndo(draft?.operations.length && !recoveredAttempt && draft.baseRevisionId === value.revision_id
+            ? [rebasedDraftHistory(value.board, draft.operations)]
+            : []);
+          setRedo([]);
           setActiveNetId(restored.board.nets[0]?.id ?? null);
           setActiveCopperLayerId(
             restored.board.layers.find(

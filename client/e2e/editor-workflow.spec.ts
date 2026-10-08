@@ -61,6 +61,33 @@ test("settings persist and a net survives editor save and reload", async ({ page
   await expect(page.getByRole("button", { name: "BROWSER_QA_NET", exact: true })).toBeVisible();
 });
 
+test("an unsaved draft survives reload and remains undoable before saving", async ({ page }) => {
+  const boardPath = await isolatedBoard(page);
+  const boardId = boardPath.split("/").at(-1);
+  const origin = new URL(test.info().project.use.baseURL as string).origin;
+  const preferences = await page.request.patch("/api/auth/preferences", { headers: { Origin: origin }, data: { save_mode: "manual" } });
+  expect(preferences.status()).toBe(200);
+
+  await page.goto(boardPath);
+  await page.getByRole("tab", { name: "Nets" }).click();
+  await page.getByRole("textbox", { name: "New net name" }).fill("RECOVERED_NET");
+  await page.getByRole("button", { name: "Add net" }).click();
+  await expect(page.getByRole("button", { name: "RECOVERED_NET", exact: true })).toBeVisible();
+  await page.reload();
+  await page.getByRole("tab", { name: "Nets" }).click();
+  await expect(page.getByRole("button", { name: "RECOVERED_NET", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save 1" })).toBeVisible();
+  expect((await (await page.request.get(`/api/boards/${boardId}`)).json()).board.nets).toHaveLength(0);
+
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.getByRole("button", { name: "RECOVERED_NET", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await expect(page.getByRole("button", { name: "RECOVERED_NET", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Save 1" }).click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+  expect((await (await page.request.get(`/api/boards/${boardId}`)).json()).board.nets.map((net: { name: string }) => net.name)).toContain("RECOVERED_NET");
+});
+
 test("settings persist across sessions without crossing accounts", async ({ page, browser }) => {
   const boardPath = await isolatedBoard(page);
   const secondContext = await browser.newContext();
@@ -413,6 +440,46 @@ test("stale local draft rebases across two browser contexts without losing eithe
     await page.reload();
     const persisted = (await (await page.request.get(boardApi)).json()).board;
     expect(persisted.nets.map((net: { name: string }) => net.name)).toEqual(expect.arrayContaining(["LOCAL_NET", "REMOTE_NET"]));
+  } finally {
+    await secondContext.close();
+  }
+});
+
+test("reload keeps a stale draft guarded until its conflict is resolved", async ({ page, browser }) => {
+  const boardPath = await isolatedBoard(page);
+  const origin = new URL(test.info().project.use.baseURL as string).origin;
+  const preferences = await page.request.patch("/api/auth/preferences", { headers: { Origin: origin }, data: { save_mode: "manual" } });
+  expect(preferences.status()).toBe(200);
+
+  await page.goto(boardPath);
+  await page.getByRole("tab", { name: "Nets" }).click();
+  await page.getByRole("textbox", { name: "New net name" }).fill("LOCAL_PENDING");
+  await page.getByRole("button", { name: "Add net" }).click();
+  await expect(page.getByRole("button", { name: "LOCAL_PENDING", exact: true })).toBeVisible();
+
+  const secondContext = await browser.newContext({ baseURL: origin });
+  try {
+    await secondContext.addCookies(await page.context().cookies());
+    const other = await secondContext.newPage();
+    await other.goto(boardPath);
+    await other.getByRole("tab", { name: "Nets" }).click();
+    await other.getByRole("textbox", { name: "New net name" }).fill("REMOTE_SAVED");
+    await other.getByRole("button", { name: "Add net" }).click();
+    await other.getByRole("button", { name: "Save 1" }).click();
+    await expect(other.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+
+    await page.reload();
+    const conflict = page.getByRole("alertdialog", { name: "Board revision conflict" });
+    await expect(conflict).toBeVisible();
+    await expect(conflict).toContainText("local edit is still intact");
+    await conflict.getByRole("button", { name: "Apply my draft to latest" }).click();
+    await expect(conflict).toHaveCount(0);
+    await page.getByRole("tab", { name: "Nets" }).click();
+    await expect(page.getByRole("button", { name: "LOCAL_PENDING", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "REMOTE_SAVED", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(page.getByRole("button", { name: "LOCAL_PENDING", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "REMOTE_SAVED", exact: true })).toBeVisible();
   } finally {
     await secondContext.close();
   }
