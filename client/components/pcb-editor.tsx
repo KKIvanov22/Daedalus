@@ -2786,6 +2786,7 @@ export function PcbEditor({
   }));
   return (
     <main className="pcb-editor" data-properties-open={showMobileProperties}>
+      <a className="pcb-skip-link" href="#pcb-editor-canvas">Skip to board canvas</a>
       {commandPaletteOpen ? <EditorCommandPalette commands={boundCommands} onClose={() => setCommandPaletteOpen(false)} /> : null}
       <header className="pcb-toolbar" inert={Boolean(conflict)}>
         <button
@@ -2795,7 +2796,7 @@ export function PcbEditor({
         >
           Daedalus
         </button>
-        <strong>{envelope.name}</strong>
+        <h1>{envelope.name}</h1>
         <Link className="pcb-tool" href="/settings" onClick={event => { if (!confirmLeave()) event.preventDefault(); }}>Settings</Link>
         <button className="pcb-tool" type="button" onClick={() => setCommandPaletteOpen(true)} aria-keyshortcuts="Control+K Meta+K">Commands <kbd>Ctrl/⌘ K</kbd></button>
         <button
@@ -3259,7 +3260,7 @@ export function PcbEditor({
         ) : null}
         </div> : null}
       </aside>
-      <section ref={canvasWrapRef} className="pcb-canvas-wrap" inert={Boolean(conflict)}>
+      <section id="pcb-editor-canvas" ref={canvasWrapRef} className="pcb-canvas-wrap" aria-label="Board canvas" tabIndex={-1} inert={Boolean(conflict)}>
         {viewMode === "2_5d" ? (
           <PcbThreeView board={envelope.board} selectedId={selectedComponentId} onSelect={(id) => { setSelectedComponentId(id); setSelectedComponentIds(new Set(id ? [id] : [])); }} onMove={moveComponent} onPlace={placeAt} onSurfaceAction={tool !== "select" && tool !== "place" && tool !== "erase" ? continuePointerTool : undefined} routeAnchor={routeAnchor ?? measureStart.current} placementFootprint={tool === "place" ? previewFootprint : undefined} />
         ) : (
