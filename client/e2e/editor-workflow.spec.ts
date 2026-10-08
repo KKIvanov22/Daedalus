@@ -61,6 +61,53 @@ test("settings persist and a net survives editor save and reload", async ({ page
   await expect(page.getByRole("button", { name: "BROWSER_QA_NET", exact: true })).toBeVisible();
 });
 
+test("settings persist across sessions without crossing accounts", async ({ page, browser }) => {
+  const boardPath = await isolatedBoard(page);
+  const secondContext = await browser.newContext();
+  const otherAccountContext = await browser.newContext();
+  try {
+    await secondContext.addCookies(await page.context().cookies());
+    const second = await secondContext.newPage();
+    await page.goto("/settings");
+    await second.goto("/settings");
+    const themeOnFirst = page.getByRole("group", { name: "Theme" });
+    const saveOnFirst = page.getByRole("group", { name: "Save mode" });
+    const themeOnSecond = second.getByRole("group", { name: "Theme" });
+    const saveOnSecond = second.getByRole("group", { name: "Save mode" });
+    await expect(themeOnFirst.getByRole("button", { name: "Light" })).toHaveAttribute("aria-pressed", "true");
+    await expect(themeOnSecond.getByRole("button", { name: "Light" })).toHaveAttribute("aria-pressed", "true");
+
+    await themeOnSecond.getByRole("button", { name: "Dark" }).click();
+    await expect(themeOnSecond.getByRole("button", { name: "Dark" })).toHaveAttribute("aria-pressed", "true");
+    await page.reload();
+    await expect(themeOnFirst.getByRole("button", { name: "Dark" })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+
+    await saveOnFirst.getByRole("button", { name: /Manual/ }).click();
+    await expect(saveOnFirst.getByRole("button", { name: /Manual/ })).toHaveAttribute("aria-pressed", "true");
+    await second.reload();
+    await expect(saveOnSecond.getByRole("button", { name: /Manual/ })).toHaveAttribute("aria-pressed", "true");
+
+    const sameBrowserTab = await page.context().newPage();
+    await sameBrowserTab.goto("/settings");
+    await expect(sameBrowserTab.getByRole("group", { name: "Theme" }).getByRole("button", { name: "Dark" })).toHaveAttribute("aria-pressed", "true");
+    await sameBrowserTab.getByRole("group", { name: "Theme" }).getByRole("button", { name: "Light" }).click();
+    await expect(themeOnFirst.getByRole("button", { name: "Light" })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+
+    const otherAccount = await otherAccountContext.newPage();
+    await isolatedBoard(otherAccount);
+    await otherAccount.goto("/settings");
+    await expect(otherAccount.getByRole("group", { name: "Theme" }).getByRole("button", { name: "Light" })).toHaveAttribute("aria-pressed", "true");
+    await expect(otherAccount.getByRole("group", { name: "Save mode" }).getByRole("button", { name: /Autosave/ })).toHaveAttribute("aria-pressed", "true");
+    const privateBoard = await otherAccount.request.get(`/api/boards/${boardPath.split("/").at(-1)}`);
+    expect([403, 404]).toContain(privateBoard.status());
+  } finally {
+    await secondContext.close();
+    await otherAccountContext.close();
+  }
+});
+
 test("narrow editor keeps its canvas and essential controls reachable", async ({ page }) => {
   const boardPath = await isolatedBoard(page);
   await page.setViewportSize({ width: 390, height: 844 });
