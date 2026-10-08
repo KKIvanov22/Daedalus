@@ -108,6 +108,45 @@ test("settings persist across sessions without crossing accounts", async ({ page
   }
 });
 
+test("draft validation reports an open net and retains the finding after save", async ({ page }) => {
+  const boardPath = await isolatedBoard(page);
+  const boardId = boardPath.split("/").at(-1);
+  const origin = new URL(test.info().project.use.baseURL as string).origin;
+  const preferences = await page.request.patch("/api/auth/preferences", { headers: { Origin: origin }, data: { save_mode: "manual" } });
+  expect(preferences.status()).toBe(200);
+
+  await page.goto(boardPath);
+  await page.getByRole("tab", { name: "Nets" }).click();
+  await page.getByRole("textbox", { name: "New net name" }).fill("OPEN_NET");
+  await page.getByRole("button", { name: "Add net" }).click();
+  await page.getByRole("button", { name: "Place", exact: true }).click();
+  const canvas = page.getByRole("application", { name: "PCB editor canvas" });
+  const rect = await canvas.boundingBox();
+  expect(rect).not.toBeNull();
+  await page.mouse.click(rect!.x + rect!.width / 2, rect!.y + rect!.height / 2);
+  const componentSelect = page.getByRole("combobox", { name: "Selected component" });
+  const componentId = await componentSelect.locator("option").nth(1).getAttribute("value");
+  expect(componentId).toBeTruthy();
+  await componentSelect.selectOption(componentId!);
+  await page.getByRole("combobox", { name: "Pad 1 net" }).selectOption({ label: "OPEN_NET" });
+  await page.getByRole("combobox", { name: "Pad 2 net" }).selectOption({ label: "OPEN_NET" });
+  await expect(page.getByRole("button", { name: /^Save [1-9]/ })).toBeVisible();
+  expect((await (await page.request.get(`/api/boards/${boardId}`)).json()).board.components).toHaveLength(0);
+
+  await page.getByRole("button", { name: "Validate", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Issues found" })).toBeVisible();
+  const openNetIssue = page.getByRole("button", { name: /Expected net is physically open/ });
+  await expect(openNetIssue).toBeVisible();
+  await componentSelect.selectOption("");
+  await openNetIssue.click();
+  await expect(componentSelect).toHaveValue(componentId!);
+  await page.getByRole("button", { name: /^Save [1-9]/ }).click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: "Validate", exact: true }).click();
+  await expect(page.getByRole("button", { name: /Expected net is physically open/ })).toBeVisible();
+});
+
 test("narrow editor keeps its canvas and essential controls reachable", async ({ page }) => {
   const boardPath = await isolatedBoard(page);
   await page.setViewportSize({ width: 390, height: 844 });
