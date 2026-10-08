@@ -1174,8 +1174,11 @@ export function PcbEditor({
   }, [tool, routeAnchor]);
   useEffect(() => {
     routeStart.current = null;
+    graphicStart.current = null;
+    measureStart.current = null;
     routePreviewRef.current = null;
     setRouteAnchor(null);
+    setMeasurement(null);
     schedulePreviewRender();
   }, [tool, activeNetId]);
   useEffect(() => {

@@ -174,6 +174,28 @@ test("route tool commits a canvas-drawn track on the selected net", async ({ pag
   expect(persisted.traces[0].net_id).toBe(net.id);
 });
 
+test("switching tools cancels an unfinished graphic without creating a stray line", async ({ page }) => {
+  const boardPath = await isolatedBoard(page);
+  const origin = new URL(test.info().project.use.baseURL as string).origin;
+  const preferences = await page.request.patch("/api/auth/preferences", { headers: { Origin: origin }, data: { save_mode: "manual" } });
+  expect(preferences.status()).toBe(200);
+
+  await page.goto(boardPath);
+  const canvas = page.getByRole("application", { name: "PCB editor canvas" });
+  const rect = await canvas.boundingBox();
+  expect(rect).not.toBeNull();
+  const x = rect!.x + rect!.width / 2;
+  const y = rect!.y + rect!.height / 2;
+  await page.getByRole("button", { name: "Graphic", exact: true }).click();
+  await page.mouse.click(x - 30, y);
+  await expect(page.locator(".pcb-status").first()).toContainText("Graphic: choose the end point");
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await page.getByRole("button", { name: "Graphic", exact: true }).click();
+  await page.mouse.click(x + 30, y);
+  await expect(page.locator(".pcb-status").first()).toContainText("Graphic: choose the end point");
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+});
+
 test("stale local draft rebases across two browser contexts without losing either net", async ({ page, browser }) => {
   const boardPath = await isolatedBoard(page);
   const boardId = boardPath.split("/").at(-1);
