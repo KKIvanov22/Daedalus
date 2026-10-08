@@ -314,6 +314,45 @@ test("route tool commits a canvas-drawn track on the selected net", async ({ pag
   expect(persisted.traces[0].net_id).toBe(net.id);
 });
 
+test("routing through a via changes copper layers without drilling twice", async ({ page }) => {
+  const boardPath = await isolatedBoard(page);
+  const boardId = boardPath.split("/").at(-1);
+  const origin = new URL(test.info().project.use.baseURL as string).origin;
+  const preferences = await page.request.patch("/api/auth/preferences", { headers: { Origin: origin }, data: { save_mode: "manual" } });
+  expect(preferences.status()).toBe(200);
+
+  await page.goto(boardPath);
+  await page.getByRole("tab", { name: "Nets" }).click();
+  await page.getByRole("textbox", { name: "New net name" }).fill("VIA_ROUTE");
+  await page.getByRole("button", { name: "Add net" }).click();
+  await page.getByRole("button", { name: "Route", exact: true }).click();
+  const rect = await page.getByRole("application", { name: "PCB editor canvas" }).boundingBox();
+  expect(rect).not.toBeNull();
+  const x = rect!.x + rect!.width / 2;
+  const y = rect!.y + rect!.height / 2;
+  const offset = Math.min(rect!.width, rect!.height) * 0.08;
+  await page.mouse.click(x - offset, y);
+  await page.mouse.click(x, y);
+  await expect(page.locator(".pcb-status").first()).toContainText("Waypoint added");
+  await page.keyboard.press("v");
+  await expect(page.locator(".pcb-status").first()).toContainText("Continue routing on B.Cu");
+  await page.keyboard.press("v");
+  await expect(page.locator(".pcb-status").first()).toContainText("Continue routing on F.Cu");
+  await page.keyboard.press("v");
+  await expect(page.locator(".pcb-status").first()).toContainText("Continue routing on B.Cu");
+  await page.mouse.click(x + offset, y);
+  await page.getByRole("button", { name: /^Save [1-9]/ }).click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+  await page.reload();
+  const saved = (await (await page.request.get(`/api/boards/${boardId}`)).json()).board;
+  const net = saved.nets.find((item: { name: string }) => item.name === "VIA_ROUTE");
+  expect(net).toBeTruthy();
+  expect(saved.vias).toHaveLength(1);
+  expect(saved.vias[0].net_id).toBe(net.id);
+  expect(saved.traces).toHaveLength(2);
+  expect(new Set(saved.traces.map((trace: { layer_id: string }) => trace.layer_id)).size).toBe(2);
+});
+
 test("switching tools cancels an unfinished graphic without creating a stray line", async ({ page }) => {
   const boardPath = await isolatedBoard(page);
   const origin = new URL(test.info().project.use.baseURL as string).origin;
