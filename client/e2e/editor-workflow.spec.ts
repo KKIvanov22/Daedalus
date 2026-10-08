@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
 async function isolatedBoard(page: Page): Promise<string> {
@@ -214,4 +215,33 @@ test("stale local draft rebases across two browser contexts without losing eithe
   } finally {
     await secondContext.close();
   }
+});
+
+test("settings and editor have no automated accessibility violations", async ({ page }) => {
+  const boardPath = await isolatedBoard(page);
+  const problems: { state: string; id: string; impact: string | null | undefined; targets: (string | string[])[][] }[] = [];
+  async function scan(state: string) {
+    const results = await new AxeBuilder({ page }).analyze();
+    problems.push(...results.violations.map(violation => ({
+      state,
+      id: violation.id,
+      impact: violation.impact,
+      targets: violation.nodes.map(node => node.target),
+    })));
+  }
+
+  await page.goto("/settings");
+  await expect(page.getByRole("group", { name: "Theme" })).toBeVisible();
+  await scan("settings light");
+  await page.getByRole("group", { name: "Theme" }).getByRole("button", { name: "Dark" }).click();
+  await expect(page.getByRole("group", { name: "Theme" }).getByRole("button", { name: "Dark" })).toHaveAttribute("aria-pressed", "true");
+  await scan("settings dark");
+
+  await page.goto(boardPath);
+  await expect(page.getByRole("application", { name: "PCB editor canvas" })).toBeVisible();
+  for (const tab of ["Parts", "Nets", "Board"]) {
+    await page.getByRole("tab", { name: tab }).click();
+    await scan(`editor ${tab}`);
+  }
+  expect(problems).toEqual([]);
 });

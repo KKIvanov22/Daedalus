@@ -3024,7 +3024,7 @@ export function PcbEditor({
           </button>
         </div>
       </header>
-      <aside className="pcb-sidebar" inert={Boolean(conflict)}>
+      <aside aria-label="Editor sidebar" className="pcb-sidebar" inert={Boolean(conflict)}>
         <div className="pcb-sidebar-tabs" role="tablist" aria-label="Editor panels">
           {editorPanelTabs.map((tab) => (
             <button key={tab} id={`pcb-tab-${tab}`} type="button" role="tab" aria-selected={leftTab === tab} aria-controls={leftTab === tab ? `pcb-panel-${tab}` : undefined} tabIndex={leftTab === tab ? 0 : -1} className={leftTab === tab ? "active" : ""} onClick={() => setLeftTab(tab)} onKeyDown={event => {
@@ -3289,7 +3289,7 @@ export function PcbEditor({
         </p>
         {autoSavePaused ? <p className="pcb-status" role="alert">Autosave is paused for this draft. Resolve the issue or use Save to retry; your edits remain local.</p> : null}
       </section>
-      <aside className="pcb-properties" id="pcb-board-properties" inert={Boolean(conflict)}>
+      <aside aria-label="Board properties" className="pcb-properties" id="pcb-board-properties" inert={Boolean(conflict)}>
         <h2>Board</h2>
         <dl>
           <dt>Revision</dt>
