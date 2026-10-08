@@ -147,6 +147,60 @@ test("draft validation reports an open net and retains the finding after save", 
   await expect(page.getByRole("button", { name: /Expected net is physically open/ })).toBeVisible();
 });
 
+test("component actions work without keyboard shortcuts and survive save", async ({ page }) => {
+  const boardPath = await isolatedBoard(page);
+  const boardId = boardPath.split("/").at(-1);
+  const origin = new URL(test.info().project.use.baseURL as string).origin;
+  const preferences = await page.request.patch("/api/auth/preferences", { headers: { Origin: origin }, data: { save_mode: "manual" } });
+  expect(preferences.status()).toBe(200);
+
+  await page.goto(boardPath);
+  await page.getByRole("button", { name: "Place", exact: true }).click();
+  const rect = await page.getByRole("application", { name: "PCB editor canvas" }).boundingBox();
+  expect(rect).not.toBeNull();
+  await page.mouse.click(rect!.x + rect!.width / 2, rect!.y + rect!.height / 2);
+  const componentSelect = page.getByRole("combobox", { name: "Selected component" });
+  const componentId = await componentSelect.locator("option").nth(1).getAttribute("value");
+  expect(componentId).toBeTruthy();
+  await componentSelect.selectOption(componentId!);
+
+  const accessibility = await new AxeBuilder({ page }).analyze();
+  expect(accessibility.violations.map(violation => ({ id: violation.id, targets: violation.nodes.map(node => node.target) }))).toEqual([]);
+  await page.getByRole("button", { name: "Rotate 90°" }).click();
+  await page.getByRole("button", { name: "Flip side" }).click();
+  await page.getByRole("button", { name: "Lock component" }).click();
+  const pendingBeforeBlockedAction = await page.getByRole("button", { name: /^Save [1-9]/ }).textContent();
+  await page.getByRole("button", { name: "Rotate 90°" }).click();
+  await expect(page.locator(".pcb-status").first()).toContainText("Unlock every selected component");
+  await expect(page.getByRole("button", { name: pendingBeforeBlockedAction! })).toBeVisible();
+  await page.getByRole("button", { name: "Unlock component" }).click();
+  await page.getByRole("button", { name: "Delete component" }).click();
+  await expect(componentSelect.locator("option")).toHaveCount(1);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(componentSelect.locator("option")).toHaveCount(2);
+  await page.getByRole("button", { name: /^Save [1-9]/ }).click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+  await page.reload();
+  const saved = (await (await page.request.get(`/api/boards/${boardId}`)).json()).board.components[0];
+  expect(saved.id).toBe(componentId);
+  expect(saved.rotation_degrees).toBe(90);
+  expect(saved.side).toBe("bottom");
+  expect(saved.locked).toBe(false);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await page.getByRole("button", { name: "Board details" }).click();
+  await componentSelect.selectOption(componentId!);
+  await expect(page.getByRole("group", { name: "Selected component actions" })).toBeVisible();
+  await page.getByRole("button", { name: "Rotate 90°" }).click();
+  await expect(page.getByRole("button", { name: /^Save [1-9]/ })).toBeVisible();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await page.keyboard.press("r");
+  await expect(page.getByRole("button", { name: /^Save [1-9]/ })).toBeVisible();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+});
+
 test("narrow editor keeps its canvas and essential controls reachable", async ({ page }) => {
   const boardPath = await isolatedBoard(page);
   await page.setViewportSize({ width: 390, height: 844 });

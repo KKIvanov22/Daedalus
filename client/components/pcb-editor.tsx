@@ -2156,6 +2156,55 @@ export function PcbEditor({
         : "No components in selection.",
     );
   }
+  const applySelectedComponentAction = useCallback((action: "rotate" | "flip" | "toggle-lock" | "delete") => {
+    if (!envelope || conflict) return;
+    const selectedIds = selectedComponentIds.size
+      ? selectedComponentIds
+      : selectedComponentId
+        ? new Set([selectedComponentId])
+        : new Set<string>();
+    if (!selectedIds.size) return;
+    const components = envelope.board.components.filter(component => selectedIds.has(component.id));
+    if (!components.length) return;
+    if (action !== "toggle-lock" && components.some(component => component.locked)) {
+      setError("Unlock every selected component before transforming or deleting it.");
+      return;
+    }
+    if (action === "rotate") {
+      const operations = components.map(component => ({
+        operation_id: uuid(), operation_version: 1 as const,
+        type: "rotate_component" as const,
+        payload: { component_id: component.id, rotation_degrees: (component.rotation_degrees + 90) % 360 },
+      }));
+      enqueue(operations, components.reduce((board, component) => transformedBoard(board, component.id, (component.rotation_degrees + 90) % 360, component.side), envelope.board));
+    } else if (action === "flip") {
+      const operations = components.map(component => ({
+        operation_id: uuid(), operation_version: 1 as const,
+        type: "flip_component" as const,
+        payload: { component_id: component.id },
+      }));
+      enqueue(operations, components.reduce((board, component) => transformedBoard(board, component.id, component.rotation_degrees, component.side === "top" ? "bottom" : "top"), envelope.board));
+    } else if (action === "toggle-lock") {
+      const operations = components.map(component => ({
+        operation_id: uuid(), operation_version: 1 as const,
+        type: "set_component_locked" as const,
+        payload: { component_id: component.id, locked: !component.locked },
+      }));
+      enqueue(operations, {
+        ...envelope.board,
+        components: envelope.board.components.map(component => selectedIds.has(component.id) ? { ...component, locked: !component.locked } : component),
+      });
+    } else {
+      const operations = components.map(component => ({
+        operation_id: uuid(), operation_version: 1 as const,
+        type: "delete_component" as const,
+        payload: { component_id: component.id },
+      }));
+      enqueue(operations, deletedBoard(envelope.board, selectedIds));
+      setSelectedComponentId(null);
+      setSelectedComponentIds(new Set());
+    }
+  }, [envelope, conflict, selectedComponentId, selectedComponentIds, enqueue]);
   const keyDown = useCallback(
     (event: globalThis.KeyboardEvent) => {
       if (!conflict && (event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "k") {
@@ -2221,77 +2270,10 @@ export function PcbEditor({
         setError(`${kind[0].toUpperCase()}${kind.slice(1)} queued for removal.`);
         return;
       }
-      const selectedIds = selectedComponentIds.size
-        ? selectedComponentIds
-        : selectedComponentId
-          ? new Set([selectedComponentId])
-          : new Set<string>();
-      if (!selectedIds.size) return;
-      const components = envelope.board.components.filter((component) =>
-          selectedIds.has(component.id),
-        ),
-        key = event.key.toLowerCase();
-      if (
-        !["r", "f", "l", "delete", "backspace"].includes(key) ||
-        !components.length
-      )
-        return;
+      const key = event.key.toLowerCase();
+      if (!["r", "f", "l", "delete", "backspace"].includes(key) || !(selectedComponentIds.size || selectedComponentId)) return;
       event.preventDefault();
-      if (key !== "l" && components.some((component) => component.locked)) {
-        setError(
-          "Unlock every selected component before transforming or deleting it.",
-        );
-        return;
-      }
-      if (key === "r") {
-        const operations = components.map((component) => ({
-          operation_id: uuid(),
-          operation_version: 1 as const,
-          type: "rotate_component" as const,
-          payload: {
-            component_id: component.id,
-            rotation_degrees: (component.rotation_degrees + 90) % 360,
-          },
-        }));
-        enqueue(operations, {
-          ...components.reduce((board, component) => transformedBoard(board, component.id, (component.rotation_degrees + 90) % 360, component.side), envelope.board),
-        });
-      } else if (key === "f") {
-        const operations = components.map((component) => ({
-          operation_id: uuid(),
-          operation_version: 1 as const,
-          type: "flip_component" as const,
-          payload: { component_id: component.id },
-        }));
-        enqueue(operations, {
-          ...components.reduce((board, component) => transformedBoard(board, component.id, component.rotation_degrees, component.side === "top" ? "bottom" : "top"), envelope.board),
-        });
-      } else if (key === "l") {
-        const operations = components.map((component) => ({
-          operation_id: uuid(),
-          operation_version: 1 as const,
-          type: "set_component_locked" as const,
-          payload: { component_id: component.id, locked: !component.locked },
-        }));
-        enqueue(operations, {
-          ...envelope.board,
-          components: envelope.board.components.map((component) =>
-            selectedIds.has(component.id)
-              ? { ...component, locked: !component.locked }
-              : component,
-          ),
-        });
-      } else {
-        const operations = components.map((component) => ({
-          operation_id: uuid(),
-          operation_version: 1 as const,
-          type: "delete_component" as const,
-          payload: { component_id: component.id },
-        }));
-        enqueue(operations, deletedBoard(envelope.board, selectedIds));
-        setSelectedComponentId(null);
-        setSelectedComponentIds(new Set());
-      }
+      applySelectedComponentAction(key === "r" ? "rotate" : key === "f" ? "flip" : key === "l" ? "toggle-lock" : "delete");
     },
     [
       envelope,
@@ -2304,6 +2286,7 @@ export function PcbEditor({
       selectedBoardObject,
       enqueue,
       activateEraser,
+      applySelectedComponentAction,
     ],
   );
   useEffect(() => {
@@ -3404,6 +3387,16 @@ export function PcbEditor({
             onSubmit={updateComponentProperties}
           >
             <p>{selectedComponent.reference}</p>
+            <div className="pcb-component-actions" role="group" aria-label="Selected component actions">
+              <button className="pcb-tool" type="button" onClick={() => applySelectedComponentAction("rotate")}>Rotate 90°</button>
+              <button className="pcb-tool" type="button" onClick={() => applySelectedComponentAction("flip")}>Flip side</button>
+              <button className="pcb-tool" type="button" onClick={() => applySelectedComponentAction("toggle-lock")}>
+                {selectedComponentIds.size > 1 ? "Toggle locks" : selectedComponent.locked ? "Unlock component" : "Lock component"}
+              </button>
+              <button className="pcb-tool pcb-component-delete" type="button" onClick={() => applySelectedComponentAction("delete")}>
+                {selectedComponentIds.size > 1 ? "Delete selected" : "Delete component"}
+              </button>
+            </div>
             <label className="field">
               <span>Value</span>
               <input
