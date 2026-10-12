@@ -48,10 +48,11 @@ test("KiCad import opens an editable board and preserves a committed change", as
  (zone (net 2) (net_name "GND") (layer "B.Cu") (priority 2)
   (connect_pads (clearance 0.25)) (min_thickness 0.18)
   (polygon (pts (xy 2 2) (xy 8 2) (xy 8 8) (xy 2 8))))
- (gr_line (start 10 10) (end 10 0) (layer "Edge.Cuts"))
+ (gr_line (start 8 10) (end 0 10) (layer "Edge.Cuts"))
+ (gr_arc (start 10 8) (mid 9.414213562 9.414213562) (end 8 10) (layer "Edge.Cuts"))
  (gr_line (start 0 0) (end 10 0) (layer "Edge.Cuts"))
  (gr_line (start 0 10) (end 0 0) (layer "Edge.Cuts"))
- (gr_line (start 10 10) (end 0 10) (layer "Edge.Cuts")))`;
+ (gr_line (start 10 0) (end 10 8) (layer "Edge.Cuts")))`;
 
   const importPath = `/projects/${projectId}/imports/kicad`;
   await page.goto(importPath);
@@ -59,13 +60,13 @@ test("KiCad import opens an editable board and preserves a committed change", as
     name: "curved-edge.kicad_pcb",
     mimeType: "text/plain",
     buffer: Buffer.from(source.replace(
-      ' (gr_line (start 10 10)',
-      ' (gr_arc (start 1 1) (mid 2 2) (end 3 3) (layer "Edge.Cuts"))\n (gr_line (start 10 10)',
+      ' (gr_line (start 8 10)',
+      ' (gr_arc (start 1 1) (mid 2 2) (end 3 3) (layer "Edge.Cuts"))\n (gr_line (start 8 10)',
     )),
   });
   await page.getByRole("button", { name: "Import board" }).click();
   await expect(page).toHaveURL(importPath);
-  await expect(page.getByText(/Curved Edge\.Cuts geometry is not yet supported/)).toBeVisible();
+  await expect(page.getByText(/Arc points are collinear/)).toBeVisible();
   await page.getByLabel("KiCad board file").setInputFiles({
     name: "browser-import.kicad_pcb",
     mimeType: "text/plain",
@@ -78,12 +79,13 @@ test("KiCad import opens an editable board and preserves a committed change", as
   expect(imported.components).toHaveLength(1);
   expect(imported.traces).toHaveLength(1);
   expect(imported.zones).toHaveLength(1);
-  expect(imported.outline.vertices).toHaveLength(4);
+  expect(imported.outline.vertices.length).toBeGreaterThan(5);
   expect(imported.nets.map((net: { name: string }) => net.name)).toContain("VCC");
   await expect(page.getByRole("application", { name: "PCB editor canvas" })).toBeVisible();
   await page.getByRole("tab", { name: "Board" }).click();
   await expect(page.getByRole("region", { name: "Import fidelity report" })).toContainText("board geometry");
   await expect(page.getByRole("region", { name: "Import fidelity report" })).toContainText("copper zone outline");
+  await expect(page.getByRole("region", { name: "Import fidelity report" })).toContainText("0.005 mm");
   await page.getByRole("tab", { name: "Nets" }).click();
   await expect(page.getByRole("button", { name: "VCC", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "GND", exact: true })).toBeVisible();

@@ -12,6 +12,7 @@ from typing import Iterator, Literal
 from server.domain.board import Board, ComponentDefinition, ComponentInstance, Graphic, GraphicKind, Layer, LayerKind, Net, PadTerminal, PadDefinition, FootprintDefinition, PinDefinition, PinElectricalType, Trace, Via, ViaType, Zone
 from server.domain.geometry import LineSegment, Point2D, Polygon, segments_intersect
 from server.domain.units import UnitError, to_nm
+from server.importers.kicad_curves import CurveApproximationError, arc_polyline, circle_polygon
 
 MAX_INPUT_BYTES = 25 * 1024 * 1024
 MAX_NODES = 250_000
@@ -19,6 +20,7 @@ MAX_DEPTH = 200
 MAX_IMPORT_ZONES = 1_000
 MAX_ZONE_VERTICES = 512
 MAX_OUTLINE_SEGMENTS = 1_000
+EDGE_CHORD_ERROR_NM = 5_000
 _TOKEN = re.compile(r'\s*(?:;[^\r\n]*|("(?:\\.|[^"\\])*")|([^\s()]+)|(\()|(\)))')
 
 
@@ -254,7 +256,7 @@ def import_kicad_pcb(payload: bytes, *, source_name: str = "board.kicad_pcb") ->
         if start is None or end is None: continue
         try: vias.append(Via(_id(namespace, "via", str(index)), net_by_number[str(net[1])].id, _point(at), ViaType.THROUGH, to_nm(str(size[1])), to_nm(str(drill[1])), start, end))
         except (IndexError, UnitError, KicadImportError): continue
-    outline, cutouts = _outline(tree)
+    outline, cutouts, approximated_curves = _outline(tree)
     zones, zone_warnings = _zones(tree, namespace, layers, nets, net_by_number, outline, cutouts)
     components, definitions, footprints, terminals = _footprints(tree, namespace, layer_name_to_id, net_by_number)
     membership = {net.id: [] for net in nets}
@@ -266,7 +268,8 @@ def import_kicad_pcb(payload: bytes, *, source_name: str = "board.kicad_pcb") ->
     report = ImportReport(
         "kicad_pcb",
         (
-            "KiCad arcs and complex fabrication geometry are not supported by this importer.",
+            "Complex non-outline fabrication geometry is not supported by this importer.",
+            *((f"{approximated_curves} curved Edge.Cuts primitive(s) approximated as straight segments with at most 0.005 mm nominal chord deviation; original curve parameters are not editable.",) if approximated_curves else ()),
             *zone_warnings,
             *(
                 (f"{unsupported_via_count} non-through via(s) were not imported.",)
@@ -284,10 +287,11 @@ def import_kicad_pcb(payload: bytes, *, source_name: str = "board.kicad_pcb") ->
             ImportFeature("nets_and_tracks", "supported", "Named nets and straight track segments"),
             ImportFeature("through_vias", "supported", "Through vias spanning imported layers"),
             ImportFeature("blind_buried_microvias", "unsupported", "Non-through vias are reported and excluded from the editable board"),
-            ImportFeature("board_geometry", "partially_supported", "Closed Edge.Cuts line, rectangle, and polygon loops with cutouts; curved edges are rejected"),
+            ImportFeature("board_geometry", "lossy" if approximated_curves else "partially_supported", "Closed Edge.Cuts lines, rectangles, polygons, arcs, and circles with cutouts"),
             ImportFeature("graphics", "partially_supported", "Root-level silkscreen line and rectangle graphics"),
             ImportFeature("zones", "partially_supported", "Single-layer copper zone outlines and constraints; filled polygons, thermal settings, and keepout rules are not preserved"),
-            ImportFeature("arcs_and_complex_graphics", "unsupported", "Arc geometry and complex fabrication primitives"),
+            ImportFeature("edge_curves", "lossy", "Edge.Cuts arcs and circles are bounded polygonal approximations; Bezier edges are rejected"),
+            ImportFeature("complex_graphics", "unsupported", "Non-outline arcs and complex fabrication primitives"),
         ),
     )
     return board, report
@@ -302,10 +306,11 @@ def _on_edge_cuts(item: list[object]) -> bool:
     return bool(layer and len(layer) > 1 and layer[1] == "Edge.Cuts")
 
 
-def _outline(tree: list[object]) -> tuple[Polygon, list[Polygon]]:
-    if any(_on_edge_cuts(item) for name in ("gr_arc", "gr_circle", "gr_curve", "bezier") for item in _entries(tree, name)):
-        raise KicadImportError("Curved Edge.Cuts geometry is not yet supported; the board outline cannot be imported faithfully")
+def _outline(tree: list[object]) -> tuple[Polygon, list[Polygon], int]:
+    if any(_on_edge_cuts(item) for name in ("gr_curve", "bezier") for item in _entries(tree, name)):
+        raise KicadImportError("Bezier Edge.Cuts geometry cannot be imported faithfully")
     segments: list[LineSegment] = []
+    approximated_curves = 0
     for item in _entries(tree, "gr_line"):
         if not _on_edge_cuts(item): continue
         start, end = _one(item, "start"), _one(item, "end")
@@ -331,6 +336,26 @@ def _outline(tree: list[object]) -> tuple[Polygon, list[Polygon]]:
         if vertices[0] == vertices[-1]: vertices.pop()
         if len(vertices) < 3: raise KicadImportError("Edge.Cuts polygon has too few corners")
         segments.extend(LineSegment(vertices[index], vertices[(index + 1) % len(vertices)]) for index in range(len(vertices)))
+    for item in _entries(tree, "gr_arc"):
+        if not _on_edge_cuts(item): continue
+        start, mid, end = _one(item, "start"), _one(item, "mid"), _one(item, "end")
+        if not start or not mid or not end: raise KicadImportError("Edge.Cuts arc is missing a point")
+        try:
+            points = arc_polyline(_point(start), _point(mid), _point(end), max_chord_error_nm=EDGE_CHORD_ERROR_NM, max_segments=MAX_OUTLINE_SEGMENTS - len(segments))
+        except CurveApproximationError as error:
+            raise KicadImportError(f"Edge.Cuts arc cannot be imported: {error}") from error
+        segments.extend(LineSegment(a, b) for a, b in zip(points, points[1:]))
+        approximated_curves += 1
+    for item in _entries(tree, "gr_circle"):
+        if not _on_edge_cuts(item): continue
+        center, radius_point = _one(item, "center"), _one(item, "end")
+        if not center or not radius_point: raise KicadImportError("Edge.Cuts circle is missing a point")
+        try:
+            points = circle_polygon(_point(center), _point(radius_point), max_chord_error_nm=EDGE_CHORD_ERROR_NM, max_segments=MAX_OUTLINE_SEGMENTS - len(segments))
+        except CurveApproximationError as error:
+            raise KicadImportError(f"Edge.Cuts circle cannot be imported: {error}") from error
+        segments.extend(LineSegment(points[index], points[(index + 1) % len(points)]) for index in range(len(points)))
+        approximated_curves += 1
     if not segments or len(segments) > MAX_OUTLINE_SEGMENTS:
         raise KicadImportError("Edge.Cuts outline is missing or exceeds the supported segment limit")
     adjacency: dict[Point2D, list[Point2D]] = {}
@@ -372,7 +397,7 @@ def _outline(tree: list[object]) -> tuple[Polygon, list[Polygon]]:
         for second in cutouts[index + 1:]:
             if first.contains(second.vertices[0]) or second.contains(first.vertices[0]) or any(segments_intersect(a, b) for a in first.edges() for b in second.edges()):
                 raise KicadImportError("Edge.Cuts cutouts overlap or nest")
-    return outline, cutouts
+    return outline, cutouts, approximated_curves
 
 
 def _footprints(tree: list[object], namespace: uuid.UUID, layers: dict[str, uuid.UUID], nets: dict[str, Net]) -> tuple[list[ComponentInstance], list[ComponentDefinition], list[FootprintDefinition], list[PadTerminal]]:

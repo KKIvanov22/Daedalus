@@ -34,7 +34,8 @@ class KicadImporterTests(unittest.TestCase):
         self.assertEqual(report.source_format, "kicad_pcb")
         self.assertEqual(dict((item.name, item.status) for item in report.features)["through_vias"], "supported")
         self.assertEqual(dict((item.name, item.status) for item in report.features)["zones"], "partially_supported")
-        self.assertEqual(dict((item.name, item.status) for item in report.features)["arcs_and_complex_graphics"], "unsupported")
+        self.assertEqual(dict((item.name, item.status) for item in report.features)["edge_curves"], "lossy")
+        self.assertEqual(dict((item.name, item.status) for item in report.features)["complex_graphics"], "unsupported")
         self.assertFalse(any(item.message_code == "malformed_outline" for item in validate_board(board).violations))
 
     def test_rejects_non_kicad_and_unbounded_outline(self):
@@ -72,14 +73,37 @@ class KicadImporterTests(unittest.TestCase):
         self.assertEqual(board.cutouts[0].bounding_box.min_x, 3_000_000)
         self.assertFalse(any(issue.message_code in {"malformed_outline", "invalid_cutout_geometry"} for issue in validate_board(board).violations))
 
-    def test_rejects_open_branched_and_curved_edge_outlines(self):
+    def test_rejects_open_branched_and_unrepresentable_edge_outlines(self):
         lines = LINE_OUTLINE.split(b'\n ')
         with self.assertRaisesRegex(KicadImportError, "closed"):
             import_kicad_pcb(with_outline(b'\n '.join(lines[:-1])))
         with self.assertRaisesRegex(KicadImportError, "closed"):
             import_kicad_pcb(with_outline(LINE_OUTLINE + b'\n (gr_line (start 0 0) (end 5 5) (layer "Edge.Cuts"))'))
-        with self.assertRaisesRegex(KicadImportError, "Curved"):
+        with self.assertRaisesRegex(KicadImportError, "collinear"):
             import_kicad_pcb(with_outline(LINE_OUTLINE + b'\n (gr_arc (start 1 1) (mid 2 2) (end 3 3) (layer "Edge.Cuts"))'))
+        with self.assertRaisesRegex(KicadImportError, "Bezier"):
+            import_kicad_pcb(with_outline(LINE_OUTLINE + b'\n (bezier (pts (xy 1 1) (xy 2 2) (xy 3 3) (xy 4 4)) (layer "Edge.Cuts"))'))
+
+    def test_imports_rounded_outline_with_explicit_approximation_warning(self):
+        rounded = b'''(gr_line (start 0 0) (end 10 0) (layer "Edge.Cuts"))
+ (gr_line (start 10 0) (end 10 8) (layer "Edge.Cuts"))
+ (gr_arc (start 10 8) (mid 9.414213562 9.414213562) (end 8 10) (layer "Edge.Cuts"))
+ (gr_line (start 8 10) (end 0 10) (layer "Edge.Cuts"))
+ (gr_line (start 0 10) (end 0 0) (layer "Edge.Cuts"))'''
+        board, report = import_kicad_pcb(with_outline(rounded))
+        self.assertGreater(len(board.outline.vertices), 5)
+        self.assertEqual(board.outline.bounding_box.max_x, 10_000_000)
+        self.assertFalse(any(issue.message_code == "malformed_outline" for issue in validate_board(board).violations))
+        self.assertTrue(any("0.005 mm" in warning for warning in report.fidelity_warnings))
+        self.assertEqual(next(item.status for item in report.features if item.name == "board_geometry"), "lossy")
+
+    def test_imports_circular_outer_edge_and_inner_cutout(self):
+        circles = b'''(gr_circle (center 5 5) (end 10 5) (layer "Edge.Cuts"))
+ (gr_circle (center 2 2) (end 2.5 2) (layer "Edge.Cuts"))'''
+        board, report = import_kicad_pcb(with_outline(circles))
+        self.assertEqual(len(board.cutouts), 1)
+        self.assertGreater(len(board.outline.vertices), 50)
+        self.assertEqual(next(item.status for item in report.features if item.name == "board_geometry"), "lossy")
 
     def test_imports_edge_polygon_as_outline(self):
         polygon = b'(gr_poly (pts (xy 0 0) (xy 10 0) (xy 10 10) (xy 0 10)) (layer "Edge.Cuts"))'
