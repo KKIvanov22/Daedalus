@@ -40,7 +40,7 @@ test("KiCad import opens an editable board and preserves a committed change", as
   const source = `(kicad_pcb (version 20240108) (generator pcbnew)
  (general (thickness 1.6))
  (layers (0 "F.Cu" signal) (31 "B.Cu" signal) (36 "B.SilkS" user) (44 "Edge.Cuts" user))
- (net 0 "") (net 1 "VCC") (net 2 "GND")
+ (net 0 "") (net 1 "VCC") (net 2 "GND") (net 3 "Réseau")
  (footprint "R_0603" (at 5 5) (property "Reference" "R1")
   (pad "1" smd rect (at -1 0) (size 1 1) (layers "F.Cu") (net 1 "VCC"))
   (pad "2" smd rect (at 1 0) (size 1 1) (layers "F.Cu") (net 2 "GND")))
@@ -81,6 +81,7 @@ test("KiCad import opens an editable board and preserves a committed change", as
   expect(imported.zones).toHaveLength(1);
   expect(imported.outline.vertices.length).toBeGreaterThan(5);
   expect(imported.nets.map((net: { name: string }) => net.name)).toContain("VCC");
+  expect(imported.nets.map((net: { name: string }) => net.name)).toContain("Réseau");
   await expect(page.getByRole("application", { name: "PCB editor canvas" })).toBeVisible();
   await page.getByRole("tab", { name: "Board" }).click();
   await expect(page.getByRole("region", { name: "Import fidelity report" })).toContainText("board geometry");
@@ -89,6 +90,7 @@ test("KiCad import opens an editable board and preserves a committed change", as
   await page.getByRole("tab", { name: "Nets" }).click();
   await expect(page.getByRole("button", { name: "VCC", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "GND", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Réseau", exact: true })).toBeVisible();
   await page.getByRole("textbox", { name: "New net name" }).fill("IMPORTED_BOARD_EDIT");
   await page.getByRole("button", { name: "Add net" }).click();
   await page.getByRole("button", { name: /Save 1/ }).click();
@@ -98,6 +100,7 @@ test("KiCad import opens an editable board and preserves a committed change", as
   await page.getByRole("tab", { name: "Nets" }).click();
   await expect(page.getByRole("button", { name: "IMPORTED_BOARD_EDIT", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "VCC", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Réseau", exact: true })).toBeVisible();
   await page.getByRole("tab", { name: "Board" }).click();
   await expect(page.getByRole("region", { name: "Import fidelity report" })).toContainText("board geometry");
   const committed = (await (await page.request.get(`/api/boards/${boardId}`)).json()).board;
@@ -105,6 +108,7 @@ test("KiCad import opens an editable board and preserves a committed change", as
   expect(committed.traces).toHaveLength(1);
   expect(committed.zones).toHaveLength(1);
   expect(committed.nets.map((net: { name: string }) => net.name)).toContain("IMPORTED_BOARD_EDIT");
+  expect(committed.nets.map((net: { name: string }) => net.name)).toContain("Réseau");
 
   await page.getByText("Find board object").click();
   await page.getByLabel("Search by type, number, net, layer, or ID").fill("zone gnd");

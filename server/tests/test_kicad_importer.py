@@ -2,7 +2,7 @@ import unittest
 
 from server.domain.validation import validate_board
 from server.domain.serialization import from_payload, to_payload
-from server.importers.kicad import KicadImportError, import_kicad_pcb
+from server.importers.kicad import KicadImportError, _parse, import_kicad_pcb
 
 
 PCB = b'''(kicad_pcb (version 20240108) (generator pcbnew)
@@ -26,6 +26,21 @@ def with_outline(outline: bytes) -> bytes:
 
 
 class KicadImporterTests(unittest.TestCase):
+    def test_quoted_strings_preserve_utf8_and_byte_escapes(self):
+        source = PCB.replace(b'"VCC"', '"Réseau"'.encode("utf-8"))
+        source = source.replace(b'"R1"', '"Rés1"'.encode("utf-8"))
+        board, _ = import_kicad_pcb(source)
+        self.assertIn("Réseau", [net.name for net in board.nets])
+        self.assertEqual(board.components[0].reference, "Rés1")
+        self.assertIn("Réseau", [net.name for net in from_payload(to_payload(board)).nets])
+
+        self.assertEqual(_parse(r'(item "R\xC3\xA9seau" "A\"B" "\050" "(" ")")'),
+                         ["item", "Réseau", 'A"B', "(", "(", ")"])
+        with self.assertRaisesRegex(KicadImportError, "valid UTF-8"):
+            _parse(r'(item "\xC3")')
+        with self.assertRaisesRegex(KicadImportError, "Unsupported"):
+            _parse(r'(item "\u00E9")')
+
     def test_imports_basic_pcb_with_fidelity_report(self):
         board, report = import_kicad_pcb(PCB)
         self.assertEqual((len(board.layers), len(board.nets), len(board.components), len(board.traces)), (4, 3, 1, 1))
