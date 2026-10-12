@@ -311,7 +311,7 @@ function draw(
       ? "rgba(255, 102, 79, .13)"
       : "rgba(255, 209, 102, .12)";
     context.fill("evenodd");
-    context.strokeStyle = zone.keepout ? "#ee664f" : "#ffd166";
+    context.strokeStyle = selectedBoardObject?.kind === "zone" && selectedBoardObject.id === zone.id ? "#f8fafc" : zone.keepout ? "#ee664f" : "#ffd166";
     context.setLineDash([5, 4]);
     context.lineWidth = 1.5;
     polygonPath(zone.outline.vertices);
@@ -1689,6 +1689,14 @@ export function PcbEditor({
     );
     setError("Via queued for removal.");
   }
+  function deleteZone(zoneId: string) {
+    if (!envelope) return;
+    enqueue(
+      { operation_id: uuid(), operation_version: 1, type: "delete_zone", payload: { zone_id: zoneId } },
+      { ...envelope.board, zones: (envelope.board.zones ?? []).filter(zone => zone.id !== zoneId) },
+    );
+    setError("Zone queued for removal.");
+  }
   function selectBoardObject(boardObject: BoardObjectSelection) {
     setSelectedBoardObject(boardObject);
     setSelectedComponentId(null);
@@ -1735,10 +1743,11 @@ export function PcbEditor({
     if (!point) return;
     if (tool === "erase") {
       const target = hitCanvasBoardObject(event);
-      if (!target) { setError("No visible track, via, or graphic at that point."); return; }
+      if (!target) { setError("No visible track, via, graphic, or zone edge at that point."); return; }
       if (target.kind === "track") deleteTrack(target.id);
       else if (target.kind === "via") deleteVia(target.id);
-      else deleteGraphic(target.id);
+      else if (target.kind === "graphic") deleteGraphic(target.id);
+      else deleteZone(target.id);
       setSelectedBoardObject(null);
       return;
     }
@@ -2272,6 +2281,8 @@ export function PcbEditor({
           enqueue({ operation_id: uuid(), operation_version: 1, type: "delete_via", payload: { via_id: id } }, { ...envelope.board, vias: envelope.board.vias.filter(item => item.id !== id) });
         } else if (kind === "graphic" && (envelope.board.graphics ?? []).some(item => item.id === id)) {
           enqueue({ operation_id: uuid(), operation_version: 1, type: "delete_graphic", payload: { graphic_id: id } }, { ...envelope.board, graphics: (envelope.board.graphics ?? []).filter(item => item.id !== id) });
+        } else if (kind === "zone" && (envelope.board.zones ?? []).some(item => item.id === id)) {
+          enqueue({ operation_id: uuid(), operation_version: 1, type: "delete_zone", payload: { zone_id: id } }, { ...envelope.board, zones: (envelope.board.zones ?? []).filter(item => item.id !== id) });
         }
         setSelectedBoardObject(null);
         setError(`${kind[0].toUpperCase()}${kind.slice(1)} queued for removal.`);
@@ -2755,8 +2766,9 @@ export function PcbEditor({
   const selectedTrack = selectedBoardObject?.kind === "track" ? envelope.board.traces.find(item => item.id === selectedBoardObject.id) : undefined;
   const selectedVia = selectedBoardObject?.kind === "via" ? envelope.board.vias.find(item => item.id === selectedBoardObject.id) : undefined;
   const selectedGraphic = selectedBoardObject?.kind === "graphic" ? (envelope.board.graphics ?? []).find(item => item.id === selectedBoardObject.id) : undefined;
+  const selectedZone = selectedBoardObject?.kind === "zone" ? (envelope.board.zones ?? []).find(item => item.id === selectedBoardObject.id) : undefined;
   const autoSavePaused = saveMode === "auto" && pending.length > 0 && autoSavePausedKey === draftKey(envelope.revision_id, pending.map(operation => operation.operation_id));
-  const selectedObjectNet = selectedTrack?.net_id ?? selectedVia?.net_id;
+  const selectedObjectNet = selectedTrack?.net_id ?? selectedVia?.net_id ?? selectedZone?.net_id;
   const selectedDefinition = selectedComponent
     ? envelope.board.component_definitions.find((definition) => definition.id === selectedComponent.definition_id)
     : undefined;
@@ -3278,7 +3290,7 @@ export function PcbEditor({
         {tool === "place" && previewFootprint ? <p className="pcb-placement-hint">{previewFootprint.name} · {((footprintBounds(previewFootprint).maxX-footprintBounds(previewFootprint).minX)/NM_PER_MM).toFixed(1)} × {((footprintBounds(previewFootprint).maxY-footprintBounds(previewFootprint).minY)/NM_PER_MM).toFixed(1)} mm · Click or drop to place · Esc cancels</p> : viewMode === "2_5d" ? <p className="pcb-placement-hint">Drag a part to move · Drag empty space to orbit · Right-drag to pan · R rotate · F flip · L lock</p> : null}
         <p className="pcb-status" aria-live="polite">
           {error ||
-            `${tool === "route" ? "Route: click waypoints · V adds via at last waypoint · Esc finishes" : tool === "erase" ? "Erase: click a visible track, via, or graphic · Undo restores it · Esc exits" : tool === "place" ? `Place ${componentType}: click a position` : tool === "via" ? "Place via: click a position" : tool === "graphic" ? "Graphic: click start and end points" : tool === "outline" ? "Outline: drag a vertex handle; edit vertices in Geometry" : tool === "measure" ? "Measure: click two points" : "Select tool · Ctrl-click copper beneath parts"} · ${activeLayer ? `Layer ${activeLayer.name} · ` : ""}Grid ${activeGridNm / NM_PER_MM} mm · Zoom ${Math.round(zoom * 100)}% · ${saving ? "Saving…" : autoSavePaused ? "Autosave paused" : pending.length ? saveMode === "auto" ? "Autosave pending" : "Unsaved draft" : "Saved"} · ${saveMode === "auto" ? "Autosave on" : "Manual save"}`}
+            `${tool === "route" ? "Route: click waypoints · V adds via at last waypoint · Esc finishes" : tool === "erase" ? "Erase: click a visible track, via, graphic, or zone edge · Undo restores it · Esc exits" : tool === "place" ? `Place ${componentType}: click a position` : tool === "via" ? "Place via: click a position" : tool === "graphic" ? "Graphic: click start and end points" : tool === "outline" ? "Outline: drag a vertex handle; edit vertices in Geometry" : tool === "measure" ? "Measure: click two points" : "Select tool · Ctrl-click copper beneath parts"} · ${activeLayer ? `Layer ${activeLayer.name} · ` : ""}Grid ${activeGridNm / NM_PER_MM} mm · Zoom ${Math.round(zoom * 100)}% · ${saving ? "Saving…" : autoSavePaused ? "Autosave paused" : pending.length ? saveMode === "auto" ? "Autosave pending" : "Unsaved draft" : "Saved"} · ${saveMode === "auto" ? "Autosave on" : "Manual save"}`}
         </p>
         {autoSavePaused ? <p className="pcb-status" role="alert">Autosave is paused for this draft. Resolve the issue or use Save to retry; your edits remain local.</p> : null}
       </section>
@@ -3295,10 +3307,12 @@ export function PcbEditor({
           <dd>{envelope.board.components.length}</dd>
           <dt>Graphics</dt>
           <dd>{(envelope.board.graphics ?? []).length}</dd>
+          <dt>Zones</dt>
+          <dd>{(envelope.board.zones ?? []).length}</dd>
         </dl>
-        {envelope.board.traces.length || envelope.board.vias.length || (envelope.board.graphics ?? []).length ? (
+        {envelope.board.traces.length || envelope.board.vias.length || (envelope.board.graphics ?? []).length || (envelope.board.zones ?? []).length ? (
           <>
-            <p className="pcb-object-hint">Use Erase to remove a track, via, or graphic directly on the 2D board. Undo restores it. Select an object to inspect it first.</p>
+            <p className="pcb-object-hint">Use Erase to remove a track, via, graphic, or zone edge directly on the 2D board. Undo restores it. Select an object to inspect it first.</p>
             <details className="pcb-object-finder">
               <summary>Find board object</summary>
               <label htmlFor="pcb-object-query">Search by type, number, net, layer, or ID</label>
@@ -3310,16 +3324,17 @@ export function PcbEditor({
             </details>
           </>
         ) : null}
-        {selectedTrack || selectedVia || selectedGraphic ? (
+        {selectedTrack || selectedVia || selectedGraphic || selectedZone ? (
           <section className="pcb-object-inspector" aria-label="Selected board object">
-            <h2>{selectedTrack ? "Selected track" : selectedVia ? "Selected via" : "Selected graphic"}</h2>
+            <h2>{selectedTrack ? "Selected track" : selectedVia ? "Selected via" : selectedGraphic ? "Selected graphic" : "Selected zone"}</h2>
             <dl>
               {selectedObjectNet ? <><dt>Net</dt><dd>{envelope.board.nets.find(item => item.id === selectedObjectNet)?.name ?? "Unknown"}</dd></> : null}
               {selectedTrack ? <><dt>Layer</dt><dd>{envelope.board.layers.find(item => item.id === selectedTrack.layer_id)?.name ?? "Unknown"}</dd><dt>Width</dt><dd>{selectedTrack.width_nm / NM_PER_MM} mm</dd></> : null}
               {selectedVia ? <><dt>Diameter</dt><dd>{selectedVia.diameter_nm / NM_PER_MM} mm</dd><dt>Drill</dt><dd>{(selectedVia.drill_nm ?? 0) / NM_PER_MM} mm</dd></> : null}
               {selectedGraphic ? <><dt>Layer</dt><dd>{envelope.board.layers.find(item => item.id === selectedGraphic.layer_id)?.name ?? "Unknown"}</dd><dt>Stroke</dt><dd>{selectedGraphic.stroke_width_nm / NM_PER_MM} mm</dd></> : null}
+              {selectedZone ? <><dt>Layer</dt><dd>{selectedZone.layer_ids.map(id => envelope.board.layers.find(item => item.id === id)?.name ?? "Unknown").join(", ")}</dd><dt>Clearance</dt><dd>{selectedZone.clearance_nm / NM_PER_MM} mm</dd><dt>Minimum thickness</dt><dd>{selectedZone.min_thickness_nm / NM_PER_MM} mm</dd><dt>Priority</dt><dd>{selectedZone.priority}</dd></> : null}
             </dl>
-            <button className="pcb-tool" type="button" onClick={() => { if (selectedTrack) deleteTrack(selectedTrack.id); else if (selectedVia) deleteVia(selectedVia.id); else if (selectedGraphic) deleteGraphic(selectedGraphic.id); setSelectedBoardObject(null); }}>Delete selected object</button>
+            <button className="pcb-tool" type="button" onClick={() => { if (selectedTrack) deleteTrack(selectedTrack.id); else if (selectedVia) deleteVia(selectedVia.id); else if (selectedGraphic) deleteGraphic(selectedGraphic.id); else if (selectedZone) deleteZone(selectedZone.id); setSelectedBoardObject(null); }}>Delete selected {selectedBoardObject?.kind}</button>
           </section>
         ) : null}
         <h2>Geometry</h2>

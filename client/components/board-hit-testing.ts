@@ -1,6 +1,6 @@
 import type { CanonicalBoard, PointNm } from "../lib/contracts";
 
-export type BoardObjectSelection = { kind: "track" | "via" | "graphic"; id: string };
+export type BoardObjectSelection = { kind: "track" | "via" | "graphic" | "zone"; id: string };
 
 function distanceToSegment(point: PointNm, start: PointNm, end: PointNm): number {
   const dx = end.x - start.x, dy = end.y - start.y;
@@ -30,6 +30,16 @@ export function hitBoardObject(board: CanonicalBoard, point: PointNm, toleranceN
     for (let index = 0; index < last; index++) {
       const score = Math.max(0, distanceToSegment(point, graphic.points[index], graphic.points[(index + 1) % graphic.points.length]) - graphic.stroke_width_nm / 2);
       if (score <= toleranceNm && score < nearestScore) { nearest = { kind: "graphic", id: graphic.id }; nearestScore = score; }
+    }
+  }
+  for (const zone of board.zones ?? []) {
+    if (zone.layer_ids.every(layerId => hiddenLayerIds.has(layerId))) continue;
+    for (const polygon of [zone.outline, ...zone.holes]) {
+      const vertices = polygon.vertices;
+      for (let index = 0; index < vertices.length; index++) {
+        const score = distanceToSegment(point, vertices[index], vertices[(index + 1) % vertices.length]);
+        if (score <= toleranceNm && score < nearestScore) { nearest = { kind: "zone", id: zone.id }; nearestScore = score; }
+      }
     }
   }
   return nearest;

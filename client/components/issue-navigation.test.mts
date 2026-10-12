@@ -24,6 +24,7 @@ test("resolves copper, graphics, pads, nets, and board geometry", () => {
   assert.deepEqual(targets.get("graphic")?.position, { x: 20, y: 40 });
   assert.deepEqual(targets.get("zone")?.position, { x: 60, y: 50 });
   assert.deepEqual(targets.get("zone")?.layerIds, ["back"]);
+  assert.deepEqual(targets.get("zone")?.object, { kind: "zone", id: "zone" });
   assert.deepEqual(targets.get("signal")?.position, { x: 25, y: 20 });
   assert.deepEqual(targets.get("board")?.position, { x: 50, y: 40 });
 });

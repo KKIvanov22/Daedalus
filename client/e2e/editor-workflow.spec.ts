@@ -34,6 +34,9 @@ async function isolatedBoard(page: Page): Promise<string> {
 test("KiCad import opens an editable board and preserves a committed change", async ({ page }) => {
   const existingBoardPath = await isolatedBoard(page);
   const projectId = existingBoardPath.split("/")[2];
+  const origin = new URL(test.info().project.use.baseURL as string).origin;
+  const preferences = await page.request.patch("/api/auth/preferences", { headers: { Origin: origin }, data: { save_mode: "manual" } });
+  expect(preferences.status()).toBe(200);
   const source = `(kicad_pcb (version 20240108) (generator pcbnew)
  (general (thickness 1.6))
  (layers (0 "F.Cu" signal) (31 "B.Cu" signal) (36 "B.SilkS" user) (44 "Edge.Cuts" user))
@@ -84,6 +87,32 @@ test("KiCad import opens an editable board and preserves a committed change", as
   expect(committed.traces).toHaveLength(1);
   expect(committed.zones).toHaveLength(1);
   expect(committed.nets.map((net: { name: string }) => net.name)).toContain("IMPORTED_BOARD_EDIT");
+
+  await page.getByText("Find board object").click();
+  await page.getByLabel("Search by type, number, net, layer, or ID").fill("zone gnd");
+  await page.getByRole("button", { name: /Zone 1.*GND.*B.Cu/ }).click();
+  const inspector = page.getByRole("region", { name: "Selected board object" });
+  await expect(inspector).toContainText("Selected zone");
+  await expect(inspector).toContainText("0.25 mm");
+  const accessibility = await new AxeBuilder({ page }).analyze();
+  expect(accessibility.violations.map(violation => ({ id: violation.id, targets: violation.nodes.map(node => node.target) }))).toEqual([]);
+  await inspector.getByRole("button", { name: "Delete selected zone" }).click();
+  await expect(page.getByRole("button", { name: "Save 1" })).toBeVisible();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Erase", exact: true }).click();
+  const canvas = page.getByRole("application", { name: "PCB editor canvas" });
+  const canvasBounds = await canvas.boundingBox();
+  expect(canvasBounds).not.toBeNull();
+  const scale = Math.min(canvasBounds!.width, canvasBounds!.height) * 0.8 / 10;
+  await canvas.click({ position: { x: canvasBounds!.width / 2, y: canvasBounds!.height / 2 - 3 * scale } });
+  await expect(page.locator(".pcb-status").first()).toContainText("Zone queued for removal");
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await page.getByRole("button", { name: "Save 1" }).click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+  await page.reload();
+  expect((await (await page.request.get(`/api/boards/${boardId}`)).json()).board.zones).toHaveLength(0);
 });
 
 test("settings persist and a net survives editor save and reload", async ({ page }) => {

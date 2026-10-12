@@ -61,7 +61,7 @@ export function buildIssueTargets(board: Pick<CanonicalBoard, "id" | "outline" |
   }
   for (const zone of board.zones ?? []) {
     const position = center(zone.outline.vertices);
-    if (position) targets.set(zone.id, { position, layerIds: zone.layer_ids, netId: zone.net_id ?? undefined });
+    if (position) targets.set(zone.id, { position, layerIds: zone.layer_ids, object: { kind: "zone", id: zone.id }, netId: zone.net_id ?? undefined });
     addNet(zone.net_id, zone.outline.vertices, zone.layer_ids);
   }
   for (const net of board.nets) {

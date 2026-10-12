@@ -26,5 +26,8 @@ export function searchBoardObjects(board: CanonicalBoard, query: string, limit =
   for (const [index, graphic] of (board.graphics ?? []).entries()) {
     if (add("graphic", graphic.id, `Graphic ${index + 1} · ${layerNames.get(graphic.layer_id) ?? "Unknown layer"}`)) return results;
   }
+  for (const [index, zone] of (board.zones ?? []).entries()) {
+    if (add("zone", zone.id, `Zone ${index + 1} · ${netNames.get(zone.net_id ?? "") ?? "Keepout"} · ${zone.layer_ids.map(layerId => layerNames.get(layerId) ?? "Unknown layer").join(", ")}`)) return results;
+  }
   return results;
 }
