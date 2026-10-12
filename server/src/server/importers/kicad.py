@@ -1,4 +1,4 @@
-"""Strict, bounded KiCad ``.kicad_pcb`` importer for the MVP interchange path."""
+"""Strict, bounded KiCad ``.kicad_pcb`` importer with explicit fidelity reporting."""
 
 from __future__ import annotations
 
@@ -9,13 +9,15 @@ from math import cos, radians, sin
 from dataclasses import dataclass
 from typing import Iterator, Literal
 
-from server.domain.board import Board, ComponentDefinition, ComponentInstance, Graphic, GraphicKind, Layer, LayerKind, Net, PadTerminal, PadDefinition, FootprintDefinition, PinDefinition, PinElectricalType, Trace, Via, ViaType
-from server.domain.geometry import LineSegment, Point2D, Polygon
+from server.domain.board import Board, ComponentDefinition, ComponentInstance, Graphic, GraphicKind, Layer, LayerKind, Net, PadTerminal, PadDefinition, FootprintDefinition, PinDefinition, PinElectricalType, Trace, Via, ViaType, Zone
+from server.domain.geometry import LineSegment, Point2D, Polygon, segments_intersect
 from server.domain.units import UnitError, to_nm
 
 MAX_INPUT_BYTES = 25 * 1024 * 1024
 MAX_NODES = 250_000
 MAX_DEPTH = 200
+MAX_IMPORT_ZONES = 1_000
+MAX_ZONE_VERTICES = 512
 _TOKEN = re.compile(r'\s*(?:;[^\r\n]*|("(?:\\.|[^"\\])*")|([^\s()]+)|(\()|(\)))')
 
 
@@ -148,6 +150,70 @@ def _silkscreen_graphics(tree: list[object], namespace: uuid.UUID, layers: dict[
     return graphics
 
 
+def _zone_geometry_supported(polygon: Polygon, outline: Polygon, cutouts: list[Polygon]) -> bool:
+    boundaries = (outline, *cutouts)
+    return (
+        polygon.is_simple()
+        and all(outline.contains(vertex) and not any(cutout.contains(vertex) for cutout in cutouts) for vertex in polygon.vertices)
+        and not any(segments_intersect(zone_edge, boundary_edge) for zone_edge in polygon.edges() for boundary in boundaries for boundary_edge in boundary.edges())
+        and not any(polygon.contains(cutout.vertices[0]) for cutout in cutouts)
+    )
+
+
+def _zones(
+    tree: list[object], namespace: uuid.UUID, layers: list[Layer], nets: list[Net],
+    net_by_number: dict[str, Net], outline: Polygon, cutouts: list[Polygon],
+) -> tuple[list[Zone], tuple[str, ...]]:
+    source_zones = _entries(tree, "zone")
+    if len(source_zones) > MAX_IMPORT_ZONES:
+        raise KicadImportError("KiCad board has too many zones")
+    copper_layers = {layer.name: layer.id for layer in layers if layer.kind in {LayerKind.COPPER_SIGNAL, LayerKind.COPPER_PLANE}}
+    net_by_name = {net.name: net for net in nets}
+    imported: list[Zone] = []
+    skipped_keepouts = 0
+    skipped_other = 0
+    for index, item in enumerate(source_zones):
+        if _one(item, "keepout"):
+            skipped_keepouts += 1
+            continue
+        layer = _one(item, "layer")
+        net = _one(item, "net")
+        polygons = _entries(item, "polygon")
+        if _one(item, "layers") or not layer or len(layer) < 2 or not net or len(net) < 2 or len(polygons) != 1:
+            skipped_other += 1
+            continue
+        layer_id = copper_layers.get(str(layer[1]))
+        net_value = net_by_number.get(str(net[1])) or net_by_name.get(str(net[1]))
+        points = _one(polygons[0], "pts")
+        xy = _entries(points, "xy") if points else []
+        if layer_id is None or net_value is None or not 3 <= len(xy) <= MAX_ZONE_VERTICES or len(points or []) != len(xy) + 1:
+            skipped_other += 1
+            continue
+        clearance = _one(_one(item, "connect_pads"), "clearance") if _one(item, "connect_pads") else None
+        thickness = _one(item, "min_thickness")
+        priority = _one(item, "priority")
+        try:
+            polygon = Polygon(tuple(_point(point) for point in xy))
+            clearance_nm = to_nm(str(clearance[1])) if clearance else 150_000
+            thickness_nm = to_nm(str(thickness[1])) if thickness else 150_000
+            priority_value = int(str(priority[1])) if priority else 0
+        except (IndexError, UnitError, ValueError, KicadImportError):
+            skipped_other += 1
+            continue
+        if clearance_nm < 0 or thickness_nm <= 0 or not _zone_geometry_supported(polygon, outline, cutouts):
+            skipped_other += 1
+            continue
+        imported.append(Zone(_id(namespace, "zone", str(index)), net_value.id, (layer_id,), polygon, clearance_nm=clearance_nm, min_thickness_nm=thickness_nm, priority=priority_value))
+    warnings: list[str] = []
+    if imported:
+        warnings.append(f"{len(imported)} copper zone outline(s) imported as declarative intent; KiCad filled polygons and thermal settings were not preserved.")
+    if skipped_keepouts:
+        warnings.append(f"{skipped_keepouts} keepout zone(s) were not imported because KiCad per-object keepout rules cannot be represented faithfully.")
+    if skipped_other:
+        warnings.append(f"{skipped_other} unsupported or invalid zone(s) were not imported.")
+    return imported, tuple(warnings)
+
+
 def import_kicad_pcb(payload: bytes, *, source_name: str = "board.kicad_pcb") -> tuple[Board, ImportReport]:
     if not payload or len(payload) > MAX_INPUT_BYTES: raise KicadImportError("KiCad board input is empty or exceeds the 25 MiB import limit")
     try: text = payload.decode("utf-8")
@@ -188,17 +254,19 @@ def import_kicad_pcb(payload: bytes, *, source_name: str = "board.kicad_pcb") ->
         try: vias.append(Via(_id(namespace, "via", str(index)), net_by_number[str(net[1])].id, _point(at), ViaType.THROUGH, to_nm(str(size[1])), to_nm(str(drill[1])), start, end))
         except (IndexError, UnitError, KicadImportError): continue
     outline, cutouts = _outline(tree)
+    zones, zone_warnings = _zones(tree, namespace, layers, nets, net_by_number, outline, cutouts)
     components, definitions, footprints, terminals = _footprints(tree, namespace, layer_name_to_id, net_by_number)
     membership = {net.id: [] for net in nets}
     for terminal in terminals:
         if terminal.net_id: membership[terminal.net_id].append(terminal.id)
     nets = [Net(net.id, net.name, tuple(membership[net.id])) for net in nets]
     graphics = _silkscreen_graphics(tree, namespace, layer_name_to_id)
-    board = Board(_id(namespace, "board"), source_name, outline, layers, nets, terminals, traces, vias, components=components, component_definitions=definitions, footprint_definitions=footprints, cutouts=cutouts, graphics=graphics)
+    board = Board(_id(namespace, "board"), source_name, outline, layers, nets, terminals, traces, vias, components=components, component_definitions=definitions, footprint_definitions=footprints, cutouts=cutouts, zones=zones, graphics=graphics)
     report = ImportReport(
         "kicad_pcb",
         (
-            "Zones, arcs, and unsupported fabrication geometry were not imported into the editable board.",
+            "KiCad arcs and complex fabrication geometry are not supported by this importer.",
+            *zone_warnings,
             *(
                 (f"{unsupported_via_count} non-through via(s) were not imported.",)
                 if unsupported_via_count
@@ -217,7 +285,8 @@ def import_kicad_pcb(payload: bytes, *, source_name: str = "board.kicad_pcb") ->
             ImportFeature("blind_buried_microvias", "unsupported", "Non-through vias are reported and excluded from the editable board"),
             ImportFeature("board_geometry", "partially_supported", "Simple Edge.Cuts outlines and rectangular cutouts"),
             ImportFeature("graphics", "partially_supported", "Root-level silkscreen line and rectangle graphics"),
-            ImportFeature("zones_and_arcs", "unsupported", "Copper zones, arc geometry, and complex fabrication primitives"),
+            ImportFeature("zones", "partially_supported", "Single-layer copper zone outlines and constraints; filled polygons, thermal settings, and keepout rules are not preserved"),
+            ImportFeature("arcs_and_complex_graphics", "unsupported", "Arc geometry and complex fabrication primitives"),
         ),
     )
     return board, report
@@ -245,7 +314,7 @@ def _outline(tree: list[object]) -> tuple[Polygon, list[Polygon]]:
     if len(points) >= 3:
         polygon = Polygon(tuple(points))
         if polygon.is_simple(): return polygon, []
-    raise KicadImportError("A simple Edge.Cuts board outline is required for MVP import")
+    raise KicadImportError("A simple Edge.Cuts board outline is required for import")
 
 
 def _footprints(tree: list[object], namespace: uuid.UUID, layers: dict[str, uuid.UUID], nets: dict[str, Net]) -> tuple[list[ComponentInstance], list[ComponentDefinition], list[FootprintDefinition], list[PadTerminal]]:

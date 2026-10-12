@@ -1,6 +1,7 @@
 import unittest
 
 from server.domain.validation import validate_board
+from server.domain.serialization import from_payload, to_payload
 from server.importers.kicad import KicadImportError, import_kicad_pcb
 
 
@@ -23,7 +24,8 @@ class KicadImporterTests(unittest.TestCase):
         self.assertEqual(board.components[0].footprint_id, board.footprint_definitions[0].id)
         self.assertEqual(report.source_format, "kicad_pcb")
         self.assertEqual(dict((item.name, item.status) for item in report.features)["through_vias"], "supported")
-        self.assertEqual(dict((item.name, item.status) for item in report.features)["zones_and_arcs"], "unsupported")
+        self.assertEqual(dict((item.name, item.status) for item in report.features)["zones"], "partially_supported")
+        self.assertEqual(dict((item.name, item.status) for item in report.features)["arcs_and_complex_graphics"], "unsupported")
         self.assertFalse(any(item.message_code == "malformed_outline" for item in validate_board(board).violations))
 
     def test_rejects_non_kicad_and_unbounded_outline(self):
@@ -66,3 +68,41 @@ class KicadImporterTests(unittest.TestCase):
         board, report = import_kicad_pcb(PCB.replace(b'(gr_rect (start 0 0)', b'(via blind (at 5 5) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 1))\n (gr_rect (start 0 0)'))
         self.assertEqual(board.vias, [])
         self.assertIn("1 non-through via(s) were not imported.", report.fidelity_warnings)
+
+    def test_imports_copper_zone_outline_and_constraints(self):
+        zone = b'''(zone (net 2) (net_name "GND") (layer "B.Cu")
+            (priority 2) (connect_pads (clearance 0.25)) (min_thickness 0.18)
+            (fill yes (thermal_gap 0.5) (thermal_bridge_width 0.5))
+            (polygon (pts (xy 2 2) (xy 8 2) (xy 8 8) (xy 2 8))))'''
+        board, report = import_kicad_pcb(PCB.replace(b'(gr_rect (start 0 0)', zone + b'\n (gr_rect (start 0 0)'))
+        self.assertEqual(len(board.zones), 1)
+        imported = board.zones[0]
+        self.assertEqual(imported.net_id, next(net.id for net in board.nets if net.name == "GND"))
+        self.assertEqual(board.layer(imported.layer_ids[0]).name, "B.Cu")
+        self.assertEqual(imported.clearance_nm, 250_000)
+        self.assertEqual(imported.min_thickness_nm, 180_000)
+        self.assertEqual(imported.priority, 2)
+        self.assertEqual(imported.outline.vertices[0].x, 2_000_000)
+        self.assertEqual(from_payload(to_payload(board)).zones, board.zones)
+        self.assertFalse(any(issue.message_code == "invalid_zone_geometry" for issue in validate_board(board).violations))
+        self.assertEqual(next(item.status for item in report.features if item.name == "zones"), "partially_supported")
+
+    def test_unsupported_keepout_is_reported_and_not_misrepresented_as_copper(self):
+        zone = b'''(zone (net 0) (net_name "") (layer "F.Cu")
+            (keepout (tracks not_allowed) (vias allowed) (pads allowed) (copperpour not_allowed))
+            (polygon (pts (xy 2 2) (xy 8 2) (xy 8 8) (xy 2 8))))'''
+        board, report = import_kicad_pcb(PCB.replace(b'(gr_rect (start 0 0)', zone + b'\n (gr_rect (start 0 0)'))
+        self.assertEqual(board.zones, [])
+        self.assertTrue(any("keepout zone" in warning for warning in report.fidelity_warnings))
+
+    def test_zone_outside_board_is_reported_instead_of_persisted(self):
+        zone = b'''(zone (net 2) (layer "B.Cu")
+            (polygon (pts (xy 2 2) (xy 12 2) (xy 12 8) (xy 2 8))))'''
+        board, report = import_kicad_pcb(PCB.replace(b'(gr_rect (start 0 0)', zone + b'\n (gr_rect (start 0 0)'))
+        self.assertEqual(board.zones, [])
+        self.assertTrue(any("unsupported or invalid zone" in warning for warning in report.fidelity_warnings))
+
+    def test_rejects_unbounded_zone_count(self):
+        zone = b'(zone (net 2) (layer "B.Cu") (polygon (pts (xy 2 2) (xy 8 2) (xy 8 8))))\n'
+        with self.assertRaisesRegex(KicadImportError, "too many zones"):
+            import_kicad_pcb(PCB.replace(b'(gr_rect (start 0 0)', zone * 1_001 + b'(gr_rect (start 0 0)'))

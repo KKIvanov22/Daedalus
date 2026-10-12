@@ -42,6 +42,9 @@ test("KiCad import opens an editable board and preserves a committed change", as
   (pad "1" smd rect (at -1 0) (size 1 1) (layers "F.Cu") (net 1 "VCC"))
   (pad "2" smd rect (at 1 0) (size 1 1) (layers "F.Cu") (net 2 "GND")))
  (segment (start 4 5) (end 6 5) (width 0.2) (layer "F.Cu") (net 1))
+ (zone (net 2) (net_name "GND") (layer "B.Cu") (priority 2)
+  (connect_pads (clearance 0.25)) (min_thickness 0.18)
+  (polygon (pts (xy 2 2) (xy 8 2) (xy 8 8) (xy 2 8))))
  (gr_rect (start 0 0) (end 10 10) (stroke (width 0.05) (type default)) (fill none) (layer "Edge.Cuts")))`;
 
   await page.goto(`/projects/${projectId}/imports/kicad`);
@@ -56,10 +59,12 @@ test("KiCad import opens an editable board and preserves a committed change", as
   const imported = (await (await page.request.get(`/api/boards/${boardId}`)).json()).board;
   expect(imported.components).toHaveLength(1);
   expect(imported.traces).toHaveLength(1);
+  expect(imported.zones).toHaveLength(1);
   expect(imported.nets.map((net: { name: string }) => net.name)).toContain("VCC");
   await expect(page.getByRole("application", { name: "PCB editor canvas" })).toBeVisible();
   await page.getByRole("tab", { name: "Board" }).click();
   await expect(page.getByRole("region", { name: "Import fidelity report" })).toContainText("board geometry");
+  await expect(page.getByRole("region", { name: "Import fidelity report" })).toContainText("copper zone outline");
   await page.getByRole("tab", { name: "Nets" }).click();
   await expect(page.getByRole("button", { name: "VCC", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "GND", exact: true })).toBeVisible();
@@ -77,6 +82,7 @@ test("KiCad import opens an editable board and preserves a committed change", as
   const committed = (await (await page.request.get(`/api/boards/${boardId}`)).json()).board;
   expect(committed.components).toHaveLength(1);
   expect(committed.traces).toHaveLength(1);
+  expect(committed.zones).toHaveLength(1);
   expect(committed.nets.map((net: { name: string }) => net.name)).toContain("IMPORTED_BOARD_EDIT");
 });
 
