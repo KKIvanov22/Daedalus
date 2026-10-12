@@ -484,6 +484,23 @@ test("routing through a via changes copper layers without drilling twice", async
   expect(saved.vias[0].net_id).toBe(net.id);
   expect(saved.traces).toHaveLength(2);
   expect(new Set(saved.traces.map((trace: { layer_id: string }) => trace.layer_id)).size).toBe(2);
+
+  await page.getByRole("tab", { name: "Board" }).click();
+  await page.getByRole("button", { name: "Hide F.Cu" }).click();
+  await page.getByRole("button", { name: "Hide B.Cu" }).click();
+  await page.getByRole("button", { name: "Erase", exact: true }).click();
+  const reloadedCanvas = await page.getByRole("application", { name: "PCB editor canvas" }).boundingBox();
+  expect(reloadedCanvas).not.toBeNull();
+  const viaX = reloadedCanvas!.x + reloadedCanvas!.width / 2;
+  const viaY = reloadedCanvas!.y + reloadedCanvas!.height / 2;
+  await page.mouse.click(viaX, viaY);
+  await expect(page.locator(".pcb-status").first()).toContainText("No visible track, via, graphic, or zone edge");
+  await page.getByRole("button", { name: "Show F.Cu" }).click();
+  await page.mouse.click(viaX, viaY);
+  await page.getByRole("button", { name: /^Save [1-9]/ }).click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+  const erased = (await (await page.request.get(`/api/boards/${boardId}`)).json()).board;
+  expect(erased.vias).toHaveLength(0);
 });
 
 test("switching tools cancels an unfinished graphic without creating a stray line", async ({ page }) => {

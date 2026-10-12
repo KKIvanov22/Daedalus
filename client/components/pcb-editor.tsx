@@ -36,7 +36,7 @@ import { overlappingDraftChanges } from "./board-conflicts";
 import { airwiresForBoard, type Airwire } from "./connectivity-airwires";
 import { enabledCopperLayers, isRouteJunction, snapRoutePoint, viaAtJunction } from "./route-snapping";
 import { routeSegments, type RouteAngle } from "./route-geometry";
-import { hitBoardObject, type BoardObjectSelection } from "./board-hit-testing";
+import { hitBoardObject, isViaVisible, type BoardObjectSelection } from "./board-hit-testing";
 import { searchBoardObjects, type BoardObjectSearchResult } from "./board-object-search";
 import { routeClearanceIssue, viaClearanceIssue } from "./routing-clearance";
 import { netHasBoardReferences } from "./net-references.ts";
@@ -412,6 +412,7 @@ function draw(
     context.shadowBlur = 0;
   }
   for (const via of board.vias) {
+    if (!isViaVisible(board, via, hiddenLayerIds)) continue;
     const p = point(via.position);
     const invalid = structuralErrorEntityIds.has(via.id);
     context.fillStyle = selectedBoardObject?.kind === "via" && selectedBoardObject.id === via.id ? "#ffd166" : invalid ? "#ff4d5e" : via.net_id === activeNetId ? "#b8ff6b" : "#52d69c";

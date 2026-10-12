@@ -2,6 +2,17 @@ import type { CanonicalBoard, PointNm } from "../lib/contracts";
 
 export type BoardObjectSelection = { kind: "track" | "via" | "graphic" | "zone"; id: string };
 
+/** A via is visible when at least one copper layer in its span is visible. */
+export function isViaVisible(board: CanonicalBoard, via: CanonicalBoard["vias"][number], hiddenLayerIds: ReadonlySet<string>): boolean {
+  const start = board.layers.find(layer => layer.id === via.start_layer_id)?.order;
+  const end = board.layers.find(layer => layer.id === via.end_layer_id)?.order;
+  const spansKnownLayers = start !== undefined && end !== undefined;
+  return board.layers.some(layer =>
+    layer.kind.startsWith("copper") && layer.enabled && !hiddenLayerIds.has(layer.id) &&
+    (!spansKnownLayers || (layer.order >= Math.min(start, end) && layer.order <= Math.max(start, end))),
+  );
+}
+
 function distanceToSegment(point: PointNm, start: PointNm, end: PointNm): number {
   const dx = end.x - start.x, dy = end.y - start.y;
   const lengthSquared = dx * dx + dy * dy;
@@ -14,6 +25,7 @@ export function hitBoardObject(board: CanonicalBoard, point: PointNm, toleranceN
   let nearest: BoardObjectSelection | null = null;
   let nearestScore = Number.POSITIVE_INFINITY;
   for (const via of board.vias) {
+    if (!isViaVisible(board, via, hiddenLayerIds)) continue;
     const score = Math.max(0, Math.hypot(point.x - via.position.x, point.y - via.position.y) - via.diameter_nm / 2);
     if (score <= toleranceNm && score < nearestScore) { nearest = { kind: "via", id: via.id }; nearestScore = score; }
   }
