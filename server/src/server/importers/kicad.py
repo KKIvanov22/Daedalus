@@ -18,6 +18,7 @@ MAX_NODES = 250_000
 MAX_DEPTH = 200
 MAX_IMPORT_ZONES = 1_000
 MAX_ZONE_VERTICES = 512
+MAX_OUTLINE_SEGMENTS = 1_000
 _TOKEN = re.compile(r'\s*(?:;[^\r\n]*|("(?:\\.|[^"\\])*")|([^\s()]+)|(\()|(\)))')
 
 
@@ -283,7 +284,7 @@ def import_kicad_pcb(payload: bytes, *, source_name: str = "board.kicad_pcb") ->
             ImportFeature("nets_and_tracks", "supported", "Named nets and straight track segments"),
             ImportFeature("through_vias", "supported", "Through vias spanning imported layers"),
             ImportFeature("blind_buried_microvias", "unsupported", "Non-through vias are reported and excluded from the editable board"),
-            ImportFeature("board_geometry", "partially_supported", "Simple Edge.Cuts outlines and rectangular cutouts"),
+            ImportFeature("board_geometry", "partially_supported", "Closed Edge.Cuts line, rectangle, and polygon loops with cutouts; curved edges are rejected"),
             ImportFeature("graphics", "partially_supported", "Root-level silkscreen line and rectangle graphics"),
             ImportFeature("zones", "partially_supported", "Single-layer copper zone outlines and constraints; filled polygons, thermal settings, and keepout rules are not preserved"),
             ImportFeature("arcs_and_complex_graphics", "unsupported", "Arc geometry and complex fabrication primitives"),
@@ -296,25 +297,82 @@ def _polygon_area(polygon: Polygon) -> int:
     return abs(sum(first.x * second.y - second.x * first.y for first, second in zip(polygon.vertices, polygon.vertices[1:] + polygon.vertices[:1])))
 
 
+def _on_edge_cuts(item: list[object]) -> bool:
+    layer = _one(item, "layer")
+    return bool(layer and len(layer) > 1 and layer[1] == "Edge.Cuts")
+
+
 def _outline(tree: list[object]) -> tuple[Polygon, list[Polygon]]:
-    rectangles: list[Polygon] = []
-    for rect in _entries(tree, "gr_rect"):
-        if (_one(rect, "layer") or [None, None])[1] != "Edge.Cuts": continue
-        start, end = _one(rect, "start"), _one(rect, "end")
-        if not start or not end: continue
-        try:
-            a, b = _point(start), _point(end); rectangles.append(Polygon((a, Point2D(b.x, a.y), b, Point2D(a.x, b.y))))
-        except KicadImportError: continue
-    if rectangles:
-        outline = max(rectangles, key=_polygon_area)
-        cutouts = [polygon for polygon in rectangles if polygon is not outline and all(outline.contains(vertex) for vertex in polygon.vertices)]
-        return outline, cutouts
-    lines = [item for item in _entries(tree, "gr_line") if (_one(item, "layer") or [None, None])[1] == "Edge.Cuts"]
-    points = [_point(_one(item, "start")) for item in lines if _one(item, "start")]
-    if len(points) >= 3:
-        polygon = Polygon(tuple(points))
-        if polygon.is_simple(): return polygon, []
-    raise KicadImportError("A simple Edge.Cuts board outline is required for import")
+    if any(_on_edge_cuts(item) for name in ("gr_arc", "gr_circle", "gr_curve", "bezier") for item in _entries(tree, name)):
+        raise KicadImportError("Curved Edge.Cuts geometry is not yet supported; the board outline cannot be imported faithfully")
+    segments: list[LineSegment] = []
+    for item in _entries(tree, "gr_line"):
+        if not _on_edge_cuts(item): continue
+        start, end = _one(item, "start"), _one(item, "end")
+        if not start or not end: raise KicadImportError("Edge.Cuts line is missing an endpoint")
+        segments.append(LineSegment(_point(start), _point(end)))
+    for item in _entries(tree, "gr_rect"):
+        if not _on_edge_cuts(item): continue
+        start, end = _one(item, "start"), _one(item, "end")
+        if not start or not end: raise KicadImportError("Edge.Cuts rectangle is missing a corner")
+        a, b = _point(start), _point(end)
+        if a.x == b.x or a.y == b.y: raise KicadImportError("Edge.Cuts rectangle has zero area")
+        vertices = (a, Point2D(b.x, a.y), b, Point2D(a.x, b.y))
+        segments.extend(LineSegment(vertices[index], vertices[(index + 1) % 4]) for index in range(4))
+    for item in _entries(tree, "gr_poly"):
+        if not _on_edge_cuts(item): continue
+        points = _one(item, "pts")
+        xy = _entries(points, "xy") if points else []
+        if len(xy) < 3 or len(points or []) != len(xy) + 1:
+            raise KicadImportError("Edge.Cuts polygon has invalid points")
+        if len(xy) > MAX_OUTLINE_SEGMENTS:
+            raise KicadImportError("Edge.Cuts outline exceeds the supported segment limit")
+        vertices = [_point(point) for point in xy]
+        if vertices[0] == vertices[-1]: vertices.pop()
+        if len(vertices) < 3: raise KicadImportError("Edge.Cuts polygon has too few corners")
+        segments.extend(LineSegment(vertices[index], vertices[(index + 1) % len(vertices)]) for index in range(len(vertices)))
+    if not segments or len(segments) > MAX_OUTLINE_SEGMENTS:
+        raise KicadImportError("Edge.Cuts outline is missing or exceeds the supported segment limit")
+    adjacency: dict[Point2D, list[Point2D]] = {}
+    remaining: set[frozenset[Point2D]] = set()
+    for segment in segments:
+        edge = frozenset((segment.start, segment.end))
+        if len(edge) != 2 or edge in remaining:
+            raise KicadImportError("Edge.Cuts contains a duplicate or zero-length edge")
+        remaining.add(edge)
+        adjacency.setdefault(segment.start, []).append(segment.end)
+        adjacency.setdefault(segment.end, []).append(segment.start)
+    if any(len(neighbors) != 2 or neighbors[0] == neighbors[1] for neighbors in adjacency.values()):
+        raise KicadImportError("Edge.Cuts edges must form closed, non-branching loops")
+    loops: list[Polygon] = []
+    for segment in segments:
+        first_edge = frozenset((segment.start, segment.end))
+        if first_edge not in remaining: continue
+        vertices = [segment.start]
+        previous, current = segment.start, segment.end
+        remaining.remove(first_edge)
+        while current != vertices[0]:
+            vertices.append(current)
+            neighbors = adjacency[current]
+            following = neighbors[0] if neighbors[0] != previous else neighbors[1]
+            edge = frozenset((current, following))
+            if edge not in remaining: raise KicadImportError("Edge.Cuts edges must form closed loops")
+            remaining.remove(edge)
+            previous, current = current, following
+        if len(vertices) < 3: raise KicadImportError("Edge.Cuts loop has too few corners")
+        polygon = Polygon(tuple(vertices))
+        if not polygon.is_simple(): raise KicadImportError("Edge.Cuts loop crosses itself")
+        loops.append(polygon)
+    outline = max(loops, key=_polygon_area)
+    cutouts = [polygon for polygon in loops if polygon is not outline]
+    for cutout in cutouts:
+        if not all(outline.contains(vertex) for vertex in cutout.vertices) or any(segments_intersect(edge, boundary) for edge in cutout.edges() for boundary in outline.edges()):
+            raise KicadImportError("Edge.Cuts has a disconnected or touching inner loop")
+    for index, first in enumerate(cutouts):
+        for second in cutouts[index + 1:]:
+            if first.contains(second.vertices[0]) or second.contains(first.vertices[0]) or any(segments_intersect(a, b) for a in first.edges() for b in second.edges()):
+                raise KicadImportError("Edge.Cuts cutouts overlap or nest")
+    return outline, cutouts
 
 
 def _footprints(tree: list[object], namespace: uuid.UUID, layers: dict[str, uuid.UUID], nets: dict[str, Net]) -> tuple[list[ComponentInstance], list[ComponentDefinition], list[FootprintDefinition], list[PadTerminal]]:

@@ -15,6 +15,15 @@ PCB = b'''(kicad_pcb (version 20240108) (generator pcbnew)
  (segment (start 4 5) (end 6 5) (width 0.2) (layer "F.Cu") (net 1))
  (gr_rect (start 0 0) (end 10 10) (stroke (width 0.05) (type default)) (fill none) (layer "Edge.Cuts")))'''
 
+LINE_OUTLINE = b'''(gr_line (start 10 10) (end 10 0) (layer "Edge.Cuts"))
+ (gr_line (start 0 0) (end 10 0) (layer "Edge.Cuts"))
+ (gr_line (start 0 10) (end 0 0) (layer "Edge.Cuts"))
+ (gr_line (start 10 10) (end 0 10) (layer "Edge.Cuts"))'''
+
+
+def with_outline(outline: bytes) -> bytes:
+    return PCB.replace(b'(gr_rect (start 0 0) (end 10 10) (stroke (width 0.05) (type default)) (fill none) (layer "Edge.Cuts"))', outline)
+
 
 class KicadImporterTests(unittest.TestCase):
     def test_imports_basic_pcb_with_fidelity_report(self):
@@ -50,6 +59,44 @@ class KicadImporterTests(unittest.TestCase):
         board, _ = import_kicad_pcb(PCB.replace(b'(gr_rect (start 0 0)', b'(gr_rect (start 3 3) (end 4 4) (stroke (width 0.05) (type default)) (fill none) (layer "Edge.Cuts"))\n (gr_rect (start 0 0)'))
         self.assertEqual(len(board.cutouts), 1)
         self.assertEqual(board.cutouts[0].vertices[0].x, 3_000_000)
+
+    def test_reconstructs_unordered_reversed_edge_lines_and_line_cutout(self):
+        cutout = b'''(gr_line (start 4 4) (end 4 3) (layer "Edge.Cuts"))
+ (gr_line (start 3 3) (end 4 3) (layer "Edge.Cuts"))
+ (gr_line (start 3 4) (end 3 3) (layer "Edge.Cuts"))
+ (gr_line (start 4 4) (end 3 4) (layer "Edge.Cuts"))'''
+        board, _ = import_kicad_pcb(with_outline(cutout + b'\n ' + LINE_OUTLINE))
+        self.assertEqual(board.outline.bounding_box.max_x, 10_000_000)
+        self.assertEqual(len(board.outline.vertices), 4)
+        self.assertEqual(len(board.cutouts), 1)
+        self.assertEqual(board.cutouts[0].bounding_box.min_x, 3_000_000)
+        self.assertFalse(any(issue.message_code in {"malformed_outline", "invalid_cutout_geometry"} for issue in validate_board(board).violations))
+
+    def test_rejects_open_branched_and_curved_edge_outlines(self):
+        lines = LINE_OUTLINE.split(b'\n ')
+        with self.assertRaisesRegex(KicadImportError, "closed"):
+            import_kicad_pcb(with_outline(b'\n '.join(lines[:-1])))
+        with self.assertRaisesRegex(KicadImportError, "closed"):
+            import_kicad_pcb(with_outline(LINE_OUTLINE + b'\n (gr_line (start 0 0) (end 5 5) (layer "Edge.Cuts"))'))
+        with self.assertRaisesRegex(KicadImportError, "Curved"):
+            import_kicad_pcb(with_outline(LINE_OUTLINE + b'\n (gr_arc (start 1 1) (mid 2 2) (end 3 3) (layer "Edge.Cuts"))'))
+
+    def test_imports_edge_polygon_as_outline(self):
+        polygon = b'(gr_poly (pts (xy 0 0) (xy 10 0) (xy 10 10) (xy 0 10)) (layer "Edge.Cuts"))'
+        board, _ = import_kicad_pcb(with_outline(polygon))
+        self.assertEqual(board.outline.bounding_box.max_x, 10_000_000)
+
+    def test_rejects_disconnected_or_touching_outline_loops(self):
+        outer = b'(gr_rect (start 0 0) (end 10 10) (layer "Edge.Cuts"))'
+        with self.assertRaisesRegex(KicadImportError, "disconnected"):
+            import_kicad_pcb(with_outline(outer + b'\n (gr_rect (start 12 12) (end 14 14) (layer "Edge.Cuts"))'))
+        with self.assertRaisesRegex(KicadImportError, "touching"):
+            import_kicad_pcb(with_outline(outer + b'\n (gr_rect (start 0 3) (end 2 4) (layer "Edge.Cuts"))'))
+
+    def test_rejects_excessive_outline_segments_before_graph_processing(self):
+        extra = b'\n (gr_line (start 1 1) (end 2 2) (layer "Edge.Cuts"))'
+        with self.assertRaisesRegex(KicadImportError, "segment limit"):
+            import_kicad_pcb(with_outline(LINE_OUTLINE + extra * 997))
 
     def test_imports_silkscreen_line_with_kicad_stroke_syntax(self):
         board, _ = import_kicad_pcb(PCB.replace(b'(gr_rect (start 0 0)', b'(gr_line (start 1 2) (end 3 4) (stroke (width 0.1) (type default)) (layer "B.SilkS"))\n (gr_rect (start 0 0)'))
