@@ -32,11 +32,15 @@ class UserPreferences(Base):
     __table_args__ = (
         CheckConstraint("theme IS NULL OR theme IN ('light', 'dark')", name="ck_user_preferences_theme"),
         CheckConstraint("save_mode IN ('auto', 'manual')", name="ck_user_preferences_save_mode"),
+        CheckConstraint("grid_nm BETWEEN 1000 AND 10000000", name="ck_user_preferences_grid_nm"),
+        CheckConstraint("route_angle IN ('45', '90')", name="ck_user_preferences_route_angle"),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), primary_key=True)
     theme: Mapped[str | None] = mapped_column(String(8), nullable=True)
     save_mode: Mapped[str] = mapped_column(String(8), nullable=False, server_default="auto")
+    grid_nm: Mapped[int] = mapped_column(Integer, nullable=False, server_default="100000")
+    route_angle: Mapped[str] = mapped_column(String(2), nullable=False, server_default="45")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
 
 

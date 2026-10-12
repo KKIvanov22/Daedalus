@@ -17,19 +17,25 @@ class UserPreferencesTests(unittest.TestCase):
 
     def test_new_account_gets_safe_defaults_without_a_write(self) -> None:
         self.db.get.return_value = None
-        self.assertEqual(get_preferences(self.user, self.db), {"theme": None, "save_mode": "auto"})
+        self.assertEqual(get_preferences(self.user, self.db), {"theme": None, "save_mode": "auto", "grid_nm": 100_000, "route_angle": "45"})
         self.db.add.assert_not_called()
         self.db.commit.assert_not_called()
 
     def test_updates_only_the_requested_preference(self) -> None:
-        preferences = SimpleNamespace(user_id=self.user.user_id, theme="light", save_mode="auto")
+        preferences = SimpleNamespace(user_id=self.user.user_id, theme="light", save_mode="auto", grid_nm=100_000, route_angle="45")
         self.db.get.return_value = preferences
         result = update_preferences(UpdatePreferencesRequest(save_mode="manual"), self.user, self.db)
-        self.assertEqual(result, {"theme": "light", "save_mode": "manual"})
+        self.assertEqual(result, {"theme": "light", "save_mode": "manual", "grid_nm": 100_000, "route_angle": "45"})
         self.db.commit.assert_called_once()
 
+        result = update_preferences(UpdatePreferencesRequest(grid_nm=250_000, route_angle="90"), self.user, self.db)
+        self.assertEqual(result, {"theme": "light", "save_mode": "manual", "grid_nm": 250_000, "route_angle": "90"})
+
     def test_rejects_empty_null_or_unknown_updates(self) -> None:
-        for body in (UpdatePreferencesRequest(), UpdatePreferencesRequest(save_mode=None)):
+        for body in (UpdatePreferencesRequest(), UpdatePreferencesRequest(save_mode=None), UpdatePreferencesRequest(grid_nm=None), UpdatePreferencesRequest(route_angle=None)):
             with self.assertRaises(HTTPException): update_preferences(body, self.user, self.db)
         with self.assertRaises(ValidationError): UpdatePreferencesRequest(save_mode="sometimes")
+        for invalid in (999, 10_000_001, 1.5, True):
+            with self.assertRaises(ValidationError): UpdatePreferencesRequest(grid_nm=invalid)
+        with self.assertRaises(ValidationError): UpdatePreferencesRequest(route_angle="30")
         with self.assertRaises(ValidationError): UpdatePreferencesRequest(unexpected=True)

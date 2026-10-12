@@ -145,13 +145,24 @@ test("settings persist and a net survives editor save and reload", async ({ page
   await expect(page.getByRole("group", { name: "Save mode" }).getByRole("button", { name: /Manual/ })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("group", { name: "Theme" }).getByRole("button", { name: "Dark" }).click();
   await expect(page.getByRole("group", { name: "Theme" }).getByRole("button", { name: "Dark" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("spinbutton", { name: "Grid spacing in millimetres" }).fill("0.25");
+  await page.getByRole("button", { name: "Save grid default" }).click();
+  await page.getByRole("group", { name: "Default routing angle" }).getByRole("button", { name: "90° bends" }).click();
   await page.reload();
   await expect(page.getByRole("group", { name: "Theme" }).getByRole("button", { name: "Dark" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("group", { name: "Save mode" }).getByRole("button", { name: /Manual/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("spinbutton", { name: "Grid spacing in millimetres" })).toHaveValue("0.25");
+  await expect(page.getByRole("group", { name: "Default routing angle" }).getByRole("button", { name: "90° bends" })).toHaveAttribute("aria-pressed", "true");
+  const origin = new URL(test.info().project.use.baseURL as string).origin;
+  const invalidGrid = await page.request.patch("/api/auth/preferences", { headers: { Origin: origin }, data: { grid_nm: 999 } });
+  expect(invalidGrid.status()).toBe(422);
+  expect((await (await page.request.get("/api/auth/preferences")).json()).grid_nm).toBe(250_000);
 
   await page.goto(boardPath);
   await expect(page.getByRole("application", { name: "PCB editor canvas" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Erase" })).toBeVisible();
+  await expect(page.getByRole("spinbutton", { name: "Snap grid in millimetres" })).toHaveValue("0.25");
+  await expect(page.getByRole("button", { name: "Routing angle: 90 degrees. Switch to 45 degrees" })).toBeVisible();
   await page.getByRole("tab", { name: "Nets" }).click();
   await page.getByRole("textbox", { name: "New net name" }).fill("BROWSER_QA_NET");
   await page.getByRole("button", { name: "Add net" }).click();
@@ -218,8 +229,13 @@ test("settings persist across sessions without crossing accounts", async ({ page
 
     await saveOnFirst.getByRole("button", { name: /Manual/ }).click();
     await expect(saveOnFirst.getByRole("button", { name: /Manual/ })).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("spinbutton", { name: "Grid spacing in millimetres" }).fill("0.5");
+    await page.getByRole("button", { name: "Save grid default" }).click();
+    await page.getByRole("group", { name: "Default routing angle" }).getByRole("button", { name: "90° bends" }).click();
     await second.reload();
     await expect(saveOnSecond.getByRole("button", { name: /Manual/ })).toHaveAttribute("aria-pressed", "true");
+    await expect(second.getByRole("spinbutton", { name: "Grid spacing in millimetres" })).toHaveValue("0.5");
+    await expect(second.getByRole("group", { name: "Default routing angle" }).getByRole("button", { name: "90° bends" })).toHaveAttribute("aria-pressed", "true");
 
     const sameBrowserTab = await page.context().newPage();
     await sameBrowserTab.goto("/settings");
@@ -233,6 +249,8 @@ test("settings persist across sessions without crossing accounts", async ({ page
     await otherAccount.goto("/settings");
     await expect(otherAccount.getByRole("group", { name: "Theme" }).getByRole("button", { name: "Light" })).toHaveAttribute("aria-pressed", "true");
     await expect(otherAccount.getByRole("group", { name: "Save mode" }).getByRole("button", { name: /Autosave/ })).toHaveAttribute("aria-pressed", "true");
+    await expect(otherAccount.getByRole("spinbutton", { name: "Grid spacing in millimetres" })).toHaveValue("0.1");
+    await expect(otherAccount.getByRole("group", { name: "Default routing angle" }).getByRole("button", { name: "45° bends" })).toHaveAttribute("aria-pressed", "true");
     const privateBoard = await otherAccount.request.get(`/api/boards/${boardPath.split("/").at(-1)}`);
     expect([403, 404]).toContain(privateBoard.status());
   } finally {

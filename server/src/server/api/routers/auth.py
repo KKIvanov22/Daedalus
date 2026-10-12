@@ -46,8 +46,13 @@ def me(current_user: CurrentUser) -> UserResponse:
     return UserResponse.model_validate(current_user)
 
 
-def _preferences_payload(preferences: UserPreferences | None) -> dict[str, str | None]:
-    return {"theme": preferences.theme if preferences else None, "save_mode": preferences.save_mode if preferences else "auto"}
+def _preferences_payload(preferences: UserPreferences | None) -> dict[str, str | int | None]:
+    return {
+        "theme": preferences.theme if preferences else None,
+        "save_mode": preferences.save_mode if preferences else "auto",
+        "grid_nm": preferences.grid_nm if preferences else 100_000,
+        "route_angle": preferences.route_angle if preferences else "45",
+    }
 
 
 @router.get("/preferences")
@@ -59,14 +64,17 @@ def get_preferences(current_user: CurrentUser, db: DbSession):
 def update_preferences(body: UpdatePreferencesRequest, current_user: CurrentUser, db: DbSession):
     if not body.model_fields_set:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Specify a preference to update")
-    if "save_mode" in body.model_fields_set and body.save_mode is None:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Save mode cannot be null")
+    for field in ("save_mode", "grid_nm", "route_angle"):
+        if field in body.model_fields_set and getattr(body, field) is None:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"{field} cannot be null")
     preferences = db.get(UserPreferences, current_user.user_id)
     if preferences is None:
         preferences = UserPreferences(user_id=current_user.user_id)
         db.add(preferences)
     if "theme" in body.model_fields_set: preferences.theme = body.theme
     if "save_mode" in body.model_fields_set: preferences.save_mode = body.save_mode
+    if "grid_nm" in body.model_fields_set: preferences.grid_nm = body.grid_nm
+    if "route_angle" in body.model_fields_set: preferences.route_angle = body.route_angle
     db.commit()
     db.refresh(preferences)
     return _preferences_payload(preferences)

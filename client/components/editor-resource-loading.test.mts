@@ -6,12 +6,12 @@ import type {
   ProjectFootprintDefinitionVersion,
   UserPreferences,
 } from "../lib/contracts";
-import { confirmedSaveMode, loadEditorResources, SAVE_PREFERENCE_WARNING, withSavePreferenceWarning } from "./editor-resource-loading.ts";
+import { confirmedSaveMode, EDITOR_DEFAULT_WARNING, loadEditorResources, SAVE_PREFERENCE_WARNING, withSavePreferenceWarning } from "./editor-resource-loading.ts";
 
 const board = { revision_id: "revision-1" } as BoardEnvelope;
 const components = [{ name: "Resistor" }] as ProjectComponentDefinitionVersion[];
 const footprints = [{ name: "R_0805" }] as ProjectFootprintDefinitionVersion[];
-const preferences = { theme: "dark", save_mode: "auto" } as UserPreferences;
+const preferences = { theme: "dark", save_mode: "auto", grid_nm: 250_000, route_angle: "90" } as UserPreferences;
 const requests = () => ({
   board: Promise.resolve(board),
   components: Promise.resolve(components),
@@ -21,7 +21,7 @@ const requests = () => ({
 
 test("editor loads the canonical board and confirmed account save mode", async () => {
   assert.deepEqual(await loadEditorResources(requests()), {
-    board, components, footprints, saveMode: "auto", warnings: [],
+    board, components, footprints, saveMode: "auto", gridNm: 250_000, routeAngle: "90", warnings: [],
   });
 });
 
@@ -29,10 +29,17 @@ test("preference outages do not strand the board or enable unconfirmed autosave"
   const loaded = await loadEditorResources({ ...requests(), preferences: Promise.reject(new Error("offline")) });
   assert.equal(loaded.board, board);
   assert.equal(loaded.saveMode, "manual");
+  assert.equal(loaded.gridNm, 100_000);
+  assert.equal(loaded.routeAngle, "45");
   assert.match(loaded.warnings.join(" "), /Autosave is off/);
+  assert.ok(loaded.warnings.includes(EDITOR_DEFAULT_WARNING));
   const invalid = await loadEditorResources({ ...requests(), preferences: Promise.resolve({ ...preferences, save_mode: "unexpected" } as unknown as UserPreferences) });
   assert.equal(invalid.saveMode, "manual");
   assert.match(invalid.warnings.join(" "), /Autosave is off/);
+  const invalidDefaults = await loadEditorResources({ ...requests(), preferences: Promise.resolve({ ...preferences, grid_nm: 0, route_angle: "30" } as unknown as UserPreferences) });
+  assert.equal(invalidDefaults.gridNm, 100_000);
+  assert.equal(invalidDefaults.routeAngle, "45");
+  assert.ok(invalidDefaults.warnings.includes(EDITOR_DEFAULT_WARNING));
 });
 
 test("catalog outages retain board editing while disabling unavailable library placement", async () => {

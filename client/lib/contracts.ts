@@ -6,7 +6,12 @@ export type User = {
   created_at: string;
 };
 
-export type UserPreferences = { theme: "light" | "dark" | null; save_mode: "auto" | "manual" };
+export type UserPreferences = {
+  theme: "light" | "dark" | null;
+  save_mode: "auto" | "manual";
+  grid_nm: number;
+  route_angle: "45" | "90";
+};
 
 export type Project = {
   project_id: string;

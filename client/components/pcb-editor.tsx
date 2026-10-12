@@ -933,7 +933,7 @@ export function PcbEditor({
       footprints: clientApi.footprintDefinitions(projectId),
       preferences: clientApi.preferences(),
     })
-      .then(async ({ board: value, components, footprints, saveMode: accountSaveMode, warnings }) => {
+      .then(async ({ board: value, components, footprints, saveMode: accountSaveMode, gridNm, routeAngle: accountRouteAngle, warnings }) => {
         let draft = null;
         try {
           draft = await loadBoardDraft(boardId);
@@ -955,6 +955,8 @@ export function PcbEditor({
           setCatalogComponents(components);
           setCatalogFootprints(footprints);
           setSaveMode(accountSaveMode);
+          setGridMm(String(gridNm / NM_PER_MM));
+          setRouteAngle(accountRouteAngle);
           setResourceWarnings(warnings);
           setCatalogComponentVersionId(
             components[0]?.component_definition_version_id ?? "",
