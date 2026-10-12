@@ -31,6 +31,55 @@ async function isolatedBoard(page: Page): Promise<string> {
   return `/projects/${projectId}/boards/${boardId}`;
 }
 
+test("KiCad import opens an editable board and preserves a committed change", async ({ page }) => {
+  const existingBoardPath = await isolatedBoard(page);
+  const projectId = existingBoardPath.split("/")[2];
+  const source = `(kicad_pcb (version 20240108) (generator pcbnew)
+ (general (thickness 1.6))
+ (layers (0 "F.Cu" signal) (31 "B.Cu" signal) (36 "B.SilkS" user) (44 "Edge.Cuts" user))
+ (net 0 "") (net 1 "VCC") (net 2 "GND")
+ (footprint "R_0603" (at 5 5) (property "Reference" "R1")
+  (pad "1" smd rect (at -1 0) (size 1 1) (layers "F.Cu") (net 1 "VCC"))
+  (pad "2" smd rect (at 1 0) (size 1 1) (layers "F.Cu") (net 2 "GND")))
+ (segment (start 4 5) (end 6 5) (width 0.2) (layer "F.Cu") (net 1))
+ (gr_rect (start 0 0) (end 10 10) (stroke (width 0.05) (type default)) (fill none) (layer "Edge.Cuts")))`;
+
+  await page.goto(`/projects/${projectId}/imports/kicad`);
+  await page.getByLabel("KiCad board file").setInputFiles({
+    name: "browser-import.kicad_pcb",
+    mimeType: "text/plain",
+    buffer: Buffer.from(source),
+  });
+  await page.getByRole("button", { name: "Import board" }).click();
+  await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/boards/[a-f0-9-]+$`));
+  const boardId = new URL(page.url()).pathname.split("/").at(-1);
+  const imported = (await (await page.request.get(`/api/boards/${boardId}`)).json()).board;
+  expect(imported.components).toHaveLength(1);
+  expect(imported.traces).toHaveLength(1);
+  expect(imported.nets.map((net: { name: string }) => net.name)).toContain("VCC");
+  await expect(page.getByRole("application", { name: "PCB editor canvas" })).toBeVisible();
+  await page.getByRole("tab", { name: "Board" }).click();
+  await expect(page.getByRole("region", { name: "Import fidelity report" })).toContainText("board geometry");
+  await page.getByRole("tab", { name: "Nets" }).click();
+  await expect(page.getByRole("button", { name: "VCC", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "GND", exact: true })).toBeVisible();
+  await page.getByRole("textbox", { name: "New net name" }).fill("IMPORTED_BOARD_EDIT");
+  await page.getByRole("button", { name: "Add net" }).click();
+  await page.getByRole("button", { name: /Save 1/ }).click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+
+  await page.reload();
+  await page.getByRole("tab", { name: "Nets" }).click();
+  await expect(page.getByRole("button", { name: "IMPORTED_BOARD_EDIT", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "VCC", exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: "Board" }).click();
+  await expect(page.getByRole("region", { name: "Import fidelity report" })).toContainText("board geometry");
+  const committed = (await (await page.request.get(`/api/boards/${boardId}`)).json()).board;
+  expect(committed.components).toHaveLength(1);
+  expect(committed.traces).toHaveLength(1);
+  expect(committed.nets.map((net: { name: string }) => net.name)).toContain("IMPORTED_BOARD_EDIT");
+});
+
 test("settings persist and a net survives editor save and reload", async ({ page }) => {
   const boardPath = await isolatedBoard(page);
   await page.goto("/settings");
