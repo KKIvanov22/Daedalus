@@ -1,6 +1,8 @@
 """Authentication HTTP endpoints."""
 
 from fastapi import APIRouter, HTTPException, status
+from sqlalchemy import func
+from sqlalchemy.dialects.postgresql import insert
 
 from server.api.dependencies import AuthServiceDependency, CurrentUser, DbSession, unauthorized
 from server.models import UserPreferences
@@ -67,14 +69,17 @@ def update_preferences(body: UpdatePreferencesRequest, current_user: CurrentUser
     for field in ("save_mode", "grid_nm", "route_angle"):
         if field in body.model_fields_set and getattr(body, field) is None:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"{field} cannot be null")
-    preferences = db.get(UserPreferences, current_user.user_id)
-    if preferences is None:
-        preferences = UserPreferences(user_id=current_user.user_id)
-        db.add(preferences)
-    if "theme" in body.model_fields_set: preferences.theme = body.theme
-    if "save_mode" in body.model_fields_set: preferences.save_mode = body.save_mode
-    if "grid_nm" in body.model_fields_set: preferences.grid_nm = body.grid_nm
-    if "route_angle" in body.model_fields_set: preferences.route_angle = body.route_angle
+    changes = body.model_dump(exclude_unset=True)
+    statement = insert(UserPreferences).values(user_id=current_user.user_id, **changes)
+    statement = statement.on_conflict_do_update(
+        index_elements=[UserPreferences.user_id],
+        set_={**changes, "updated_at": func.now()},
+    ).returning(
+        UserPreferences.theme,
+        UserPreferences.save_mode,
+        UserPreferences.grid_nm,
+        UserPreferences.route_angle,
+    )
+    updated = db.execute(statement).mappings().one()
     db.commit()
-    db.refresh(preferences)
-    return _preferences_payload(preferences)
+    return dict(updated)

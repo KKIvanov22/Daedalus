@@ -5,6 +5,7 @@ from unittest.mock import Mock
 
 from fastapi import HTTPException
 from pydantic import ValidationError
+from sqlalchemy.dialects import postgresql
 
 from server.api.routers.auth import get_preferences, update_preferences
 from server.schemas.preferences import UpdatePreferencesRequest
@@ -22,12 +23,22 @@ class UserPreferencesTests(unittest.TestCase):
         self.db.commit.assert_not_called()
 
     def test_updates_only_the_requested_preference(self) -> None:
-        preferences = SimpleNamespace(user_id=self.user.user_id, theme="light", save_mode="auto", grid_nm=100_000, route_angle="45")
-        self.db.get.return_value = preferences
+        updated = self.db.execute.return_value.mappings.return_value.one
+        updated.return_value = {"theme": "light", "save_mode": "manual", "grid_nm": 100_000, "route_angle": "45"}
         result = update_preferences(UpdatePreferencesRequest(save_mode="manual"), self.user, self.db)
         self.assertEqual(result, {"theme": "light", "save_mode": "manual", "grid_nm": 100_000, "route_angle": "45"})
         self.db.commit.assert_called_once()
+        self.db.get.assert_not_called()
+        statement = self.db.execute.call_args.args[0]
+        sql = str(statement.compile(dialect=postgresql.dialect()))
+        updates = sql.split("DO UPDATE SET ", 1)[1].split(" RETURNING ", 1)[0]
+        self.assertIn("save_mode =", updates)
+        self.assertIn("updated_at =", updates)
+        self.assertNotIn("theme =", updates)
+        self.assertNotIn("grid_nm =", updates)
+        self.assertNotIn("route_angle =", updates)
 
+        updated.return_value = {"theme": "light", "save_mode": "manual", "grid_nm": 250_000, "route_angle": "90"}
         result = update_preferences(UpdatePreferencesRequest(grid_nm=250_000, route_angle="90"), self.user, self.db)
         self.assertEqual(result, {"theme": "light", "save_mode": "manual", "grid_nm": 250_000, "route_angle": "90"})
 

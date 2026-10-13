@@ -148,6 +148,7 @@ test("settings persist and a net survives editor save and reload", async ({ page
   await page.getByRole("spinbutton", { name: "Grid spacing in millimetres" }).fill("0.25");
   await page.getByRole("button", { name: "Save grid default" }).click();
   await page.getByRole("group", { name: "Default routing angle" }).getByRole("button", { name: "90° bends" }).click();
+  await expect(page.getByRole("group", { name: "Default routing angle" }).getByRole("button", { name: "90° bends" })).toHaveAttribute("aria-pressed", "true");
   await page.reload();
   await expect(page.getByRole("group", { name: "Theme" }).getByRole("button", { name: "Dark" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("group", { name: "Save mode" }).getByRole("button", { name: /Manual/ })).toHaveAttribute("aria-pressed", "true");
@@ -200,7 +201,11 @@ test("an unsaved draft survives reload and remains undoable before saving", asyn
   await expect(page.getByRole("button", { name: "RECOVERED_NET", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Redo", exact: true }).click();
   await expect(page.getByRole("button", { name: "RECOVERED_NET", exact: true })).toBeVisible();
+  const commitResponse = page.waitForResponse(response =>
+    response.url().includes(`/api/boards/${boardId}/commits`) && response.request().method() === "POST",
+  );
   await page.getByRole("button", { name: "Save 1" }).click();
+  expect((await commitResponse).status()).toBe(201);
   await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
   expect((await (await page.request.get(`/api/boards/${boardId}`)).json()).board.nets.map((net: { name: string }) => net.name)).toContain("RECOVERED_NET");
 });
@@ -232,6 +237,7 @@ test("settings persist across sessions without crossing accounts", async ({ page
     await page.getByRole("spinbutton", { name: "Grid spacing in millimetres" }).fill("0.5");
     await page.getByRole("button", { name: "Save grid default" }).click();
     await page.getByRole("group", { name: "Default routing angle" }).getByRole("button", { name: "90° bends" }).click();
+    await expect(page.getByRole("group", { name: "Default routing angle" }).getByRole("button", { name: "90° bends" })).toHaveAttribute("aria-pressed", "true");
     await second.reload();
     await expect(saveOnSecond.getByRole("button", { name: /Manual/ })).toHaveAttribute("aria-pressed", "true");
     await expect(second.getByRole("spinbutton", { name: "Grid spacing in millimetres" })).toHaveValue("0.5");
@@ -259,6 +265,19 @@ test("settings persist across sessions without crossing accounts", async ({ page
   }
 });
 
+test("concurrent first settings writes merge without losing fields", async ({ page }) => {
+  await isolatedBoard(page);
+  const origin = new URL(test.info().project.use.baseURL as string).origin;
+  const updates = await Promise.all([
+    page.request.patch("/api/auth/preferences", { headers: { Origin: origin }, data: { theme: "dark" } }),
+    page.request.patch("/api/auth/preferences", { headers: { Origin: origin }, data: { grid_nm: 400_000 } }),
+    page.request.patch("/api/auth/preferences", { headers: { Origin: origin }, data: { route_angle: "90" } }),
+  ]);
+  expect(updates.map(response => response.status())).toEqual([200, 200, 200]);
+  const preferences = await (await page.request.get("/api/auth/preferences")).json();
+  expect(preferences).toMatchObject({ theme: "dark", save_mode: "auto", grid_nm: 400_000, route_angle: "90" });
+});
+
 test("draft validation reports an open net and retains the finding after save", async ({ page }) => {
   const boardPath = await isolatedBoard(page);
   const boardId = boardPath.split("/").at(-1);
@@ -284,7 +303,7 @@ test("draft validation reports an open net and retains the finding after save", 
   await expect(page.getByRole("button", { name: /^Save [1-9]/ })).toBeVisible();
   expect((await (await page.request.get(`/api/boards/${boardId}`)).json()).board.components).toHaveLength(0);
 
-  await page.getByRole("button", { name: "Validate", exact: true }).click();
+  await page.getByRole("button", { name: /^(Validate|Issues found)$/ }).click();
   await expect(page.getByRole("button", { name: "Issues found" })).toBeVisible();
   const openNetIssue = page.getByRole("button", { name: /Expected net is physically open/ });
   await expect(openNetIssue).toBeVisible();
@@ -294,7 +313,7 @@ test("draft validation reports an open net and retains the finding after save", 
   await page.getByRole("button", { name: /^Save [1-9]/ }).click();
   await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
   await page.reload();
-  await page.getByRole("button", { name: "Validate", exact: true }).click();
+  await page.getByRole("button", { name: /^(Validate|Issues found)$/ }).click();
   await expect(page.getByRole("button", { name: /Expected net is physically open/ })).toBeVisible();
 });
 
@@ -329,7 +348,11 @@ test("component actions work without keyboard shortcuts and survive save", async
   await expect(componentSelect.locator("option")).toHaveCount(1);
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(componentSelect.locator("option")).toHaveCount(2);
+  const commitResponse = page.waitForResponse(response =>
+    response.url().includes(`/api/boards/${boardId}/commits`) && response.request().method() === "POST",
+  );
   await page.getByRole("button", { name: /^Save [1-9]/ }).click();
+  expect((await commitResponse).status()).toBe(201);
   await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
   await page.reload();
   const saved = (await (await page.request.get(`/api/boards/${boardId}`)).json()).board.components[0];
@@ -673,7 +696,11 @@ test("overlapping edits warn before replay and remain reversible until explicitl
     await expect(page.getByRole("button", { name: "REMOTE_NET", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Redo", exact: true }).click();
     await expect(page.getByRole("button", { name: "LOCAL_NET", exact: true })).toBeVisible();
+    const commitResponse = page.waitForResponse(response =>
+      response.url().includes(`/api/boards/${boardId}/commits`) && response.request().method() === "POST",
+    );
     await page.getByRole("button", { name: "Save 1" }).click();
+    expect((await commitResponse).status()).toBe(201);
     await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
     expect(await serverNetName()).toBe("LOCAL_NET");
   } finally {

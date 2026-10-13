@@ -10,6 +10,9 @@ export default defineConfig({
   testDir: "./e2e",
   fullyParallel: false,
   retries: 0,
+  // The live stack may use a hosted database; keep waits bounded without racing a valid commit.
+  timeout: 60_000,
+  expect: { timeout: 15_000 },
   use: {
     ...devices["Desktop Chrome"],
     channel: "chrome",
