@@ -317,6 +317,37 @@ test("draft validation reports an open net and retains the finding after save", 
   await expect(page.getByRole("button", { name: /Expected net is physically open/ })).toBeVisible();
 });
 
+test("large net lists stay bounded, searchable, and keyboard reachable", async ({ page }) => {
+  const boardPath = await isolatedBoard(page);
+  const boardId = boardPath.split("/").at(-1);
+  const origin = new URL(test.info().project.use.baseURL as string).origin;
+  const initial = await (await page.request.get(`/api/boards/${boardId}`)).json();
+  const operations = Array.from({ length: 61 }, (_, index) => ({
+    operation_id: randomUUID(), operation_version: 1, type: "create_net",
+    payload: { net_id: randomUUID(), name: `NET_${String(index + 1).padStart(3, "0")}` },
+  }));
+  const committed = await page.request.post(`/api/boards/${boardId}/commits`, {
+    headers: { Origin: origin },
+    data: { base_revision_id: initial.revision_id, client_commit_id: randomUUID(), operations },
+  });
+  expect(committed.status()).toBe(201);
+  await page.goto(boardPath);
+  await page.getByRole("tab", { name: "Nets" }).click();
+  const list = page.locator(".pcb-net-list");
+  await expect(list.getByRole("button")).toHaveCount(50);
+  await expect(list.getByRole("button", { name: "NET_061" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Next nets" }).click();
+  await expect(list.getByRole("button")).toHaveCount(11);
+  await expect(list.getByRole("button", { name: "NET_061" })).toBeVisible();
+  await page.getByRole("searchbox", { name: "Search nets" }).fill("NET_017");
+  await expect(list.getByRole("button")).toHaveCount(1);
+  await list.getByRole("button", { name: "NET_017" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(list.getByRole("button", { name: "NET_017" })).toHaveAttribute("aria-pressed", "true");
+  const accessibility = await new AxeBuilder({ page }).analyze();
+  expect(accessibility.violations.map(violation => ({ id: violation.id, targets: violation.nodes.map(node => node.target) }))).toEqual([]);
+});
+
 test("project catalog placement previews and saves the same versioned component", async ({ page }) => {
   const boardPath = await isolatedBoard(page);
   const projectId = boardPath.split("/")[2];

@@ -5,6 +5,7 @@ import {
   PointerEvent,
   WheelEvent,
   useCallback,
+  useDeferredValue,
   useEffect,
   useRef,
   useMemo,
@@ -53,6 +54,7 @@ import { editorPanelTabs, nextEditorPanelTab, type EditorPanelTab } from "./edit
 import { rebasedDraftHistory } from "./rebased-history";
 import { confirmedSaveMode, loadEditorResources, withSavePreferenceWarning } from "./editor-resource-loading";
 import { PREFERENCES_INVALIDATION_KEY } from "../lib/preferences-invalidation";
+import { EDITOR_LIST_PAGE_SIZE, pagedResults } from "./paged-results";
 
 type Tool = "select" | "route" | "place" | "via" | "graphic" | "measure" | "outline" | "erase";
 type HistoryItem = { board: CanonicalBoard; operations: PcbOperation[]; forward?: PcbOperation[]; inverse?: PcbOperation[]; committed?: boolean; undoOperationIds?: string[] };
@@ -790,6 +792,25 @@ export function NewBoardScreen({ projectId }: { projectId: string }) {
   );
 }
 
+function EditorPager({ label, page, pageCount, total, start, visible, onPageChange }: {
+  label: string;
+  page: number;
+  pageCount: number;
+  total: number;
+  start: number;
+  visible: number;
+  onPageChange: (page: number) => void;
+}) {
+  return <div className="pcb-list-pager" aria-label={`${label} pages`}>
+    <span role="status">{total ? `${start + 1}–${start + visible} of ${total} ${label}` : `No matching ${label}`}</span>
+    {pageCount > 1 ? <div className="pcb-list-pager-actions">
+      <button type="button" className="pcb-tool" disabled={page === 0} onClick={() => onPageChange(page - 1)} aria-label={`Previous ${label}`}>Previous</button>
+      <span>Page {page + 1} of {pageCount}</span>
+      <button type="button" className="pcb-tool" disabled={page >= pageCount - 1} onClick={() => onPageChange(page + 1)} aria-label={`Next ${label}`}>Next</button>
+    </div> : null}
+  </div>;
+}
+
 export function PcbEditor({
   projectId,
   boardId,
@@ -885,7 +906,15 @@ export function PcbEditor({
   const [saveMode, setSaveMode] = useState<"auto" | "manual">("auto");
   const [resourceWarnings, setResourceWarnings] = useState<string[]>([]);
   const [newNet, setNewNet] = useState("");
+  const [netQuery, setNetQuery] = useState("");
+  const [netPage, setNetPage] = useState(0);
   const [issues, setIssues] = useState<ValidationIssue[]>([]);
+  const [issueQuery, setIssueQuery] = useState("");
+  const [issuePage, setIssuePage] = useState(0);
+  const deferredNetQuery = useDeferredValue(netQuery.trim().toLocaleLowerCase());
+  const deferredIssueQuery = useDeferredValue(issueQuery.trim().toLocaleLowerCase());
+  const matchingNets = useMemo(() => envelope?.board.nets.filter(net => net.name.toLocaleLowerCase().includes(deferredNetQuery)) ?? [], [envelope?.board.nets, deferredNetQuery]);
+  const matchingIssues = useMemo(() => issues.filter(issue => [issue.severity, issue.message_code, issue.human_message, ...(issue.entity_ids ?? [])].some(value => value.toLocaleLowerCase().includes(deferredIssueQuery))), [issues, deferredIssueQuery]);
   const [simulation, setSimulation] = useState<DcSimulationResult | null>(null);
   const [simulationState, setSimulationState] = useState<SimulationState>("idle");
   const [leftTab, setLeftTab] = useState<EditorPanelTab>("parts");
@@ -1312,6 +1341,8 @@ export function PcbEditor({
       nets: [...envelope.board.nets, { id, name, terminal_ids: [] }],
     });
     setActiveNetId(id);
+    setNetQuery("");
+    setNetPage(Math.floor(envelope.board.nets.length / EDITOR_LIST_PAGE_SIZE));
     setNewNet("");
     setError("");
   }
@@ -2736,6 +2767,8 @@ export function PcbEditor({
         <p>{error || "Loading board…"}</p>
       </main>
     );
+  const netResults = pagedResults(matchingNets, netPage);
+  const issueResults = pagedResults(matchingIssues, issuePage);
   const activeLayer = envelope.board.layers.find(
     (layer) => layer.id === activeCopperLayerId,
   );
@@ -2977,7 +3010,7 @@ export function PcbEditor({
           </button>
           <label className="pcb-grid-control">
             <span>Grid mm</span>
-            <input type="number" min="0.001" max="10" step="0.001" value={gridMm} onChange={event => setGridMm(event.target.value)} aria-label="Snap grid in millimetres" />
+            <input type="number" name="grid_mm" min="0.001" max="10" step="0.000001" value={gridMm} onChange={event => setGridMm(event.target.value)} aria-label="Snap grid in millimetres" />
           </label>
           <div className="pcb-zoom-controls" role="group" aria-label="Canvas zoom">
             <button className="pcb-tool" type="button" onClick={() => changeZoom(1 / 1.25)} aria-label="Zoom out" disabled={zoom <= 0.25}>−</button>
@@ -3055,8 +3088,9 @@ export function PcbEditor({
             Add
           </button>
         </form>
+        <input className="pcb-list-search" type="search" name="net_filter" autoComplete="off" aria-label="Search nets" placeholder="Find a net, e.g. GND…" value={netQuery} onChange={event => { setNetQuery(event.target.value); setNetPage(0); }} />
         <div className="pcb-net-list">
-          {envelope.board.nets.map((net) => (
+          {netResults.items.map((net) => (
             <button
               key={net.id}
               className={activeNetId === net.id ? "pcb-net active" : "pcb-net"}
@@ -3067,6 +3101,7 @@ export function PcbEditor({
             </button>
           ))}
         </div>
+        <EditorPager label="nets" {...netResults} visible={netResults.items.length} onPageChange={setNetPage} />
         {activeNet ? (
           <form
             className="pcb-net-edit"
@@ -3532,15 +3567,17 @@ export function PcbEditor({
             <p className="pcb-validation-summary" role="status">
               {issues.length} issue{issues.length === 1 ? "" : "s"} need attention. Copper faults glow red; connectivity work stays visible in green.
             </p>
+            <input className="pcb-list-search" type="search" name="issue_filter" autoComplete="off" aria-label="Search validation issues" placeholder="Find an issue, e.g. clearance…" value={issueQuery} onChange={event => { setIssueQuery(event.target.value); setIssuePage(0); }} />
             <ul className="pcb-issues">
-            {issues.map((issue, index) => (
-              <li key={`${issue.severity}-${issue.message_code}-${index}`}>
+            {issueResults.items.map((issue, index) => (
+              <li key={`${issue.severity}-${issue.message_code}-${issueResults.start + index}`}>
                 <button type="button" onClick={() => focusIssue(issue)}>
                   {issue.severity}: {issue.human_message}
                 </button>
               </li>
             ))}
             </ul>
+            <EditorPager label="issues" {...issueResults} visible={issueResults.items.length} onPageChange={setIssuePage} />
           </>
         ) : (
           <p>{validationState === "valid" ? pending.length ? "The current draft has no validation issues." : "The saved revision has no validation issues." : "Run validation to inspect the authoritative results."}</p>

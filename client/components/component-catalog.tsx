@@ -49,10 +49,12 @@ export function ComponentCatalog({ components, selectedType, onSelect }: Compone
       <label className="sr-only" htmlFor="component-catalog-search">Search components</label>
       <input
         id="component-catalog-search"
+        name="component_search"
         type="search"
+        autoComplete="off"
         value={query}
         onChange={(event) => setQuery(event.target.value)}
-        placeholder="Search parts"
+        placeholder="Find a part, e.g. resistor…"
       />
       <div className="pcb-catalog-results">
         {[...groups.entries()].map(([category, entries]) => (
