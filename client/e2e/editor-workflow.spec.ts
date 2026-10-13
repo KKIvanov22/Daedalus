@@ -663,6 +663,50 @@ test("stale local draft rebases across two browser contexts without losing eithe
   }
 });
 
+test("a rebased create-and-rename batch remains undoable after save", async ({ page, browser }) => {
+  const boardPath = await isolatedBoard(page);
+  const boardId = boardPath.split("/").at(-1);
+  const origin = new URL(test.info().project.use.baseURL as string).origin;
+  expect((await page.request.patch("/api/auth/preferences", { headers: { Origin: origin }, data: { save_mode: "manual" } })).status()).toBe(200);
+  await page.goto(boardPath);
+  await page.getByRole("tab", { name: "Nets" }).click();
+  await page.getByRole("textbox", { name: "New net name" }).fill("LOCAL_FIRST");
+  await page.getByRole("button", { name: "Add net" }).click();
+  await page.getByRole("textbox", { name: "Active net name" }).fill("LOCAL_RENAMED");
+  await page.getByRole("button", { name: "Rename", exact: true }).click();
+  await expect(page.getByRole("button", { name: "LOCAL_RENAMED", exact: true })).toBeVisible();
+
+  const secondContext = await browser.newContext({ baseURL: origin });
+  try {
+    await secondContext.addCookies(await page.context().cookies());
+    const other = await secondContext.newPage();
+    await other.goto(boardPath);
+    await other.getByRole("tab", { name: "Nets" }).click();
+    await other.getByRole("textbox", { name: "New net name" }).fill("REMOTE_NET");
+    await other.getByRole("button", { name: "Add net" }).click();
+    await other.getByRole("button", { name: "Save 1" }).click();
+    await expect(other.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+
+    const conflict = page.getByRole("alertdialog", { name: "Board revision conflict" });
+    if (!(await conflict.isVisible())) await page.getByRole("button", { name: "Save 2" }).click();
+    await expect(conflict).toBeVisible();
+    await conflict.getByRole("button", { name: "Apply my draft to latest" }).click();
+    await expect(conflict).toHaveCount(0);
+    await page.getByRole("button", { name: "Save 2" }).click();
+    await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(page.getByRole("button", { name: "LOCAL_RENAMED", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "REMOTE_NET", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Save 1" }).click();
+    await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+    const saved = (await (await page.request.get(`/api/boards/${boardId}`)).json()).board;
+    expect(saved.nets.map((net: { name: string }) => net.name)).toContain("REMOTE_NET");
+    expect(saved.nets.map((net: { name: string }) => net.name)).not.toContain("LOCAL_RENAMED");
+  } finally {
+    await secondContext.close();
+  }
+});
+
 test("reload keeps a stale draft guarded until its conflict is resolved", async ({ page, browser }) => {
   const boardPath = await isolatedBoard(page);
   const origin = new URL(test.info().project.use.baseURL as string).origin;

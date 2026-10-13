@@ -971,7 +971,7 @@ export function PcbEditor({
           // authoritative revision. Uncertain in-flight commits and stale
           // revisions must resolve through the commit/conflict path first.
           setUndo(draft?.operations.length && !recoveredAttempt && draft.baseRevisionId === value.revision_id
-            ? [rebasedDraftHistory(value.board, draft.operations)]
+            ? [rebasedDraftHistory(value.board, draft.board, draft.operations)]
             : []);
           setRedo([]);
           setActiveNetId(restored.board.nets[0]?.id ?? null);
@@ -2595,7 +2595,7 @@ export function PcbEditor({
       setEnvelope({ ...latest, board: result.board, connectivity: result.connectivity });
       // Old history snapshots refer to the stale revision. The replay itself is
       // one reversible local edit against the confirmed latest board.
-      setUndo([rebasedDraftHistory(latest.board, batch)]);
+      setUndo([rebasedDraftHistory(latest.board, result.board, batch)]);
       setRedo([]);
       setIssues(result.issues);
       setValidationState(result.issues.length ? "issues" : "valid");
