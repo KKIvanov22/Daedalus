@@ -52,6 +52,11 @@ async function request(path, options = {}, cookies = jar) {
   headers.set("Cookie", [...cookies].map(([name, value]) => `${name}=${value}`).join("; "));
   return fetch(new URL(path, base), { ...options, headers });
 }
+function assertPreviewMatchesCommit(preview, committed, description) {
+  assert.deepEqual({ ...preview.board, revision: committed.board.revision }, committed.board, `${description}: preview and committed canonical boards differ`);
+  assert.deepEqual(preview.connectivity, committed.connectivity, `${description}: preview and committed connectivity differ`);
+  assert.deepEqual(preview.issues, committed.issues, `${description}: preview and committed findings differ`);
+}
 const suffix = randomUUID().replaceAll("-", "");
 const registered = await request("/api/auth/register", {
   method: "POST",
@@ -117,12 +122,14 @@ const previewResponse = await request(`${boardPath}/preview`, {
   method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(initialDraft),
 });
 assert.equal(previewResponse.status, 200, "Draft preview failed");
-assert.ok((await previewResponse.json()).board.nets.some(net => net.id === netId));
+const previewed = await previewResponse.json();
+assert.ok(previewed.board.nets.some(net => net.id === netId));
 const commitBody = { ...initialDraft, client_commit_id: randomUUID() };
 const commitOptions = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(commitBody) };
 const committedResponse = await request(`${boardPath}/commits`, commitOptions);
 assert.equal(committedResponse.status, 201, "Board commit failed");
 const committed = await committedResponse.json();
+assertPreviewMatchesCommit(previewed, committed, "Net creation");
 assert.notEqual(committed.revision_id, created.revision_id);
 const repeatedResponse = await request(`${boardPath}/commits`, commitOptions);
 assert.equal(repeatedResponse.status, 201, "Idempotent commit retry failed");
@@ -167,16 +174,24 @@ const resistorFootprint = outlineCommit.board.footprint_definitions.find(item =>
 assert.ok(resistor && resistorFootprint, "Native board lacks its built-in resistor library");
 const componentId = randomUUID();
 const terminalIds = Object.fromEntries(resistorFootprint.pads.map(pad => [pad.id, randomUUID()]));
+const placeOperation = {
+  operation_id: randomUUID(), operation_version: 1, type: "place_component",
+  payload: { component_id: componentId, definition_id: resistor.id, footprint_id: resistorFootprint.id,
+    reference: "R1", position: { x: 10_000_000, y: 16_000_000 }, terminal_ids: terminalIds },
+};
+const placeDraft = { base_revision_id: outlineCommit.revision_id, operations: [placeOperation] };
+const placePreviewResponse = await request(`${boardPath}/preview`, {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(placeDraft),
+});
+assert.equal(placePreviewResponse.status, 200, "Component placement preview failed");
+const placePreview = await placePreviewResponse.json();
 const placeResponse = await request(`${boardPath}/commits`, {
   method: "POST", headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({ base_revision_id: outlineCommit.revision_id, client_commit_id: randomUUID(), operations: [{
-    operation_id: randomUUID(), operation_version: 1, type: "place_component",
-    payload: { component_id: componentId, definition_id: resistor.id, footprint_id: resistorFootprint.id,
-      reference: "R1", position: { x: 10_000_000, y: 16_000_000 }, terminal_ids: terminalIds },
-  }] }),
+  body: JSON.stringify({ ...placeDraft, client_commit_id: randomUUID() }),
 });
 assert.equal(placeResponse.status, 201, "Component placement failed");
 const placed = await placeResponse.json();
+assertPreviewMatchesCommit(placePreview, placed, "Component placement");
 assert.deepEqual(new Set(placed.board.terminals.filter(item => item.component_id === componentId).map(item => item.id)), new Set(Object.values(terminalIds)));
 let componentRevision = placed.revision_id;
 for (const [type, payload] of [
@@ -239,22 +254,24 @@ assert.equal((await (await request(boardPath)).json()).revision_id, zoneCommit.r
 const initialPreferencesResponse = await request("/api/auth/preferences");
 assert.equal(initialPreferencesResponse.status, 200, "Initial preferences failed to load");
 assert.equal(initialPreferencesResponse.headers.get("Cache-Control"), "no-store");
-assert.deepEqual(await initialPreferencesResponse.json(), { theme: null, save_mode: "auto" });
+const defaultPreferences = { theme: null, save_mode: "auto", grid_nm: 100_000, route_angle: "45" };
+assert.deepEqual(await initialPreferencesResponse.json(), defaultPreferences);
 const settingsResponse = await request("/api/auth/preferences", {
   method: "PATCH", headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({ theme: "dark", save_mode: "manual" }),
+  body: JSON.stringify({ theme: "dark", save_mode: "manual", grid_nm: 400_000, route_angle: "90" }),
 });
 assert.equal(settingsResponse.status, 200, "Account settings update failed");
-assert.deepEqual(await settingsResponse.json(), { theme: "dark", save_mode: "manual" });
+const updatedPreferences = { theme: "dark", save_mode: "manual", grid_nm: 400_000, route_angle: "90" };
+assert.deepEqual(await settingsResponse.json(), updatedPreferences);
 const reloadedPreferencesResponse = await request("/api/auth/preferences");
 assert.equal(reloadedPreferencesResponse.status, 200, "Account settings reload failed");
-assert.deepEqual(await reloadedPreferencesResponse.json(), { theme: "dark", save_mode: "manual" });
+assert.deepEqual(await reloadedPreferencesResponse.json(), updatedPreferences);
 const unknownSettingResponse = await request("/api/auth/preferences", {
   method: "PATCH", headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ unknown_setting: true }),
 });
 assert.equal(unknownSettingResponse.status, 422, "Unknown account settings must be rejected");
-assert.deepEqual(await (await request("/api/auth/preferences")).json(), { theme: "dark", save_mode: "manual" });
+assert.deepEqual(await (await request("/api/auth/preferences")).json(), updatedPreferences);
 assert.equal((await (await request(boardPath)).json()).revision_id, zoneCommit.revision_id, "Settings must not mutate board revisions");
 
 const copperZoneId = randomUUID();
@@ -291,4 +308,4 @@ const logout = await request("/api/auth/logout", { method: "POST" });
 assert.equal(logout.status, 204);
 applyCookies(logout);
 assert.equal(jar.size, 0);
-console.log("PASS: session recovery; board preview, commit, conflict, cutout and component edit/reload, keepout DRC, structural save gate, zone/net deletion; account settings; logout.");
+console.log("PASS: session recovery; board preview, commit, conflict, cutout and component edit/reload, keepout DRC, structural save gate, zone/net deletion; account editor settings; logout.");
