@@ -31,7 +31,7 @@ import {
 } from "@/lib/pcb-draft";
 import { PcbThreeView } from "@/components/pcb-three-view";
 import { ComponentCatalog } from "@/components/component-catalog";
-import { componentContains, deletedBoard, footprintBounds, movedBoard, placedBoard, transformedBoard, inverseOperations } from "./placement-geometry";
+import { catalogPlacementBoard, componentContains, deletedBoard, footprintBounds, movedBoard, placedBoard, transformedBoard, inverseOperations } from "./placement-geometry";
 import { overlappingDraftChanges } from "./board-conflicts";
 import { airwiresForBoard, type Airwire } from "./connectivity-airwires";
 import { enabledCopperLayers, isRouteJunction, snapRoutePoint, viaAtJunction } from "./route-snapping";
@@ -1565,12 +1565,6 @@ export function PcbEditor({
       reference = nextReference(envelope.board, prefix),
       componentId = uuid(),
       terminalIds = Object.fromEntries(footprint.payload.pads.map(pad => [pad.pad_id, uuid()]));
-    const copperLayers = envelope.board.layers.filter(layer => layer.enabled && layer.kind.startsWith("copper")).sort((a, b) => a.order - b.order);
-    const catalogPads = footprint.payload.pads.map(pad => ({
-      id: pad.pad_id, number: pad.number, local_position: { x: pad.x_nm, y: pad.y_nm },
-      size_x_nm: pad.size_x_nm, size_y_nm: pad.size_y_nm, drill_nm: pad.drill_nm,
-      copper_layer_ids: [...new Set(pad.copper_sides.map(side => side === "top" ? copperLayers[0]?.id : side === "bottom" ? copperLayers.at(-1)?.id : undefined).filter((id): id is string => Boolean(id)))],
-    }));
     const operations: PcbOperation[] = [
       ...(alreadyAvailable
         ? []
@@ -1602,23 +1596,8 @@ export function PcbEditor({
         },
       },
     ];
-    const board = {
-      ...envelope.board,
-      component_definitions: componentAvailable
-        ? envelope.board.component_definitions
-        : [
-            ...envelope.board.component_definitions,
-            { id: definitionId, generic_type: component.payload.generic_type, name: component.name, pins: component.payload.pins.map(pin => ({ id: pin.pin_id, number: pin.number, name: pin.name ?? "", electrical_type: pin.electrical_type ?? "passive" })) },
-          ],
-      footprint_definitions: footprintAvailable
-        ? envelope.board.footprint_definitions
-        : [
-            ...envelope.board.footprint_definitions,
-            { id: footprintId, name: footprint.payload.name, pads: catalogPads },
-          ],
-    };
     try {
-      enqueue(operations, placedBoard(board, { id: componentId, definition_id: definitionId, footprint_id: footprintId, reference, position, rotation_degrees: 0, side: "top", locked: false, value: component.name, properties: {} }, terminalIds));
+      enqueue(operations, catalogPlacementBoard(envelope.board, component, footprint, { id: componentId, definition_id: definitionId, footprint_id: footprintId, reference, position, rotation_degrees: 0, side: "top", fitted: true, locked: false, value: component.name, properties: {}, definition_version: 1, footprint_version: 1 }, terminalIds));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to place component.");
       return true;

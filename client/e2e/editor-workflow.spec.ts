@@ -317,6 +317,60 @@ test("draft validation reports an open net and retains the finding after save", 
   await expect(page.getByRole("button", { name: /Expected net is physically open/ })).toBeVisible();
 });
 
+test("project catalog placement previews and saves the same versioned component", async ({ page }) => {
+  const boardPath = await isolatedBoard(page);
+  const projectId = boardPath.split("/")[2];
+  const boardId = boardPath.split("/").at(-1);
+  const origin = new URL(test.info().project.use.baseURL as string).origin;
+  const headers = { Origin: origin };
+  expect((await page.request.patch("/api/auth/preferences", { headers, data: { save_mode: "manual" } })).status()).toBe(200);
+  const pinIds = [randomUUID(), randomUUID()];
+  const padIds = [randomUUID(), randomUUID()];
+  const definition = await page.request.post(`/api/projects/${projectId}/component-definitions`, {
+    headers,
+    data: { name: "Catalog display name", payload: {
+      generic_type: "connector", manufacturer: "Acme", mpn: "C-2",
+      pins: [
+        { pin_id: pinIds[0], number: "1", required: true },
+        { pin_id: pinIds[1], number: "2" },
+      ],
+    } },
+  });
+  expect(definition.status()).toBe(201);
+  const footprint = await page.request.post(`/api/projects/${projectId}/footprint-definitions`, {
+    headers,
+    data: { name: "Footprint display name", payload: { name: "Connector_2", pads: [
+      { pad_id: padIds[0], number: "1", x_nm: -1_000_000, y_nm: 0, size_x_nm: 1_000_000, size_y_nm: 1_000_000, copper_sides: ["top", "bottom"] },
+      { pad_id: padIds[1], number: "2", x_nm: 1_000_000, y_nm: 0, size_x_nm: 1_000_000, size_y_nm: 1_000_000, copper_sides: ["bottom"] },
+    ] } },
+  });
+  expect(footprint.status()).toBe(201);
+  const definitionId = (await definition.json()).component_definition_version_id;
+  const footprintId = (await footprint.json()).footprint_definition_version_id;
+  await page.goto(boardPath);
+  await page.getByRole("button", { name: "Library", exact: true }).click();
+  const canvas = page.getByRole("application", { name: "PCB editor canvas" });
+  const rect = await canvas.boundingBox();
+  expect(rect).not.toBeNull();
+  const previewResponse = page.waitForResponse(response => response.url().endsWith(`/api/boards/${boardId}/preview`) && response.request().method() === "POST");
+  await page.mouse.click(rect!.x + rect!.width / 2, rect!.y + rect!.height / 2);
+  const preview = await (await previewResponse).json();
+  const previewDefinition = preview.board.component_definitions.find((item: { id: string }) => item.id === definitionId);
+  const previewFootprint = preview.board.footprint_definitions.find((item: { id: string }) => item.id === footprintId);
+  expect(previewDefinition).toMatchObject({ id: definitionId, generic_type: "connector", name: "connector", manufacturer: "Acme", mpn: "C-2", version: 1 });
+  expect(previewDefinition.pins[0]).toMatchObject({ id: pinIds[0], required: true, electrical_type: "unspecified" });
+  expect(previewFootprint).toMatchObject({ id: footprintId, name: "Connector_2", version: 1 });
+  expect(preview.board.terminals).toHaveLength(2);
+  await page.getByRole("button", { name: /^Save [1-9]/ }).click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+  await page.reload();
+  const saved = (await (await page.request.get(`/api/boards/${boardId}`)).json()).board;
+  expect(saved.component_definitions.find((item: { id: string }) => item.id === definitionId)).toEqual(previewDefinition);
+  expect(saved.footprint_definitions.find((item: { id: string }) => item.id === footprintId)).toEqual(previewFootprint);
+  expect(saved.terminals).toEqual(preview.board.terminals);
+  await expect(page.getByRole("combobox", { name: "Selected component" }).locator("option")).toHaveCount(2);
+});
+
 test("component actions work without keyboard shortcuts and survive save", async ({ page }) => {
   const boardPath = await isolatedBoard(page);
   const boardId = boardPath.split("/").at(-1);

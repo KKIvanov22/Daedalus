@@ -1,4 +1,4 @@
-import type { CanonicalBoard, PointNm, PcbOperation } from "@/lib/contracts";
+import type { CanonicalBoard, PointNm, PcbOperation, ProjectComponentDefinitionVersion, ProjectFootprintDefinitionVersion } from "@/lib/contracts";
 import { outlineOperationPayload } from "./outline-operation.ts";
 
 export function inverseOperations(board: CanonicalBoard, operations: PcbOperation[]): PcbOperation[] | undefined {
@@ -99,6 +99,51 @@ export function placedBoard(board: CanonicalBoard, component: CanonicalBoard["co
     return { id: terminalIds[pad.id], component_id: component.id, pin_id: pin.id, pad_id: pad.id, net_id: null, position: terminalPosition(pad.local_position, component.position, component.rotation_degrees, component.side), radius_nm: Math.floor(Math.max(pad.size_x_nm, pad.size_y_nm) / 2), layer_ids: pad.copper_layer_ids ?? [] };
   });
   return { ...board, components: [...board.components, component], terminals: [...board.terminals, ...terminals] };
+}
+
+export function catalogPlacementBoard(
+  board: CanonicalBoard,
+  catalogComponent: ProjectComponentDefinitionVersion,
+  catalogFootprint: ProjectFootprintDefinitionVersion,
+  component: CanonicalBoard["components"][number],
+  terminalIds: Record<string, string>,
+): CanonicalBoard {
+  const definitionId = catalogComponent.component_definition_version_id;
+  const footprintId = catalogFootprint.footprint_definition_version_id;
+  const copper = board.layers
+    .filter(layer => layer.enabled && (layer.kind === "copper_signal" || layer.kind === "copper_plane"))
+    .sort((left, right) => left.order - right.order);
+  if (copper.length < 2) throw new Error("Board has no top and bottom copper layers.");
+  const bySide = { top: copper[0].id, bottom: copper[copper.length - 1].id };
+  const definitions: CanonicalBoard = {
+    ...board,
+    component_definitions: board.component_definitions.some(item => item.id === definitionId)
+      ? board.component_definitions
+      : [...board.component_definitions, {
+          id: definitionId, generic_type: catalogComponent.payload.generic_type,
+          name: catalogComponent.payload.generic_type,
+          manufacturer: catalogComponent.payload.manufacturer ?? null,
+          mpn: catalogComponent.payload.mpn ?? null,
+          category: "General", reference_prefix: "U", default_value: "", version: 1,
+          pins: catalogComponent.payload.pins.map(pin => ({
+            id: pin.pin_id, number: pin.number, name: pin.name ?? "",
+            electrical_type: pin.electrical_type ?? "unspecified", required: pin.required ?? false,
+          })),
+        }],
+    footprint_definitions: board.footprint_definitions.some(item => item.id === footprintId)
+      ? board.footprint_definitions
+      : [...board.footprint_definitions, {
+          id: footprintId, name: catalogFootprint.payload.name, version: 1,
+          pads: catalogFootprint.payload.pads.map(pad => ({
+            id: pad.pad_id, number: pad.number, terminal_number: pad.number,
+            local_position: { x: pad.x_nm, y: pad.y_nm },
+            size_x_nm: pad.size_x_nm, size_y_nm: pad.size_y_nm,
+            drill_nm: pad.drill_nm ?? null,
+            copper_layer_ids: pad.copper_sides.map(side => bySide[side as keyof typeof bySide]),
+          })),
+        }],
+  };
+  return placedBoard(definitions, component, terminalIds);
 }
 
 export function transformedBoard(board: CanonicalBoard, id: string, rotation: number, side: string): CanonicalBoard {

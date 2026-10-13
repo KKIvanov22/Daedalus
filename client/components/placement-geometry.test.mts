@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { inverseOperations, placedBoard } from "./placement-geometry.ts";
+import { catalogPlacementBoard, inverseOperations, placedBoard } from "./placement-geometry.ts";
 import type { CanonicalBoard, PcbOperation } from "../lib/contracts";
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -64,4 +64,38 @@ test("placement maps pad-number aliases once and rejects ambiguous pins", () => 
   assert.deepEqual(placed.terminals.map(terminal => terminal.pin_id), [uuid(8), uuid(9)]);
   before.component_definitions[0].pins![1].pad_number = "1";
   assert.throws(() => placedBoard(before, component, terminalIds), /exactly one terminal/);
+});
+
+test("catalog placement uses server materialization defaults and preserves required pins", () => {
+  const before = board();
+  before.layers = [
+    { id: uuid(20), order: 0, name: "Top", kind: "copper_signal", enabled: true },
+    { id: uuid(21), order: 1, name: "Bottom", kind: "copper_signal", enabled: true },
+  ];
+  const component = {
+    component_definition_id: uuid(2), component_definition_version_id: uuid(3), name: "Preferred display label", version: 4,
+    payload: { generic_type: "connector", manufacturer: "Acme", mpn: "P-2", pins: [
+      { pin_id: uuid(5), number: "1", required: true },
+      { pin_id: uuid(6), number: "2" },
+    ] },
+  };
+  const footprint = {
+    footprint_definition_id: uuid(7), footprint_definition_version_id: uuid(8), name: "Version label", version: 3,
+    payload: { name: "Connector_2", pads: [
+      { pad_id: uuid(9), number: "1", x_nm: -1, y_nm: 0, size_x_nm: 2, size_y_nm: 2, copper_sides: ["top", "bottom"] },
+      { pad_id: uuid(10), number: "2", x_nm: 1, y_nm: 0, size_x_nm: 2, size_y_nm: 2, copper_sides: ["bottom"] },
+    ] },
+  };
+  const instance = { id: uuid(11), definition_id: uuid(3), footprint_id: uuid(8), reference: "J1", position: { x: 20, y: 30 }, rotation_degrees: 0, side: "top", fitted: true, locked: false, value: "Preferred display label", properties: {}, definition_version: 1, footprint_version: 1 };
+  const placed = catalogPlacementBoard(before, component, footprint, instance, { [uuid(9)]: uuid(12), [uuid(10)]: uuid(13) });
+  assert.equal(placed.component_definitions[0].name, "connector");
+  assert.equal(placed.component_definitions[0].manufacturer, "Acme");
+  assert.equal(placed.component_definitions[0].mpn, "P-2");
+  assert.equal(placed.component_definitions[0].pins?.[0].required, true);
+  assert.equal(placed.component_definitions[0].pins?.[0].electrical_type, "unspecified");
+  assert.equal(placed.component_definitions[0].version, 1);
+  assert.equal(placed.footprint_definitions[0].name, "Connector_2");
+  assert.equal(placed.footprint_definitions[0].pads?.[0].terminal_number, "1");
+  assert.deepEqual(placed.terminals.map(terminal => terminal.layer_ids), [[uuid(20), uuid(21)], [uuid(21)]]);
+  assert.equal(before.component_definitions.length, 0);
 });
