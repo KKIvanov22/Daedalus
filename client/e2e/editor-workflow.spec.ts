@@ -191,6 +191,116 @@ test("settings persist and a net survives editor save and reload", async ({ page
   await expect(page.getByRole("button", { name: "BROWSER_QA_NET", exact: true })).toBeVisible();
 });
 
+test("canvas zone authoring saves a filled, holed zone and keeps edits reversible", async ({ page }) => {
+  const boardPath = await isolatedBoard(page);
+  const boardId = boardPath.split("/").at(-1);
+  const boardApi = `/api/boards/${boardId}`;
+  const origin = new URL(test.info().project.use.baseURL as string).origin;
+  expect((await page.request.patch("/api/auth/preferences", { headers: { Origin: origin }, data: { save_mode: "manual" } })).status()).toBe(200);
+  await page.goto(boardPath);
+  await page.getByRole("tab", { name: "Nets" }).click();
+  await page.getByRole("textbox", { name: "New net name" }).fill("ZONE_QA");
+  await page.getByRole("button", { name: "Add net" }).click();
+  await page.getByRole("button", { name: "Save 1" }).click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+
+  const canvas = page.getByRole("application", { name: "PCB editor canvas" });
+  const bounds = await canvas.boundingBox();
+  expect(bounds).not.toBeNull();
+  const scale = Math.min(bounds!.width, bounds!.height) * 0.8 / 20;
+  const clickAt = async (x: number, y: number) => canvas.click({ position: {
+    x: (bounds!.width - 20 * scale) / 2 + x * scale,
+    y: (bounds!.height - 20 * scale) / 2 + y * scale,
+  } });
+  await page.getByRole("button", { name: "Zone", exact: true }).click();
+  const editor = page.getByRole("region", { name: "Zone editor" });
+  await expect(editor).toBeVisible();
+  const accessibility = await new AxeBuilder({ page }).analyze();
+  expect(accessibility.violations.map(violation => ({ id: violation.id, targets: violation.nodes.map(node => node.target) }))).toEqual([]);
+  await clickAt(3, 3);
+  await canvas.press("Escape");
+  await expect(editor).toHaveCount(0);
+  expect((await (await page.request.get(boardApi)).json()).board.zones).toHaveLength(0);
+  await page.getByRole("button", { name: "Zone", exact: true }).click();
+  await expect(editor.getByRole("combobox", { name: "Zone net" })).not.toHaveValue("");
+  await editor.getByRole("checkbox", { name: "B.Cu" }).check();
+  await clickAt(3, 3); await clickAt(9, 3); await clickAt(9, 9); await clickAt(3, 9);
+  await editor.getByRole("button", { name: "Finish outline" }).click();
+  await editor.getByRole("button", { name: "Draw hole" }).click();
+  await clickAt(4, 4); await clickAt(5, 4); await clickAt(5, 5); await clickAt(4, 5);
+  await editor.getByRole("button", { name: "Finish hole" }).click();
+  await editor.getByRole("textbox", { name: "Zone clearance in millimetres" }).fill("0.3");
+  await editor.getByRole("textbox", { name: "Zone minimum thickness in millimetres" }).fill("0.2");
+  await editor.getByRole("textbox", { name: "Zone priority" }).fill("2");
+  await editor.getByRole("button", { name: "Queue zone", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Save 1" })).toBeVisible();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await page.getByRole("button", { name: "Save 1" }).click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+  const first = await (await page.request.get(boardApi)).json();
+  expect(first.board.zones).toHaveLength(1);
+  expect(first.board.zones[0].holes).toHaveLength(1);
+  expect(first.board.zones[0].layer_ids).toHaveLength(2);
+  expect(first.board.zones[0].clearance_nm).toBe(300_000);
+  expect(first.connectivity.zone_fills.some((fill: { zone_id: string; holes: unknown[] }) => fill.zone_id === first.board.zones[0].id && fill.holes.length === 1)).toBe(true);
+
+  await page.reload();
+  await page.getByRole("tab", { name: "Board" }).click();
+  await page.getByText("Find board object").click();
+  await page.getByLabel("Search by type, number, net, layer, or ID").fill("zone zone_qa");
+  await page.getByRole("button", { name: /Zone 1.*ZONE_QA.*F.Cu/ }).click();
+  const inspector = page.getByRole("region", { name: "Selected board object" });
+  await inspector.getByRole("button", { name: "Edit selected zone" }).click();
+  await editor.getByRole("textbox", { name: "Zone priority" }).fill("3");
+  await editor.getByRole("button", { name: "Queue zone update" }).click();
+  await expect(page.getByRole("button", { name: "Save 2" })).toBeVisible();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await page.getByRole("button", { name: "Save 2" }).click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+  const updated = await (await page.request.get(boardApi)).json();
+  expect(updated.board.zones[0].id).toBe(first.board.zones[0].id);
+  expect(updated.board.zones[0].priority).toBe(3);
+  expect(updated.board.zones[0].holes).toHaveLength(1);
+
+  await inspector.getByRole("button", { name: "Edit selected zone" }).click();
+  await page.getByRole("button", { name: "Fit", exact: true }).click();
+  page.once("dialog", dialog => dialog.accept());
+  await editor.getByRole("button", { name: "Redraw outline" }).click();
+  await clickAt(2, 2); await clickAt(10, 2); await clickAt(10, 10); await clickAt(2, 10);
+  await editor.getByRole("button", { name: "Finish outline" }).click();
+  await editor.getByRole("button", { name: "Draw hole" }).click();
+  await clickAt(4, 4); await clickAt(5, 4); await clickAt(5, 5); await clickAt(4, 5);
+  await editor.getByRole("button", { name: "Finish hole" }).click();
+  await editor.getByRole("button", { name: "Queue zone update" }).click();
+  await page.getByRole("button", { name: "Save 2" }).click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+  const redrawn = await (await page.request.get(boardApi)).json();
+  expect(redrawn.board.zones[0].id).toBe(first.board.zones[0].id);
+  expect(redrawn.board.zones[0].outline.vertices[0]).toEqual({ x: 2_000_000, y: 2_000_000 });
+  expect(redrawn.board.zones[0].holes).toHaveLength(1);
+
+  await page.getByRole("button", { name: "Zone", exact: true }).click();
+  await page.getByRole("button", { name: "Fit", exact: true }).click();
+  await editor.getByRole("combobox", { name: "Zone type" }).selectOption("keepout");
+  await clickAt(12, 12); await clickAt(16, 12); await clickAt(16, 16); await clickAt(12, 16);
+  await editor.getByRole("button", { name: "Finish outline" }).click();
+  await editor.getByRole("button", { name: "Queue zone", exact: true }).click();
+  await page.getByRole("button", { name: "Save 1" }).click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+  const withKeepout = await (await page.request.get(boardApi)).json();
+  const keepout = withKeepout.board.zones.find((zone: { keepout: boolean }) => zone.keepout);
+  expect(keepout?.net_id).toBeNull();
+  expect(withKeepout.connectivity.zone_fills.some((fill: { zone_id: string }) => fill.zone_id === keepout.id)).toBe(false);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Zone", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Zone editor" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+});
+
 test("an unsaved draft survives reload and remains undoable before saving", async ({ page }) => {
   const boardPath = await isolatedBoard(page);
   const boardId = boardPath.split("/").at(-1);

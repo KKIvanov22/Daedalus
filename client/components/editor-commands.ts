@@ -4,6 +4,7 @@ export const editorCommands = [
   { id: "tool.route", label: "Route copper", group: "Tools", shortcut: "" },
   { id: "tool.erase", label: "Erase track, via, or graphic", group: "Tools", shortcut: "E" },
   { id: "tool.via", label: "Place via", group: "Tools", shortcut: "" },
+  { id: "tool.zone", label: "Draw or edit copper zone", group: "Tools", shortcut: "" },
   { id: "tool.outline", label: "Edit outline", group: "Tools", shortcut: "" },
   { id: "tool.measure", label: "Measure distance", group: "Tools", shortcut: "" },
   { id: "board.save", label: "Save board revision", group: "Board", shortcut: "" },

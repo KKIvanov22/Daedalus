@@ -88,3 +88,18 @@ test("a rebased add-and-delete track does not generate a stale delete", () => {
   ].map((operation, index) => ({ ...operation, operation_id: `edit-${index}`, operation_version: 1 })) as PcbOperation[];
   assert.deepEqual(rebasedDraftHistory(latest, latest, operations).inverse, []);
 });
+
+test("a rebased zone replacement restores its original geometry with the same ID", () => {
+  const original = { id: "zone", net_id: "net", layer_ids: ["front"], outline: { vertices: [{ x: 1, y: 1 }, { x: 5, y: 1 }, { x: 5, y: 5 }, { x: 1, y: 5 }] }, holes: [], clearance_nm: 150, min_thickness_nm: 150, priority: 0, keepout: false };
+  const updated = { ...original, priority: 2 };
+  const latest = { components: [], terminals: [], traces: [], vias: [], nets: [], zones: [original], graphics: [], net_classes: [], component_definitions: [], footprint_definitions: [] } as unknown as CanonicalBoard;
+  const final = { ...latest, zones: [updated] } as CanonicalBoard;
+  const operations = [
+    { operation_id: "delete-zone", operation_version: 1, type: "delete_zone", payload: { zone_id: original.id } },
+    { operation_id: "add-zone", operation_version: 1, type: "add_zone", payload: { zone_id: original.id, net_id: original.net_id, layer_ids: original.layer_ids, outline: original.outline.vertices, holes: [], clearance_nm: original.clearance_nm, min_thickness_nm: original.min_thickness_nm, priority: updated.priority, keepout: false } },
+  ] as PcbOperation[];
+  const inverse = rebasedDraftHistory(latest, final, operations).inverse;
+  assert.deepEqual(inverse?.map(operation => operation.type), ["delete_zone", "add_zone"]);
+  assert.equal(inverse?.[1].payload.zone_id, original.id);
+  assert.equal(inverse?.[1].payload.priority, original.priority);
+});

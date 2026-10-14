@@ -55,13 +55,15 @@ import { rebasedDraftHistory } from "./rebased-history";
 import { confirmedSaveMode, loadEditorResources, withSavePreferenceWarning } from "./editor-resource-loading";
 import { PREFERENCES_INVALIDATION_KEY } from "../lib/preferences-invalidation";
 import { EDITOR_LIST_PAGE_SIZE, pagedResults } from "./paged-results";
+import { zoneGeometryIssue } from "./zone-authoring";
 
-type Tool = "select" | "route" | "place" | "via" | "graphic" | "measure" | "outline" | "erase";
+type Tool = "select" | "route" | "place" | "via" | "graphic" | "measure" | "outline" | "zone" | "erase";
 type HistoryItem = { board: CanonicalBoard; operations: PcbOperation[]; forward?: PcbOperation[]; inverse?: PcbOperation[]; committed?: boolean; undoOperationIds?: string[] };
 type DraftConflict = { latest: BoardEnvelope; overlappingIds: string[]; message?: string };
 type PanOffset = { x: number; y: number };
 type ViewMode = "2d" | "2_5d";
 type SelectionBox = { start: PointNm; end: PointNm };
+type ZoneDraft = { id: string | null; outline: PointNm[]; holes: PointNm[][]; ring: "outline" | "hole" | "ready"; currentHole: PointNm[] };
 type ValidationIssue = {
   human_message: string;
   category?: string;
@@ -186,6 +188,9 @@ function draw(
   hiddenLayerIds: ReadonlySet<string>,
   airwires: readonly Airwire[],
   zoneFills: NonNullable<BoardEnvelope["connectivity"]>["zone_fills"],
+  zoneDraft: ZoneDraft | null,
+  zoneKeepout: boolean,
+  zoneHover: PointNm | null,
   focusedPinId: string | null,
   preview: { point: PointNm; footprint: CanonicalBoard["footprint_definitions"][number]; rotation: number } | null,
 ) {
@@ -709,6 +714,45 @@ function draw(
     context.arc(p.x, p.y, 5, 0, Math.PI * 2);
     context.fill();
   }
+  if (zoneDraft) {
+    context.save();
+    context.strokeStyle = zoneKeepout ? "#ff897d" : "#ffd166";
+    context.fillStyle = zoneKeepout ? "rgba(255, 102, 79, .13)" : "rgba(255, 209, 102, .12)";
+    context.lineWidth = 2;
+    context.setLineDash([7, 5]);
+    const ring = zoneDraft.ring === "hole" ? zoneDraft.currentHole : zoneDraft.outline;
+    if (zoneDraft.outline.length >= 3) {
+      polygonPath(zoneDraft.outline);
+      context.fill();
+      context.stroke();
+    }
+    for (const hole of zoneDraft.holes) {
+      polygonPath(hole);
+      context.stroke();
+    }
+    if (ring.length) {
+      context.beginPath();
+      ring.forEach((vertex, index) => {
+        const p = point(vertex);
+        if (index) context.lineTo(p.x, p.y);
+        else context.moveTo(p.x, p.y);
+      });
+      if (zoneHover && zoneDraft.ring !== "ready") {
+        const p = point(zoneHover);
+        context.lineTo(p.x, p.y);
+      }
+      context.stroke();
+      context.setLineDash([]);
+      for (const vertex of ring) {
+        const p = point(vertex);
+        context.beginPath();
+        context.arc(p.x, p.y, 4, 0, Math.PI * 2);
+        context.fillStyle = "#fff";
+        context.fill();
+      }
+    }
+    context.restore();
+  }
 }
 
 export function NewBoardScreen({ projectId }: { projectId: string }) {
@@ -837,6 +881,7 @@ export function PcbEditor({
   const renderCanvasRef = useRef<(() => void) | null>(null);
   const previewFrameRef = useRef<number | null>(null);
   const graphicStart = useRef<PointNm | null>(null);
+  const zoneHover = useRef<PointNm | null>(null);
   const measureStart = useRef<PointNm | null>(null);
   const selectionDrag = useRef<PointNm | null>(null);
   const simulationRunRef = useRef(0);
@@ -860,6 +905,12 @@ export function PcbEditor({
   const [outlineVerticesText, setOutlineVerticesText] = useState("");
   const [outlineTextDirty, setOutlineTextDirty] = useState(false);
   const [tool, setTool] = useState<Tool>("select");
+  const [zoneDraft, setZoneDraft] = useState<ZoneDraft | null>(null);
+  const [zoneKeepout, setZoneKeepout] = useState(false);
+  const [zoneLayerIds, setZoneLayerIds] = useState<string[]>([]);
+  const [zoneClearanceMm, setZoneClearanceMm] = useState("");
+  const [zoneThicknessMm, setZoneThicknessMm] = useState("");
+  const [zonePriority, setZonePriority] = useState("0");
   const [componentType, setComponentType] = useState("resistor");
   const [placeFromCatalog, setPlaceFromCatalog] = useState(false);
   const [catalogComponents, setCatalogComponents] = useState<
@@ -1169,6 +1220,9 @@ export function PcbEditor({
         hiddenLayerIds,
         airwires,
         envelope.connectivity?.zone_fills,
+        zoneDraft,
+        zoneKeepout,
+        zoneHover.current,
         focusedPinId,
         previewPoint && previewFootprint && (tool === "place" || componentDrag.current) ? { point: previewPoint, footprint: previewFootprint, rotation: dragComponent?.rotation_degrees ?? 0 } : null,
       );
@@ -1210,6 +1264,8 @@ export function PcbEditor({
     viewMode,
     hiddenLayerIds,
     airwires,
+    zoneDraft,
+    zoneKeepout,
     focusedPinId,
   ]);
   useEffect(() => () => {
@@ -1239,6 +1295,13 @@ export function PcbEditor({
     }
   }, [tool]);
   useEffect(() => {
+    if (tool !== "zone") {
+      zoneHover.current = null;
+      setZoneDraft(null);
+      schedulePreviewRender();
+    }
+  }, [tool]);
+  useEffect(() => {
     const move = (event: globalThis.PointerEvent) => {
       const drag = panDrag.current;
       if (drag)
@@ -1264,6 +1327,7 @@ export function PcbEditor({
       setPreviewPoint(null);
       outlineDrag.current = null;
       outlinePreviewRef.current = null;
+      if (tool === "zone") setError("Zone drawing cancelled; no zone was queued.");
       setTool("select");
       if (routeStart.current || graphicStart.current) {
         routeStart.current = null;
@@ -1278,7 +1342,7 @@ export function PcbEditor({
     };
     window.addEventListener("keydown", cancelTransientTool);
     return () => window.removeEventListener("keydown", cancelTransientTool);
-  }, [measurement, commandPaletteOpen]);
+  }, [measurement, commandPaletteOpen, tool]);
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !envelope) return;
@@ -1720,6 +1784,70 @@ export function PcbEditor({
     );
     setError("Zone queued for removal.");
   }
+  function startZone(zone?: NonNullable<CanonicalBoard["zones"]>[number]) {
+    if (!envelope || conflict) return;
+    const board = envelope.board;
+    const copperLayers = enabledCopperLayers(board);
+    const selectedLayer = copperLayers.find(layer => layer.id === activeCopperLayerId) ?? copperLayers[0];
+    if (!selectedLayer) { setError("An enabled copper layer is required for a zone."); return; }
+    setZoneDraft(zone
+      ? { id: zone.id, outline: [...zone.outline.vertices], holes: zone.holes.map(hole => [...hole.vertices]), ring: "ready", currentHole: [] }
+      : { id: null, outline: [], holes: [], ring: "outline", currentHole: [] });
+    setZoneKeepout(zone?.keepout ?? false);
+    setZoneLayerIds(zone ? [...zone.layer_ids] : [selectedLayer.id]);
+    setHiddenLayerIds(current => new Set([...current].filter(id => !(zone?.layer_ids ?? [selectedLayer.id]).includes(id))));
+    setZoneClearanceMm(String((zone?.clearance_nm ?? board.constraints.min_clearance_nm) / NM_PER_MM));
+    setZoneThicknessMm(String((zone?.min_thickness_nm ?? board.constraints.min_trace_width_nm) / NM_PER_MM));
+    setZonePriority(String(zone?.priority ?? 0));
+    if (zone?.net_id) setActiveNetId(zone.net_id);
+    setViewMode("2d");
+    setTool("zone");
+    setShowMobileProperties(true);
+    setError(zone ? "Edit the zone polygon and properties, then queue the update." : "Click polygon vertices on the canvas, then finish the outline.");
+  }
+  function finishZoneRing() {
+    if (!envelope || !zoneDraft) return;
+    const holes = zoneDraft.ring === "hole" ? [...zoneDraft.holes, zoneDraft.currentHole] : zoneDraft.holes;
+    const issue = zoneGeometryIssue(envelope.board, zoneDraft.outline, holes);
+    if (issue) { setError(issue); return; }
+    setZoneDraft({ ...zoneDraft, holes, currentHole: [], ring: "ready" });
+    zoneHover.current = null;
+    setError(zoneDraft.ring === "hole" ? "Hole finished. Add another or queue the zone." : "Outline finished. Add holes or queue the zone.");
+  }
+  function queueZone() {
+    if (!envelope || !zoneDraft || zoneDraft.ring !== "ready" || conflict) return;
+    const board = envelope.board;
+    const issue = zoneGeometryIssue(board, zoneDraft.outline, zoneDraft.holes);
+    if (issue) { setError(issue); return; }
+    const copperIds = new Set(enabledCopperLayers(board).map(layer => layer.id));
+    if (!zoneLayerIds.length || zoneLayerIds.some(id => !copperIds.has(id))) { setError("Select at least one enabled copper layer."); return; }
+    if (!zoneKeepout && (!activeNetId || !board.nets.some(net => net.id === activeNetId))) { setError("Select a net for the copper zone."); return; }
+    if (!zoneClearanceMm.trim() || !zoneThicknessMm.trim() || !zonePriority.trim()) { setError("Enter clearance, minimum thickness, and priority."); return; }
+    const clearance_nm = Number(zoneClearanceMm) * NM_PER_MM;
+    const min_thickness_nm = Number(zoneThicknessMm) * NM_PER_MM;
+    const priority = Number(zonePriority);
+    if (!Number.isSafeInteger(clearance_nm) || clearance_nm < 0 || !Number.isSafeInteger(min_thickness_nm) || min_thickness_nm <= 0 || !Number.isSafeInteger(priority)) {
+      setError("Clearance and minimum thickness must be valid nanometre values; priority must be an integer.");
+      return;
+    }
+    const zoneId = zoneDraft.id ?? uuid();
+    const nextZone: NonNullable<CanonicalBoard["zones"]>[number] = {
+      id: zoneId, net_id: zoneKeepout ? null : activeNetId, layer_ids: zoneLayerIds,
+      outline: { vertices: zoneDraft.outline }, holes: zoneDraft.holes.map(vertices => ({ vertices })),
+      clearance_nm, min_thickness_nm, priority, keepout: zoneKeepout,
+    };
+    const payload = { zone_id: zoneId, net_id: nextZone.net_id, layer_ids: zoneLayerIds, outline: zoneDraft.outline,
+      holes: zoneDraft.holes, clearance_nm, min_thickness_nm, priority, keepout: zoneKeepout };
+    const operations: PcbOperation[] = [
+      ...(zoneDraft.id ? [{ operation_id: uuid(), operation_version: 1 as const, type: "delete_zone" as const, payload: { zone_id: zoneId } }] : []),
+      { operation_id: uuid(), operation_version: 1, type: "add_zone", payload },
+    ];
+    enqueue(operations, { ...board, zones: [...(board.zones ?? []).filter(zone => zone.id !== zoneId), nextZone] });
+    setSelectedBoardObject({ kind: "zone", id: zoneId });
+    setZoneDraft(null);
+    setTool("select");
+    setError(zoneDraft.id ? "Zone update queued; preview will verify the new fill." : "Zone queued; preview will verify the new fill.");
+  }
   function selectBoardObject(boardObject: BoardObjectSelection) {
     setSelectedBoardObject(boardObject);
     setSelectedComponentId(null);
@@ -1974,6 +2102,14 @@ export function PcbEditor({
   function continuePointerTool(point: PointNm) {
     if (!envelope || conflict) return;
     if (tool === "erase") return;
+    if (tool === "zone") {
+      if (!zoneDraft || zoneDraft.ring === "ready") { setError("Choose Edit outline or Draw hole before adding vertices."); return; }
+      const ring = zoneDraft.ring === "hole" ? zoneDraft.currentHole : zoneDraft.outline;
+      if (ring.some(vertex => vertex.x === point.x && vertex.y === point.y)) { setError("Choose a new vertex, then finish the polygon using the button."); return; }
+      setZoneDraft(zoneDraft.ring === "hole" ? { ...zoneDraft, currentHole: [...ring, point] } : { ...zoneDraft, outline: [...ring, point] });
+      setError(`${zoneDraft.ring === "hole" ? "Hole" : "Zone"} vertex ${ring.length + 1} added.`);
+      return;
+    }
     if (tool === "outline") { setError("Use the 2D canvas to edit outline vertices."); return; }
     if (tool === "measure") {
       if (!measureStart.current) { measureStart.current = point; setMeasurement(null); setError("Measurement: choose the end point."); }
@@ -2089,6 +2225,11 @@ export function PcbEditor({
   function pointerMove(event: PointerEvent<HTMLCanvasElement>) {
     const point = canvasPoint(event);
     if (!point) return;
+    if (tool === "zone" && zoneDraft?.ring !== "ready") {
+      zoneHover.current = point;
+      schedulePreviewRender();
+      return;
+    }
     if (tool === "outline" && outlineDrag.current && envelope) {
       const drag = outlineDrag.current;
       drag.current = point;
@@ -2268,7 +2409,7 @@ export function PcbEditor({
       ) {
         event.preventDefault();
         setViewMode((mode) => (mode === "2d" ? "2_5d" : "2d"));
-        if (tool === "erase") setTool("select");
+        if (tool === "erase" || tool === "zone") setTool("select");
         return;
       }
       if (!envelope || conflict || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -2758,13 +2899,14 @@ export function PcbEditor({
       case "tool.route": setTool("route"); break;
       case "tool.erase": activateEraser(); break;
       case "tool.via": setTool("via"); break;
+      case "tool.zone": startZone(); break;
       case "tool.outline": setViewMode("2d"); setTool("outline"); setLeftTab("board"); break;
       case "tool.measure": setMeasurement(null); setTool("measure"); break;
       case "board.save": void save(); break;
       case "board.validate": void validate(); break;
       case "history.undo": undoEdit(); break;
       case "history.redo": redoEdit(); break;
-      case "view.toggle3D": setViewMode(mode => mode === "2d" ? "2_5d" : "2d"); if (tool === "erase") setTool("select"); break;
+      case "view.toggle3D": setViewMode(mode => mode === "2d" ? "2_5d" : "2d"); if (tool === "erase" || tool === "zone") setTool("select"); break;
       case "view.fit": fitBoard(); break;
       case "view.zoomIn": changeZoom(1.25); break;
       case "view.zoomOut": changeZoom(1 / 1.25); break;
@@ -2979,6 +3121,14 @@ export function PcbEditor({
             Graphic
           </button>
           <button
+            className={tool === "zone" ? "pcb-tool active" : "pcb-tool"}
+            type="button"
+            aria-pressed={tool === "zone"}
+            onClick={() => startZone()}
+          >
+            Zone
+          </button>
+          <button
             className={tool === "outline" ? "pcb-tool active" : "pcb-tool"}
             aria-pressed={tool === "outline"}
             onClick={() => { setViewMode("2d"); setTool("outline"); setLeftTab("board"); }}
@@ -3014,7 +3164,7 @@ export function PcbEditor({
           <button
             className={viewMode === "2_5d" ? "pcb-tool active" : "pcb-tool"}
             aria-pressed={viewMode === "2_5d"}
-            onClick={() => { setViewMode((mode) => (mode === "2d" ? "2_5d" : "2d")); if (tool === "erase") setTool("select"); }}
+            onClick={() => { setViewMode((mode) => (mode === "2d" ? "2_5d" : "2d")); if (tool === "erase" || tool === "zone") setTool("select"); }}
           >
             {viewMode === "2d" ? "3D view" : "2D view"}
           </button>
@@ -3317,7 +3467,7 @@ export function PcbEditor({
         {tool === "place" && previewFootprint ? <p className="pcb-placement-hint">{previewFootprint.name} · {((footprintBounds(previewFootprint).maxX-footprintBounds(previewFootprint).minX)/NM_PER_MM).toFixed(1)} × {((footprintBounds(previewFootprint).maxY-footprintBounds(previewFootprint).minY)/NM_PER_MM).toFixed(1)} mm · Click or drop to place · Esc cancels</p> : viewMode === "2_5d" ? <p className="pcb-placement-hint">Drag a part to move · Drag empty space to orbit · Right-drag to pan · R rotate · F flip · L lock</p> : null}
         <p className="pcb-status" aria-live="polite">
           {error ||
-            `${tool === "route" ? "Route: click waypoints · V adds via at last waypoint · Esc finishes" : tool === "erase" ? "Erase: click a visible track, via, graphic, or zone edge · Undo restores it · Esc exits" : tool === "place" ? `Place ${componentType}: click a position` : tool === "via" ? "Place via: click a position" : tool === "graphic" ? "Graphic: click start and end points" : tool === "outline" ? "Outline: drag a vertex handle; edit vertices in Geometry" : tool === "measure" ? "Measure: click two points" : "Select tool · Ctrl-click copper beneath parts"} · ${activeLayer ? `Layer ${activeLayer.name} · ` : ""}Grid ${activeGridNm / NM_PER_MM} mm · Zoom ${Math.round(zoom * 100)}% · ${saving ? "Saving…" : autoSavePaused ? "Autosave paused" : pending.length ? saveMode === "auto" ? "Autosave pending" : "Unsaved draft" : "Saved"} · ${saveMode === "auto" ? "Autosave on" : "Manual save"}`}
+            `${tool === "route" ? "Route: click waypoints · V adds via at last waypoint · Esc finishes" : tool === "zone" ? "Zone: click polygon vertices · Finish outline · Add holes if needed · Queue zone · Esc cancels" : tool === "erase" ? "Erase: click a visible track, via, graphic, or zone edge · Undo restores it · Esc exits" : tool === "place" ? `Place ${componentType}: click a position` : tool === "via" ? "Place via: click a position" : tool === "graphic" ? "Graphic: click start and end points" : tool === "outline" ? "Outline: drag a vertex handle; edit vertices in Geometry" : tool === "measure" ? "Measure: click two points" : "Select tool · Ctrl-click copper beneath parts"} · ${activeLayer ? `Layer ${activeLayer.name} · ` : ""}Grid ${activeGridNm / NM_PER_MM} mm · Zoom ${Math.round(zoom * 100)}% · ${saving ? "Saving…" : autoSavePaused ? "Autosave paused" : pending.length ? saveMode === "auto" ? "Autosave pending" : "Unsaved draft" : "Saved"} · ${saveMode === "auto" ? "Autosave on" : "Manual save"}`}
         </p>
         {autoSavePaused ? <p className="pcb-status" role="alert">Autosave is paused for this draft. Resolve the issue or use Save to retry; your edits remain local.</p> : null}
       </section>
@@ -3361,9 +3511,36 @@ export function PcbEditor({
               {selectedGraphic ? <><dt>Layer</dt><dd>{envelope.board.layers.find(item => item.id === selectedGraphic.layer_id)?.name ?? "Unknown"}</dd><dt>Stroke</dt><dd>{selectedGraphic.stroke_width_nm / NM_PER_MM} mm</dd></> : null}
               {selectedZone ? <><dt>Layer</dt><dd>{selectedZone.layer_ids.map(id => envelope.board.layers.find(item => item.id === id)?.name ?? "Unknown").join(", ")}</dd><dt>Clearance</dt><dd>{selectedZone.clearance_nm / NM_PER_MM} mm</dd><dt>Minimum thickness</dt><dd>{selectedZone.min_thickness_nm / NM_PER_MM} mm</dd><dt>Priority</dt><dd>{selectedZone.priority}</dd></> : null}
             </dl>
+            {selectedZone ? <button className="pcb-tool" type="button" onClick={() => startZone(selectedZone)}>Edit selected zone</button> : null}
             <button className="pcb-tool" type="button" onClick={() => { if (selectedTrack) deleteTrack(selectedTrack.id); else if (selectedVia) deleteVia(selectedVia.id); else if (selectedGraphic) deleteGraphic(selectedGraphic.id); else if (selectedZone) deleteZone(selectedZone.id); setSelectedBoardObject(null); }}>Delete selected {selectedBoardObject?.kind}</button>
           </section>
         ) : null}
+        {tool === "zone" && zoneDraft ? <section className="pcb-zone-editor" aria-label="Zone editor">
+          <h2>{zoneDraft.id ? "Edit zone" : "New zone"}</h2>
+          <p>Click vertices on the 2D board. Finish each ring before queuing the zone. Escape cancels without changing the board.</p>
+          <label className="field"><span>Zone type</span><select aria-label="Zone type" value={zoneKeepout ? "keepout" : "copper"} onChange={event => setZoneKeepout(event.target.value === "keepout")}><option value="copper">Copper pour</option><option value="keepout">Copper keepout</option></select></label>
+          {!zoneKeepout ? <label className="field"><span>Net</span><select aria-label="Zone net" value={activeNetId ?? ""} onChange={event => setActiveNetId(event.target.value || null)}><option value="">Choose a net</option>{envelope.board.nets.map(net => <option key={net.id} value={net.id}>{net.name}</option>)}</select></label> : null}
+          <fieldset className="pcb-zone-layers"><legend>Copper layers</legend>{enabledCopperLayers(envelope.board).map(layer => <label key={layer.id}><input type="checkbox" checked={zoneLayerIds.includes(layer.id)} onChange={event => setZoneLayerIds(current => event.target.checked ? [...current, layer.id] : current.filter(id => id !== layer.id))} />{layer.name}</label>)}</fieldset>
+          <label className="field"><span>Clearance (mm)</span><input aria-label="Zone clearance in millimetres" inputMode="decimal" value={zoneClearanceMm} onChange={event => setZoneClearanceMm(event.target.value)} /></label>
+          <label className="field"><span>Minimum thickness (mm)</span><input aria-label="Zone minimum thickness in millimetres" inputMode="decimal" value={zoneThicknessMm} onChange={event => setZoneThicknessMm(event.target.value)} /></label>
+          <label className="field"><span>Priority</span><input aria-label="Zone priority" inputMode="numeric" value={zonePriority} onChange={event => setZonePriority(event.target.value)} /></label>
+          <p role="status">{zoneDraft.outline.length} outline vertices · {zoneDraft.holes.length} holes{zoneDraft.ring === "hole" ? ` · ${zoneDraft.currentHole.length} hole vertices` : ""}</p>
+          <div className="pcb-zone-actions">
+            {zoneDraft.ring === "ready" ? <>
+              <button type="button" className="pcb-tool" onClick={() => {
+                if (zoneDraft.outline.length && !window.confirm("Redraw this zone outline? Existing draft holes will also be cleared.")) return;
+                setZoneDraft({ ...zoneDraft, outline: [], holes: [], ring: "outline", currentHole: [] });
+              }}>Redraw outline</button>
+              <button type="button" className="pcb-tool" onClick={() => setZoneDraft({ ...zoneDraft, ring: "hole", currentHole: [] })}>Draw hole</button>
+            </> : <>
+              <button type="button" className="pcb-tool" disabled={!(zoneDraft.ring === "hole" ? zoneDraft.currentHole.length : zoneDraft.outline.length)} onClick={() => setZoneDraft(zoneDraft.ring === "hole" ? { ...zoneDraft, currentHole: zoneDraft.currentHole.slice(0, -1) } : { ...zoneDraft, outline: zoneDraft.outline.slice(0, -1) })}>Undo vertex</button>
+              <button type="button" className="pcb-tool" disabled={(zoneDraft.ring === "hole" ? zoneDraft.currentHole.length : zoneDraft.outline.length) < 3} onClick={finishZoneRing}>{zoneDraft.ring === "hole" ? "Finish hole" : "Finish outline"}</button>
+            </>}
+            <button type="button" className="pcb-tool" disabled={zoneDraft.ring !== "ready"} onClick={queueZone}>{zoneDraft.id ? "Queue zone update" : "Queue zone"}</button>
+            <button type="button" className="pcb-tool" onClick={() => setTool("select")}>Cancel zone</button>
+          </div>
+          {zoneDraft.ring === "ready" && zoneDraft.holes.length ? <ul className="pcb-zone-hole-list">{zoneDraft.holes.map((hole, index) => <li key={index}><span>Hole {index + 1} · {hole.length} vertices</span><button type="button" className="pcb-tool" onClick={() => setZoneDraft({ ...zoneDraft, holes: zoneDraft.holes.filter((_, holeIndex) => holeIndex !== index) })}>Remove hole {index + 1}</button></li>)}</ul> : null}
+        </section> : null}
         <h2>Geometry</h2>
         <div className="pcb-geometry">
           <label className="field">
