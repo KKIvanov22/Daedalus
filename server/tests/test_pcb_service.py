@@ -1,10 +1,12 @@
 import unittest
 from unittest.mock import Mock, patch
 from fastapi import HTTPException
+from sqlalchemy.exc import IntegrityError
 from server.api.routers.pcb import commit_board
 from server.schemas.pcb import CommitBoardRequest
 from server.services.pcb_service import CommitIdReuseError, PcbService, commit_request_hash
 from server.services.pcb_service import commit_is_structurally_safe
+from server.domain.commands import CommandError
 from server.domain.validation import Severity, ValidationCategory, ValidationReport, Violation
 import uuid
 from types import SimpleNamespace
@@ -45,6 +47,41 @@ class PcbServiceTests(unittest.TestCase):
             service.commit(board, base_id, commit_id, changed)
         self.assertEqual(db.scalar.call_count, 2)
         db.add_all.assert_not_called()
+        db.commit.assert_not_called()
+
+    def test_new_commit_rejects_operation_id_reused_in_another_revision(self):
+        canonical = rectangular_two_layer_board("board", 10_000_000, 10_000_000)
+        base_id, operation_id = uuid.uuid4(), uuid.uuid4()
+        board = SimpleNamespace(board_id=canonical.id, project_id=uuid.uuid4())
+        db = Mock()
+        db.scalar.side_effect = [board, None, operation_id]
+        service = PcbService(db)
+        service.revision_for_board = Mock(return_value=SimpleNamespace(revision_id=base_id, revision=1, canonical_payload=to_payload(canonical)))
+        operation = {"operation_id": str(operation_id), "operation_version": 1, "type": "create_net", "payload": {"net_id": str(uuid.uuid4()), "name": "VCC"}}
+
+        with self.assertRaisesRegex(CommandError, "Operation ID was already used"):
+            service.commit(board, base_id, uuid.uuid4(), [operation])
+        lookup = db.scalar.call_args_list[2].args[0]
+        self.assertIn("pcb_board_revision_operations.operation_id IN", str(lookup.compile(dialect=postgresql.dialect())))
+        db.add_all.assert_not_called()
+        db.commit.assert_not_called()
+
+    def test_operation_id_insert_race_rolls_back_and_returns_command_error(self):
+        canonical = rectangular_two_layer_board("board", 10_000_000, 10_000_000)
+        base_id = uuid.uuid4()
+        board = SimpleNamespace(board_id=canonical.id, project_id=uuid.uuid4(), current_revision=1)
+        db = Mock()
+        db.scalar.side_effect = [board, None, None]
+        duplicate = Exception("duplicate key")
+        duplicate.diag = SimpleNamespace(constraint_name="uq_pcb_revision_operation_id")
+        db.flush.side_effect = IntegrityError("INSERT", {}, duplicate)
+        service = PcbService(db)
+        service.revision_for_board = Mock(return_value=SimpleNamespace(revision_id=base_id, revision=1, canonical_payload=to_payload(canonical), source_format="daedalus", source_filename="native", import_report={}))
+        operation = {"operation_id": str(uuid.uuid4()), "operation_version": 1, "type": "create_net", "payload": {"net_id": str(uuid.uuid4()), "name": "VCC"}}
+
+        with self.assertRaisesRegex(CommandError, "Operation ID was already used"):
+            service.commit(board, base_id, uuid.uuid4(), [operation])
+        db.rollback.assert_called_once()
         db.commit.assert_not_called()
 
     def test_commit_request_hash_preserves_batch_order_but_not_object_key_order(self):

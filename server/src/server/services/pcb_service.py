@@ -7,6 +7,7 @@ import uuid
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from server.domain.board import Board
@@ -107,6 +108,14 @@ class PcbService:
         canonical = from_payload(current.canonical_payload)
         materialized_operations = self._materialize_catalog_operations(locked_board.project_id, canonical, operations)
         next_board = apply_operations(canonical, materialized_operations)
+        operation_ids = tuple(uuid.UUID(str(operation["operation_id"])) for operation in materialized_operations)
+        reused_operation = self.db.scalar(
+            select(PcbBoardRevisionOperation.operation_id)
+            .where(PcbBoardRevisionOperation.operation_id.in_(operation_ids))
+            .limit(1)
+        )
+        if reused_operation is not None:
+            raise CommandError("Operation ID was already used by a saved revision")
         next_board.revision = current.revision + 1
         report, connectivity = evaluate_editor_board(next_board)
         if not commit_is_structurally_safe(report): raise CommandError("Commit violates canonical board structure")
@@ -117,7 +126,15 @@ class PcbService:
         revision.operations = [PcbBoardRevisionOperation(operation_id=uuid.UUID(str(operation["operation_id"])), sequence=index, operation_type=str(operation["type"]), payload=operation["payload"]) for index, operation in enumerate(materialized_operations)]
         run = self._run(revision, report)
         locked_board.current_revision = next_board.revision
-        self.db.add_all((revision, run)); self.db.flush(); PcbArchiveService(self.db).enqueue(revision); self.db.commit(); self.db.refresh(revision); self.db.refresh(run)
+        try:
+            self.db.add_all((revision, run)); self.db.flush(); PcbArchiveService(self.db).enqueue(revision); self.db.commit()
+        except IntegrityError as error:
+            self.db.rollback()
+            constraint = getattr(getattr(error.orig, "diag", None), "constraint_name", None)
+            if constraint in {"uq_pcb_revision_operation_id", "pcb_board_revision_operations_pkey"}:
+                raise CommandError("Operation ID was already used by a saved revision") from error
+            raise
+        self.db.refresh(revision); self.db.refresh(run)
         return revision, run, connectivity
 
     def preview(self, board: PcbBoard, base_revision_id: uuid.UUID, operations: list[dict[str, Any]]) -> tuple[Board, ValidationReport, dict[str, object]]:

@@ -134,6 +134,14 @@ assert.notEqual(committed.revision_id, created.revision_id);
 const repeatedResponse = await request(`${boardPath}/commits`, commitOptions);
 assert.equal(repeatedResponse.status, 201, "Idempotent commit retry failed");
 assert.equal((await repeatedResponse.json()).revision_id, committed.revision_id);
+const reusedOperationResponse = await request(`${boardPath}/commits`, {
+  method: "POST", headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ base_revision_id: committed.revision_id, client_commit_id: randomUUID(), operations: [{
+    operation_id: createNet.operation_id, operation_version: 1, type: "rename_net",
+    payload: { net_id: netId, name: "QA_SIGNAL_RENAMED" },
+  }] }),
+});
+assert.equal(reusedOperationResponse.status, 422, "A new commit must not reuse an operation ID from a saved revision");
 const staleResponse = await request(`${boardPath}/commits`, {
   method: "POST", headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ ...initialDraft, client_commit_id: randomUUID() }),
