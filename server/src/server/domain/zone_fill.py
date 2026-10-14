@@ -9,8 +9,8 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 
-from shapely import set_precision, union_all
-from shapely.geometry import LineString, Point, Polygon as ShapePolygon
+from shapely import STRtree, set_precision, union_all
+from shapely.geometry import LineString, Point, Polygon as ShapePolygon, box
 from shapely.geometry.base import BaseGeometry
 
 from .board import Board, LayerKind, PadTerminal, Trace, Via, Zone
@@ -106,6 +106,11 @@ def filled_zones(board: Board) -> tuple[FilledZonePiece, ...]:
         shape = _copper(via)
         for layer_id in _via_layers(board, via):
             copper.setdefault(layer_id, []).append((via.net_id, shape))
+    copper_index = {
+        layer_id: STRtree([shape for _, shape in items])
+        for layer_id, items in copper.items()
+    }
+    maximum_net_clearance = max((board.constraints.min_clearance_nm, *net_clearance.values()))
     keepouts: dict[uuid.UUID, list[BaseGeometry]] = {}
     for keepout in board.keepouts:
         shape = _polygon(keepout.geometry)
@@ -130,8 +135,17 @@ def filled_zones(board: Board) -> tuple[FilledZonePiece, ...]:
             continue
         for layer_id in sorted(set(zone.layer_ids) & copper_layers, key=str):
             fill = shape.intersection(board_shape)
+            if fill.is_empty:
+                continue
             blockers: list[BaseGeometry] = list(keepouts.get(layer_id, ()))
-            for other_net, other_shape in copper.get(layer_id, ()):
+            # Query an expanded envelope before constructing expensive clearance
+            # buffers. The expansion is an upper bound for every foreign net.
+            search_radius = max(zone.clearance_nm, maximum_net_clearance) / NM_PER_MM
+            min_x, min_y, max_x, max_y = fill.bounds
+            search_area = box(min_x - search_radius, min_y - search_radius, max_x + search_radius, max_y + search_radius)
+            candidates = sorted(copper_index[layer_id].query(search_area)) if layer_id in copper_index else ()
+            for candidate in candidates:
+                other_net, other_shape = copper[layer_id][candidate]
                 if other_net != zone.net_id:
                     clearance = max(zone.clearance_nm, net_clearance.get(zone.net_id, 0), net_clearance.get(other_net, board.constraints.min_clearance_nm))
                     blockers.append(other_shape.buffer(clearance / NM_PER_MM))

@@ -73,6 +73,19 @@ class ConnectivityValidationTests(unittest.TestCase):
         self.assertGreaterEqual(pieces[0].geometry.bounds[0], 0.25)
         self.assertFalse(pieces[0].geometry.intersects(Point(5, 5)))
 
+    def test_zone_spatial_query_includes_remote_copper_with_net_class_clearance(self):
+        board = self.board()
+        ground, power = Net(uuid.uuid4(), "GND"), Net(uuid.uuid4(), "VCC")
+        high_clearance = NetClass(uuid.uuid4(), "High voltage", 200_000, 1_500_000, 700_000, 300_000)
+        board.nets = [ground, replace(power, class_id=high_clearance.id)]
+        board.net_classes = [high_clearance]
+        board.terminals = [replace(self.terminal(power.id, 5_000_000), position=Point2D(5_000_000, 2_000_000), radius_nm=200_000)]
+        board.zones = [Zone(uuid.uuid4(), ground.id, (self.layer.id,), Polygon((Point2D(1_000_000, 1_000_000), Point2D(4_000_000, 1_000_000), Point2D(4_000_000, 4_000_000), Point2D(1_000_000, 4_000_000))))]
+        pieces = filled_zones(board)
+        self.assertEqual(len(pieces), 1)
+        self.assertFalse(pieces[0].geometry.covers(Point(3.5, 2)))
+        self.assertTrue(pieces[0].geometry.covers(Point(3, 2)))
+
     def test_zone_priority_and_clearance_prevent_overlapping_foreign_pours(self):
         board = self.board(); ground, power = Net(uuid.uuid4(), "GND"), Net(uuid.uuid4(), "VCC")
         board.nets = [ground, power]
