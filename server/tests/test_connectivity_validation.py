@@ -1,12 +1,14 @@
 import unittest
 import uuid
 from dataclasses import replace
+from shapely.geometry import Point
 
 from server.domain.board import Board, Keepout, Layer, LayerKind, Net, NetClass, PadTerminal, Trace, Via, ViaType, Zone
 from server.domain.connectivity import analyze_connectivity, connectivity_payload
 from server.domain.geometry import LineSegment, Point2D, Polygon
 from server.domain.serialization import from_payload, to_payload
 from server.domain.validation import validate_board
+from server.domain.zone_fill import filled_zones
 
 
 class ConnectivityValidationTests(unittest.TestCase):
@@ -33,6 +35,92 @@ class ConnectivityValidationTests(unittest.TestCase):
         self.assertNotIn("open_net", [issue.code for issue in result.issues])
         self.assertTrue(any({left.id, right.id, trace.id}.issubset(island) for island in result.islands))
         self.assertTrue(any({str(left.id), str(right.id), str(trace.id)}.issubset(set(island)) for island in connectivity_payload(board)["islands"]))
+
+    def test_zone_fill_connects_same_net_pads_without_adding_false_shorts(self):
+        board = self.board(); net, foreign = Net(uuid.uuid4(), "GND"), Net(uuid.uuid4(), "VCC")
+        left, right = self.terminal(net.id, 2_000_000), self.terminal(net.id, 8_000_000)
+        blocker = self.terminal(foreign.id, 5_000_000)
+        board.nets = [Net(net.id, net.name, (left.id, right.id)), foreign]
+        board.terminals = [left, right, blocker]
+        board.zones = [Zone(uuid.uuid4(), net.id, (self.layer.id,), Polygon((Point2D(1_000_000, 500_000), Point2D(9_000_000, 500_000), Point2D(9_000_000, 2_000_000), Point2D(1_000_000, 2_000_000))))]
+        result = analyze_connectivity(board)
+        self.assertNotIn("open_net", [issue.code for issue in result.issues])
+        self.assertNotIn("short_nets", [issue.code for issue in result.issues])
+        self.assertTrue(any({left.id, right.id}.issubset(island) for island in result.islands))
+        self.assertFalse(any({blocker.id, left.id}.issubset(island) for island in result.islands))
+
+    def test_zone_hole_and_keepout_split_fill_into_distinct_islands(self):
+        board = self.board(); net = Net(uuid.uuid4(), "GND")
+        left, right = self.terminal(net.id, 2_000_000), self.terminal(net.id, 8_000_000)
+        board.nets = [Net(net.id, net.name, (left.id, right.id))]; board.terminals = [left, right]
+        board.zones = [Zone(uuid.uuid4(), net.id, (self.layer.id,), Polygon((Point2D(1_000_000, 500_000), Point2D(9_000_000, 500_000), Point2D(9_000_000, 1_500_000), Point2D(1_000_000, 1_500_000))))]
+        wall = Polygon((Point2D(4_500_000, 400_000), Point2D(5_500_000, 400_000), Point2D(5_500_000, 1_600_000), Point2D(4_500_000, 1_600_000)))
+        board.keepouts = [Keepout(uuid.uuid4(), (self.layer.id,), wall)]
+        pieces = filled_zones(board)
+        self.assertEqual(len(pieces), 2)
+        self.assertIn("open_net", [issue.code for issue in analyze_connectivity(board).issues])
+        payload = connectivity_payload(board)
+        self.assertEqual(len(payload["zone_fills"]), 2)
+        self.assertEqual({fill["id"] for fill in payload["zone_fills"]}, {str(piece.id) for piece in pieces})
+        self.assertEqual(payload, connectivity_payload(board), "Derived fill and island IDs must be deterministic")
+
+    def test_zone_fill_observes_cutout_and_board_edge_clearance(self):
+        board = self.board(); net = Net(uuid.uuid4(), "GND"); board.nets = [net]
+        board.cutouts = [Polygon((Point2D(4_000_000, 4_000_000), Point2D(6_000_000, 4_000_000), Point2D(6_000_000, 6_000_000), Point2D(4_000_000, 6_000_000)))]
+        board.zones = [Zone(uuid.uuid4(), net.id, (self.layer.id,), Polygon((Point2D(100_000, 100_000), Point2D(9_900_000, 100_000), Point2D(9_900_000, 9_900_000), Point2D(100_000, 9_900_000))))]
+        pieces = filled_zones(board)
+        self.assertEqual(len(pieces), 1)
+        self.assertGreaterEqual(pieces[0].geometry.bounds[0], 0.25)
+        self.assertFalse(pieces[0].geometry.intersects(Point(5, 5)))
+
+    def test_zone_priority_and_clearance_prevent_overlapping_foreign_pours(self):
+        board = self.board(); ground, power = Net(uuid.uuid4(), "GND"), Net(uuid.uuid4(), "VCC")
+        board.nets = [ground, power]
+        outline = Polygon((Point2D(1_000_000, 1_000_000), Point2D(9_000_000, 1_000_000), Point2D(9_000_000, 9_000_000), Point2D(1_000_000, 9_000_000)))
+        high = Zone(uuid.uuid4(), ground.id, (self.layer.id,), outline, priority=10)
+        low = Zone(uuid.uuid4(), power.id, (self.layer.id,), outline, priority=0)
+        board.zones = [low, high]
+        pieces = filled_zones(board)
+        self.assertEqual({piece.net_id for piece in pieces}, {ground.id})
+        self.assertNotIn("short_nets", [issue.code for issue in analyze_connectivity(board).issues])
+        board.zones = [replace(low, outline=Polygon((Point2D(8_000_000, 1_000_000), Point2D(9_000_000, 1_000_000), Point2D(9_000_000, 9_000_000), Point2D(8_000_000, 9_000_000)))), replace(high, outline=Polygon((Point2D(1_000_000, 1_000_000), Point2D(8_200_000, 1_000_000), Point2D(8_200_000, 9_000_000), Point2D(1_000_000, 9_000_000))))]
+        pieces = filled_zones(board)
+        self.assertEqual({piece.net_id for piece in pieces}, {ground.id, power.id})
+        self.assertGreaterEqual(min(piece.geometry.distance(next(other.geometry for other in pieces if other.net_id == ground.id)) for piece in pieces if piece.net_id == power.id), board.constraints.min_clearance_nm / 1_000_000)
+
+    def test_overlapping_zone_holes_and_non_copper_layers_are_structural_errors(self):
+        board = self.board(); net = Net(uuid.uuid4(), "GND"); board.nets = [net]
+        edge = Layer(uuid.uuid4(), 1, "Edge.Cuts", LayerKind.EDGE); board.layers.append(edge)
+        outline = Polygon((Point2D(1_000_000, 1_000_000), Point2D(9_000_000, 1_000_000), Point2D(9_000_000, 9_000_000), Point2D(1_000_000, 9_000_000)))
+        first = Polygon((Point2D(2_000_000, 2_000_000), Point2D(5_000_000, 2_000_000), Point2D(5_000_000, 5_000_000), Point2D(2_000_000, 5_000_000)))
+        second = Polygon((Point2D(4_000_000, 4_000_000), Point2D(6_000_000, 4_000_000), Point2D(6_000_000, 6_000_000), Point2D(4_000_000, 6_000_000)))
+        board.zones = [Zone(uuid.uuid4(), net.id, (edge.id,), outline, (first, second))]
+        codes = {issue.message_code for issue in validate_board(board).violations}
+        self.assertIn("invalid_zone_layer_reference", codes)
+        self.assertIn("invalid_zone_hole", codes)
+        self.assertEqual(filled_zones(board), ())
+
+    def test_multilayer_zone_only_connects_layers_through_a_via(self):
+        board = self.board(); back = Layer(uuid.uuid4(), 1, "B.Cu", LayerKind.COPPER_SIGNAL); board.layers.append(back)
+        net = Net(uuid.uuid4(), "GND")
+        front_pad = self.terminal(net.id, 2_000_000)
+        back_pad = replace(self.terminal(net.id, 8_000_000), layer_ids=(back.id,))
+        board.nets = [Net(net.id, net.name, (front_pad.id, back_pad.id))]; board.terminals = [front_pad, back_pad]
+        board.zones = [Zone(uuid.uuid4(), net.id, (self.layer.id, back.id), Polygon((Point2D(1_000_000, 500_000), Point2D(9_000_000, 500_000), Point2D(9_000_000, 1_500_000), Point2D(1_000_000, 1_500_000))))]
+        self.assertIn("open_net", [issue.code for issue in analyze_connectivity(board).issues])
+        board.vias = [Via(uuid.uuid4(), net.id, Point2D(5_000_000, 1_000_000), ViaType.THROUGH, 700_000, 300_000, self.layer.id, back.id)]
+        self.assertNotIn("open_net", [issue.code for issue in analyze_connectivity(board).issues])
+
+    def test_short_issue_references_canonical_zone_not_derived_piece(self):
+        board = self.board(); ground, power = Net(uuid.uuid4(), "GND"), Net(uuid.uuid4(), "VCC")
+        board.nets = [ground, power]
+        zone = Zone(uuid.uuid4(), ground.id, (self.layer.id,), Polygon((Point2D(1_000_000, 500_000), Point2D(9_000_000, 500_000), Point2D(9_000_000, 1_500_000), Point2D(1_000_000, 1_500_000))))
+        board.zones = [zone]
+        board.traces = [Trace(uuid.uuid4(), ground.id, self.layer.id, 200_000, (LineSegment(Point2D(2_000_000, 1_000_000), Point2D(3_000_000, 1_000_000)),))]
+        board.terminals = [replace(self.terminal(power.id, 2_100_000), position=Point2D(2_100_000, 1_000_000))]
+        short = next(issue for issue in analyze_connectivity(board).issues if issue.code == "short_nets")
+        self.assertIn(zone.id, short.entity_ids)
+        self.assertFalse(set(short.entity_ids) & {piece.id for piece in filled_zones(board)})
 
     def test_detects_net_terminal_mapping_mismatch(self):
         board = self.board(); net = Net(uuid.uuid4(), "LED")

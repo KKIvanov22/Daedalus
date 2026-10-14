@@ -10,6 +10,7 @@ from typing import Protocol
 
 from .board import Board, GraphicKind, LayerKind, PadTerminal, PinElectricalType, Trace, ViaType
 from .connectivity import analyze_connectivity, copper_bounds
+from .zone_fill import zone_geometry_valid
 from .geometry import BoundingBox, LineSegment, Point2D, Polygon, SpatialIndex, segments_intersect
 
 
@@ -127,7 +128,8 @@ class StructuralRule:
                 violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "zone_missing_net", "Copper zone requires a net", (zone.id,)))
             if zone.net_id is not None and zone.net_id not in nets:
                 violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_zone_net_reference", "Zone references a missing net", (zone.id,)))
-            if not zone.layer_ids or len(set(zone.layer_ids)) != len(zone.layer_ids) or any(layer_id not in layers for layer_id in zone.layer_ids):
+            zone_layers = [board.layer(layer_id) for layer_id in zone.layer_ids]
+            if not zone.layer_ids or len(set(zone.layer_ids)) != len(zone.layer_ids) or any(layer is None or layer.kind not in {LayerKind.COPPER_SIGNAL, LayerKind.COPPER_PLANE} or not layer.enabled for layer in zone_layers):
                 violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_zone_layer_reference", "Zone references invalid board layers", (zone.id,)))
             if zone.clearance_nm < 0 or zone.min_thickness_nm <= 0:
                 violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_zone_constraints", "Zone clearance or minimum thickness is invalid", (zone.id,)))
@@ -136,6 +138,8 @@ class StructuralRule:
             for hole in zone.holes:
                 if not hole.is_simple() or not all(zone.outline.contains(vertex) for vertex in hole.vertices) or any(segments_intersect(hole_edge, outline_edge) for hole_edge in hole.edges() for outline_edge in zone.outline.edges()):
                     violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_zone_hole", "Zone hole must be simple and lie strictly inside its zone", (zone.id,)))
+            if not zone_geometry_valid(zone):
+                violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_zone_hole", "Zone holes must not overlap or touch", (zone.id,)))
         for graphic in board.graphics:
             if graphic.layer_id not in layers or graphic.stroke_width_nm <= 0:
                 violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_graphic_reference", "Graphic references an invalid layer or stroke width", (graphic.id,)))

@@ -10,6 +10,7 @@ from typing import Any
 
 from .board import Board, ComponentDefinition, ComponentInstance, FootprintDefinition, Graphic, GraphicKind, LayerKind, Net, NetClass, PadDefinition, PadTerminal, PinDefinition, PinElectricalType, Trace, Via, ViaType, Zone
 from .geometry import LineSegment, Point2D, Polygon, segments_intersect
+from .zone_fill import zone_geometry_valid
 
 
 class CommandError(ValueError): pass
@@ -87,12 +88,14 @@ def _zone_polygon(value: Any, field: str) -> Polygon:
 def _validate_zone(board: Board, zone: Zone) -> None:
     if zone.net_id is None and not zone.keepout: raise CommandError("Copper zone requires a net")
     if zone.net_id is not None and board.net(zone.net_id) is None: raise CommandError("Zone net not found")
-    if not zone.layer_ids or len(set(zone.layer_ids)) != len(zone.layer_ids) or any(board.layer(layer_id) is None for layer_id in zone.layer_ids): raise CommandError("Zone layers are invalid")
+    zone_layers = [board.layer(layer_id) for layer_id in zone.layer_ids]
+    if not zone.layer_ids or len(set(zone.layer_ids)) != len(zone.layer_ids) or any(layer is None or layer.kind not in {LayerKind.COPPER_SIGNAL, LayerKind.COPPER_PLANE} or not layer.enabled for layer in zone_layers): raise CommandError("Zone layers must be enabled copper layers")
     if zone.clearance_nm < 0 or zone.min_thickness_nm <= 0: raise CommandError("Zone constraints are invalid")
     boundaries = (board.outline, *board.cutouts)
     if not zone.outline.is_simple() or not all(board.outline.contains(vertex) for vertex in zone.outline.vertices) or any(segments_intersect(zone_edge, boundary_edge) for zone_edge in zone.outline.edges() for boundary in boundaries for boundary_edge in boundary.edges()): raise CommandError("Zone outline must be simple and strictly inside the board")
     for hole in zone.holes:
         if not hole.is_simple() or not all(zone.outline.contains(vertex) for vertex in hole.vertices) or any(segments_intersect(hole_edge, outline_edge) for hole_edge in hole.edges() for outline_edge in zone.outline.edges()): raise CommandError("Zone hole must be simple and strictly inside its zone")
+    if not zone_geometry_valid(zone): raise CommandError("Zone holes must not overlap or touch")
 
 def _validate_graphic(board: Board, graphic: Graphic) -> None:
     if board.layer(graphic.layer_id) is None or graphic.stroke_width_nm <= 0: raise CommandError("Graphic layer or stroke width is invalid")

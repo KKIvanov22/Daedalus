@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from math import ceil, floor
 
 from .board import Board, PadTerminal, Trace, Via
 from .geometry import BoundingBox, SpatialIndex
+from .zone_fill import FilledZonePiece, copper_shape, filled_zones
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,9 +68,9 @@ def _trace_touches_via(trace: Trace, via: Via) -> bool:
     return any(segment.distance_to_point(via.position) <= (trace.width_nm + via.diameter_nm) / 2 for segment in trace.segments)
 
 
-def analyze_connectivity(board: Board) -> ConnectivityResult:
+def analyze_connectivity(board: Board, pieces: tuple[FilledZonePiece, ...] | None = None) -> ConnectivityResult:
     """Build copper islands and report expected opens and electrically touching nets."""
-    objects: list[tuple[uuid.UUID, Trace | PadTerminal | Via, set[uuid.UUID]]] = []
+    objects: list[tuple[uuid.UUID, Trace | PadTerminal | Via | FilledZonePiece, set[uuid.UUID]]] = []
     for terminal in board.terminals:
         objects.append((terminal.id, terminal, set(terminal.layer_ids)))
     for trace in board.traces:
@@ -80,10 +82,24 @@ def analyze_connectivity(board: Board) -> ConnectivityResult:
         if start is not None and end is not None:
             ordered = sorted((start.order, end.order))
             objects.append((via.id, via, {layer.id for layer in board.layers if ordered[0] <= layer.order <= ordered[1] and layer.kind.value.startswith("copper")}))
+    for piece in filled_zones(board) if pieces is None else pieces:
+        objects.append((piece.id, piece, {piece.layer_id}))
 
     union = _UnionFind([item[0] for item in objects])
+    copper_shapes = {identifier: copper_shape(item) for identifier, item, _ in objects if not isinstance(item, FilledZonePiece)} if any(isinstance(item, FilledZonePiece) for _, item, _ in objects) else {}
     index: dict[uuid.UUID, SpatialIndex] = {}
-    bounds_by_id = {identifier: copper_bounds(item) for identifier, item, _ in objects}
+    bounds_by_id = {
+        identifier: (
+            BoundingBox(
+                floor(item.geometry.bounds[0] * 1_000_000),
+                floor(item.geometry.bounds[1] * 1_000_000),
+                ceil(item.geometry.bounds[2] * 1_000_000),
+                ceil(item.geometry.bounds[3] * 1_000_000),
+            )
+            if isinstance(item, FilledZonePiece) else copper_bounds(item)
+        )
+        for identifier, item, _ in objects
+    }
     for ordinal, (identifier, item, layers) in enumerate(objects):
         for layer_id in layers:
             index.setdefault(layer_id, SpatialIndex()).insert(bounds_by_id[identifier], (ordinal, identifier, item))
@@ -93,7 +109,13 @@ def analyze_connectivity(board: Board) -> ConnectivityResult:
             for candidate_ordinal, candidate_id, candidate in index[layer_id].query(bounds_by_id[identifier]):
                 if candidate_ordinal >= ordinal or candidate_id in checked: continue
                 checked.add(candidate_id)
-                if isinstance(item, Trace) and isinstance(candidate, Trace): touch = _traces_touch(item, candidate)
+                if isinstance(item, FilledZonePiece) and isinstance(candidate, FilledZonePiece):
+                    touch = item.geometry.intersection(candidate.geometry).area > 0
+                elif isinstance(item, FilledZonePiece):
+                    touch = item.geometry.intersection(copper_shapes[candidate_id]).area > 0
+                elif isinstance(candidate, FilledZonePiece):
+                    touch = candidate.geometry.intersection(copper_shapes[identifier]).area > 0
+                elif isinstance(item, Trace) and isinstance(candidate, Trace): touch = _traces_touch(item, candidate)
                 elif isinstance(item, Trace) and isinstance(candidate, PadTerminal): touch = _trace_touches_terminal(item, candidate)
                 elif isinstance(candidate, Trace) and isinstance(item, PadTerminal): touch = _trace_touches_terminal(candidate, item)
                 elif isinstance(item, Trace) and isinstance(candidate, Via): touch = _trace_touches_via(item, candidate)
@@ -117,13 +139,32 @@ def analyze_connectivity(board: Board) -> ConnectivityResult:
         if len(expected) > 1 and len({island_of.get(identifier) for identifier in expected}) > 1:
             issues.append(ConnectivityIssue("open_net", tuple(expected), (net.id,)))
     net_by_entity = {identifier: item.net_id for identifier, item, _ in objects}
+    source_id_by_piece = {identifier: item.zone_id for identifier, item, _ in objects if isinstance(item, FilledZonePiece)}
     for island in islands:
         net_ids = {net_by_entity[identifier] for identifier in island if net_by_entity[identifier] is not None}
         if len(net_ids) > 1:
-            issues.append(ConnectivityIssue("short_nets", tuple(sorted(island, key=str)), tuple(sorted(net_ids, key=str))))
+            entity_ids = {source_id_by_piece.get(identifier, identifier) for identifier in island}
+            issues.append(ConnectivityIssue("short_nets", tuple(sorted(entity_ids, key=str)), tuple(sorted(net_ids, key=str))))
     return ConnectivityResult(islands, tuple(issues))
 
 
-def connectivity_payload(board: Board) -> dict[str, list[list[str]]]:
-    """Expose the authoritative copper-island partition for draft and saved views."""
-    return {"islands": [sorted(map(str, island)) for island in analyze_connectivity(board).islands]}
+def connectivity_payload(board: Board) -> dict[str, object]:
+    """Expose the authoritative island partition and derived copper for the canvas."""
+    pieces = filled_zones(board)
+    return {
+        "islands": [sorted(map(str, island)) for island in analyze_connectivity(board, pieces).islands],
+        "zone_fills": [
+            {
+                "id": str(piece.id),
+                "zone_id": str(piece.zone_id),
+                "net_id": str(piece.net_id),
+                "layer_id": str(piece.layer_id),
+                "outline": [{"x": round(x * 1_000_000), "y": round(y * 1_000_000)} for x, y in list(piece.geometry.exterior.coords)[:-1]],
+                "holes": [
+                    [{"x": round(x * 1_000_000), "y": round(y * 1_000_000)} for x, y in list(ring.coords)[:-1]]
+                    for ring in piece.geometry.interiors
+                ],
+            }
+            for piece in pieces
+        ],
+    }

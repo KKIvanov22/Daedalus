@@ -171,7 +171,17 @@ export type BoardEnvelope = {
   revision_id: string;
   revision: number;
   board: CanonicalBoard;
-  connectivity?: { islands: string[][] };
+  connectivity?: {
+    islands: string[][];
+    zone_fills?: Array<{
+      id: string;
+      zone_id: string;
+      net_id: string;
+      layer_id: string;
+      outline: PointNm[];
+      holes: PointNm[][];
+    }>;
+  };
   import_report?: {
     source_format: string;
     fidelity_warnings: string[];

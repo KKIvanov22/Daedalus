@@ -275,16 +275,27 @@ assert.deepEqual(await (await request("/api/auth/preferences")).json(), updatedP
 assert.equal((await (await request(boardPath)).json()).revision_id, zoneCommit.revision_id, "Settings must not mutate board revisions");
 
 const copperZoneId = randomUUID();
+const copperZoneOperation = {
+  operation_id: randomUUID(), operation_version: 1, type: "add_zone",
+  payload: { zone_id: copperZoneId, net_id: netId, layer_ids: [copperLayer.id],
+    outline: [{ x: 14_000_000, y: 4_000_000 }, { x: 16_000_000, y: 4_000_000 }, { x: 16_000_000, y: 6_000_000 }, { x: 14_000_000, y: 6_000_000 }] },
+};
+const copperZoneDraft = { base_revision_id: zoneCommit.revision_id, operations: [copperZoneOperation] };
+const copperZonePreviewResponse = await request(`${boardPath}/preview`, {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(copperZoneDraft),
+});
+assert.equal(copperZonePreviewResponse.status, 200, "Copper-zone preview failed");
+const copperZonePreview = await copperZonePreviewResponse.json();
+assert.equal(copperZonePreview.connectivity.zone_fills.filter(fill => fill.zone_id === copperZoneId).length, 1, "Copper-zone preview must include physical fill");
 const copperZoneResponse = await request(`${boardPath}/commits`, {
   method: "POST", headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({ base_revision_id: zoneCommit.revision_id, client_commit_id: randomUUID(), operations: [{
-    operation_id: randomUUID(), operation_version: 1, type: "add_zone",
-    payload: { zone_id: copperZoneId, net_id: netId, layer_ids: [copperLayer.id],
-      outline: [{ x: 14_000_000, y: 4_000_000 }, { x: 16_000_000, y: 4_000_000 }, { x: 16_000_000, y: 6_000_000 }, { x: 14_000_000, y: 6_000_000 }] },
-  }] }),
+  body: JSON.stringify({ ...copperZoneDraft, client_commit_id: randomUUID() }),
 });
 assert.equal(copperZoneResponse.status, 201, "Copper-zone commit failed");
-const copperZoneRevision = (await copperZoneResponse.json()).revision_id;
+const copperZoneCommit = await copperZoneResponse.json();
+assertPreviewMatchesCommit(copperZonePreview, copperZoneCommit, "Copper pour");
+const copperZoneRevision = copperZoneCommit.revision_id;
+assert.deepEqual((await (await request(boardPath)).json()).connectivity.zone_fills, copperZoneCommit.connectivity.zone_fills, "Reloaded zone fill differs from committed fill");
 const deleteNetOperation = { operation_id: randomUUID(), operation_version: 1, type: "delete_net", payload: { net_id: netId } };
 const deleteReferencedNet = await request(`${boardPath}/preview`, {
   method: "POST", headers: { "Content-Type": "application/json" },

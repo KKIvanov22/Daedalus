@@ -253,7 +253,7 @@ def _zones(
         imported.append(Zone(_id(namespace, "zone", str(index)), net_value.id, (layer_id,), polygon, clearance_nm=clearance_nm, min_thickness_nm=thickness_nm, priority=priority_value))
     warnings: list[str] = []
     if imported:
-        warnings.append(f"{len(imported)} copper zone outline(s) imported as declarative intent; KiCad filled polygons and thermal settings were not preserved.")
+        warnings.append(f"{len(imported)} copper zone outline(s) imported; pours are regenerated from the outline, not KiCad's filled polygons, and thermal settings were not preserved.")
     if skipped_keepouts:
         warnings.append(f"{skipped_keepouts} keepout zone(s) were not imported because KiCad per-object keepout rules cannot be represented faithfully.")
     if skipped_other:
@@ -333,7 +333,7 @@ def import_kicad_pcb(payload: bytes, *, source_name: str = "board.kicad_pcb") ->
             ImportFeature("blind_buried_microvias", "unsupported", "Non-through vias are reported and excluded from the editable board"),
             ImportFeature("board_geometry", "lossy" if approximated_curves else "partially_supported", "Closed Edge.Cuts lines, rectangles, polygons, arcs, and circles with cutouts"),
             ImportFeature("graphics", "partially_supported", "Root-level silkscreen line and rectangle graphics"),
-            ImportFeature("zones", "partially_supported", "Single-layer copper zone outlines and constraints; filled polygons, thermal settings, and keepout rules are not preserved"),
+            ImportFeature("zones", "partially_supported", "Single-layer copper zone outlines and constraints are regenerated as pours; KiCad's filled polygons, thermal settings, and keepout rules are not preserved"),
             ImportFeature("edge_curves", "lossy", "Edge.Cuts arcs and circles are bounded polygonal approximations; Bezier edges are rejected"),
             ImportFeature("complex_graphics", "unsupported", "Non-outline arcs and complex fabrication primitives"),
         ),

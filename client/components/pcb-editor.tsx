@@ -185,6 +185,7 @@ function draw(
   viewMode: ViewMode,
   hiddenLayerIds: ReadonlySet<string>,
   airwires: readonly Airwire[],
+  zoneFills: NonNullable<BoardEnvelope["connectivity"]>["zone_fills"],
   focusedPinId: string | null,
   preview: { point: PointNm; footprint: CanonicalBoard["footprint_definitions"][number]; rotation: number } | null,
 ) {
@@ -304,15 +305,23 @@ function draw(
     });
     context.restore();
   }
+  for (const fill of zoneFills ?? []) {
+    if (hiddenLayerIds.has(fill.layer_id)) continue;
+    context.beginPath();
+    appendPolygonPath(fill.outline);
+    for (const hole of fill.holes) appendPolygonPath(hole);
+    context.fillStyle = "rgba(255, 209, 102, .24)";
+    context.fill("evenodd");
+  }
   for (const zone of board.zones ?? []) {
     if (zone.layer_ids.every((layerId) => hiddenLayerIds.has(layerId))) continue;
     context.beginPath();
     appendPolygonPath(zone.outline.vertices);
     for (const hole of zone.holes) appendPolygonPath(hole.vertices);
-    context.fillStyle = zone.keepout
-      ? "rgba(255, 102, 79, .13)"
-      : "rgba(255, 209, 102, .12)";
-    context.fill("evenodd");
+    if (zone.keepout) {
+      context.fillStyle = "rgba(255, 102, 79, .13)";
+      context.fill("evenodd");
+    }
     context.strokeStyle = selectedBoardObject?.kind === "zone" && selectedBoardObject.id === zone.id ? "#f8fafc" : zone.keepout ? "#ee664f" : "#ffd166";
     context.setLineDash([5, 4]);
     context.lineWidth = 1.5;
@@ -1159,6 +1168,7 @@ export function PcbEditor({
         viewMode,
         hiddenLayerIds,
         airwires,
+        envelope.connectivity?.zone_fills,
         focusedPinId,
         previewPoint && previewFootprint && (tool === "place" || componentDrag.current) ? { point: previewPoint, footprint: previewFootprint, rotation: dragComponent?.rotation_degrees ?? 0 } : null,
       );

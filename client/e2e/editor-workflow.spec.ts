@@ -75,14 +75,26 @@ test("KiCad import opens an editable board and preserves a committed change", as
   await page.getByRole("button", { name: "Import board" }).click();
   await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/boards/[a-f0-9-]+$`));
   const boardId = new URL(page.url()).pathname.split("/").at(-1);
-  const imported = (await (await page.request.get(`/api/boards/${boardId}`)).json()).board;
+  const importedEnvelope = await (await page.request.get(`/api/boards/${boardId}`)).json();
+  const imported = importedEnvelope.board;
   expect(imported.components).toHaveLength(1);
   expect(imported.traces).toHaveLength(1);
   expect(imported.zones).toHaveLength(1);
+  expect(importedEnvelope.connectivity.zone_fills.filter((fill: { zone_id: string }) => fill.zone_id === imported.zones[0].id)).toHaveLength(1);
   expect(imported.outline.vertices.length).toBeGreaterThan(5);
   expect(imported.nets.map((net: { name: string }) => net.name)).toContain("VCC");
   expect(imported.nets.map((net: { name: string }) => net.name)).toContain("Réseau");
   await expect(page.getByRole("application", { name: "PCB editor canvas" })).toBeVisible();
+  const zoneCanvas = page.getByRole("application", { name: "PCB editor canvas" });
+  await expect.poll(() => zoneCanvas.evaluate((element) => {
+    const canvas = element as HTMLCanvasElement;
+    const rect = canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const scale = Math.min(rect.width, rect.height) * 0.8 / 10_000_000;
+    const x = (rect.width - 10_000_000 * scale) / 2 + 3_300_000 * scale;
+    const y = (rect.height - 10_000_000 * scale) / 2 + 3_300_000 * scale;
+    return canvas.getContext("2d")?.getImageData(Math.round(x * dpr), Math.round(y * dpr), 1, 1).data[0] ?? 0;
+  })).toBeGreaterThan(50);
   await page.getByRole("tab", { name: "Board" }).click();
   await expect(page.getByRole("region", { name: "Import fidelity report" })).toContainText("board geometry");
   await expect(page.getByRole("region", { name: "Import fidelity report" })).toContainText("copper zone outline");
