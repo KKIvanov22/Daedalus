@@ -25,7 +25,7 @@ class PcbServiceTests(unittest.TestCase):
         service = PcbService(db)
         service.revision_for_board = Mock(return_value=current)
 
-        self.assertEqual(service.commit(stale_board, base_id, commit_id, []), (existing, run))
+        self.assertEqual(service.commit(stale_board, base_id, commit_id, []), (existing, run, None))
         service.revision_for_board.assert_called_once_with(locked_board)
         lock_query = db.scalar.call_args_list[0].args[0]
         self.assertIn("FOR UPDATE", str(lock_query.compile(dialect=postgresql.dialect())))
@@ -70,7 +70,7 @@ class PcbServiceTests(unittest.TestCase):
         service = PcbService(db)
         service.revision_for_board = Mock(return_value=SimpleNamespace(revision_id=uuid.uuid4()))
 
-        self.assertEqual(service.commit(board, base_id, commit_id, [operation]), (existing, run))
+        self.assertEqual(service.commit(board, base_id, commit_id, [operation]), (existing, run, None))
         db.get.assert_called_once()
         db.scalar.side_effect = [board, existing]
         changed = {**operation, "payload": {**operation["payload"], "name": "GND"}}
@@ -127,9 +127,10 @@ class PcbServiceTests(unittest.TestCase):
         service.revision_for_board = Mock(return_value=SimpleNamespace(revision_id=revision_id, revision=1, canonical_payload=to_payload(canonical)))
         board = SimpleNamespace(project_id=uuid.uuid4())
         operation = {"operation_id": str(uuid.uuid4()), "operation_version": 1, "type": "create_net", "payload": {"net_id": str(uuid.uuid4()), "name": "VCC"}}
-        preview, report = service.preview(board, revision_id, [operation])
+        preview, report, connectivity = service.preview(board, revision_id, [operation])
         self.assertEqual(preview.nets[0].name, "VCC")
         self.assertEqual(preview.revision, 1)
         self.assertEqual(report.board_id, canonical.id)
+        self.assertIn("islands", connectivity)
         db.add_all.assert_not_called()
         db.commit.assert_not_called()

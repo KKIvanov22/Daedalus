@@ -13,7 +13,7 @@ from server.domain.board import Board
 from server.domain.commands import CommandError, apply_operations
 from server.domain.serialization import CanonicalPayloadError, from_payload, to_payload
 from server.domain.templates import rectangular_two_layer_board
-from server.domain.validation import Severity, ValidationCategory, ValidationReport, validate_board
+from server.domain.validation import Severity, ValidationCategory, ValidationReport, evaluate_editor_board, validate_board
 from server.importers.kicad import ImportReport, import_kicad_pcb
 from server.models import PcbBoard, PcbBoardRevision, PcbBoardRevisionOperation, ValidationRun, ValidationViolation
 from server.services.pcb_catalog_service import PcbCatalogService
@@ -68,7 +68,7 @@ class PcbService:
         self.db.add_all((persisted, revision, run)); self.db.flush(); PcbArchiveService(self.db).enqueue(revision); self.db.commit(); self.db.refresh(persisted); self.db.refresh(revision); self.db.refresh(run)
         return persisted, revision, run
 
-    def commit(self, board: PcbBoard, base_revision_id: uuid.UUID, client_commit_id: uuid.UUID, operations: list[dict[str, Any]]) -> tuple[PcbBoardRevision, ValidationRun]:
+    def commit(self, board: PcbBoard, base_revision_id: uuid.UUID, client_commit_id: uuid.UUID, operations: list[dict[str, Any]]) -> tuple[PcbBoardRevision, ValidationRun, dict[str, object] | None]:
         # Serialize writers before checking either the idempotency key or the
         # base revision. A stale ORM instance must not let two writers both
         # allocate the same next revision number.
@@ -102,13 +102,13 @@ class PcbService:
                 ): raise CommitIdReuseError()
             run = self.db.scalar(select(ValidationRun).where(ValidationRun.board_revision_id == existing.revision_id).order_by(ValidationRun.created_at.desc()))
             if run is None: raise CommandError("Existing commit has no validation result")
-            return existing, run
+            return existing, run, None
         if current.revision_id != base_revision_id: raise StaleRevisionError(current.revision_id)
         canonical = from_payload(current.canonical_payload)
         materialized_operations = self._materialize_catalog_operations(locked_board.project_id, canonical, operations)
         next_board = apply_operations(canonical, materialized_operations)
         next_board.revision = current.revision + 1
-        report = validate_board(next_board)
+        report, connectivity = evaluate_editor_board(next_board)
         if not commit_is_structurally_safe(report): raise CommandError("Commit violates canonical board structure")
         # Import provenance is revision-bound evidence. Keep it with descendants
         # so a user can still inspect fidelity limitations after editing an import.
@@ -118,9 +118,9 @@ class PcbService:
         run = self._run(revision, report)
         locked_board.current_revision = next_board.revision
         self.db.add_all((revision, run)); self.db.flush(); PcbArchiveService(self.db).enqueue(revision); self.db.commit(); self.db.refresh(revision); self.db.refresh(run)
-        return revision, run
+        return revision, run, connectivity
 
-    def preview(self, board: PcbBoard, base_revision_id: uuid.UUID, operations: list[dict[str, Any]]) -> tuple[Board, ValidationReport]:
+    def preview(self, board: PcbBoard, base_revision_id: uuid.UUID, operations: list[dict[str, Any]]) -> tuple[Board, ValidationReport, dict[str, object]]:
         current = self.revision_for_board(board)
         if current is None: raise CommandError("Board has no current revision")
         if current.revision_id != base_revision_id: raise StaleRevisionError(current.revision_id)
@@ -129,8 +129,8 @@ class PcbService:
             materialized = self._materialize_catalog_operations(board.project_id, canonical, operations)
             canonical = apply_operations(canonical, materialized)
             canonical.revision = current.revision
-        report = validate_board(canonical)
-        return canonical, report
+        report, connectivity = evaluate_editor_board(canonical)
+        return canonical, report, connectivity
 
     def _run(self, revision: PcbBoardRevision, report: ValidationReport) -> ValidationRun:
         run = ValidationRun(board_revision=revision)

@@ -161,7 +161,7 @@ def commit_board(board_id: uuid.UUID, body: CommitBoardRequest, current_user: Cu
     service = PcbService(db); board = service.board_for_owner(board_id, current_user.user_id)
     if board is None: raise HTTPException(status.HTTP_404_NOT_FOUND, "Board not found")
     try:
-        revision, run = service.commit(board, body.base_revision_id, body.client_commit_id, [operation.model_dump(mode="json") for operation in body.operations])
+        revision, run, connectivity = service.commit(board, body.base_revision_id, body.client_commit_id, [operation.model_dump(mode="json") for operation in body.operations])
     except StaleRevisionError as error:
         raise HTTPException(status.HTTP_409_CONFLICT, {"reason": "stale_revision", "base_revision_id": str(body.base_revision_id), "current_revision_id": str(error.current_revision_id)}) from error
     except CommitIdReuseError as error:
@@ -169,7 +169,7 @@ def commit_board(board_id: uuid.UUID, body: CommitBoardRequest, current_user: Cu
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
     except (CommandError, ValueError) as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(error)) from error
-    return {"board_id": str(board.board_id), "revision_id": str(revision.revision_id), "revision": revision.revision, "board": revision.canonical_payload, "connectivity": connectivity_payload(from_payload(revision.canonical_payload)), "validation_run_id": str(run.validation_run_id), "issues": [item.payload for item in run.violations]}
+    return {"board_id": str(board.board_id), "revision_id": str(revision.revision_id), "revision": revision.revision, "board": revision.canonical_payload, "connectivity": connectivity if connectivity is not None else connectivity_payload(from_payload(revision.canonical_payload)), "validation_run_id": str(run.validation_run_id), "issues": [item.payload for item in run.violations]}
 
 
 @router.post("/boards/{board_id}/preview")
@@ -177,12 +177,12 @@ def preview_board(board_id: uuid.UUID, body: PreviewBoardRequest, current_user: 
     service = PcbService(db); board = service.board_for_owner(board_id, current_user.user_id)
     if board is None: raise HTTPException(status.HTTP_404_NOT_FOUND, "Board not found")
     try:
-        canonical, report = service.preview(board, body.base_revision_id, [operation.model_dump(mode="json") for operation in body.operations])
+        canonical, report, connectivity = service.preview(board, body.base_revision_id, [operation.model_dump(mode="json") for operation in body.operations])
     except StaleRevisionError as error:
         raise HTTPException(status.HTTP_409_CONFLICT, {"reason": "stale_revision", "base_revision_id": str(body.base_revision_id), "current_revision_id": str(error.current_revision_id)}) from error
     except (CommandError, ValueError) as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(error)) from error
-    return {"base_revision_id": str(body.base_revision_id), "board": to_payload(canonical), "connectivity": connectivity_payload(canonical), "issues": [to_payload(item) for item in report.violations]}
+    return {"base_revision_id": str(body.base_revision_id), "board": to_payload(canonical), "connectivity": connectivity, "issues": [to_payload(item) for item in report.violations]}
 
 @router.post("/boards/{board_id}/validate", status_code=status.HTTP_202_ACCEPTED)
 def validate(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession):

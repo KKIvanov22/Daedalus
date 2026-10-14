@@ -9,8 +9,8 @@ from math import cos, radians, sin
 from typing import Protocol
 
 from .board import Board, GraphicKind, LayerKind, PadTerminal, PinElectricalType, Trace, ViaType
-from .connectivity import analyze_connectivity, copper_bounds
-from .zone_fill import zone_geometry_valid
+from .connectivity import ConnectivityResult, analyze_connectivity, connectivity_payload, copper_bounds
+from .zone_fill import filled_zones, zone_geometry_valid
 from .geometry import BoundingBox, LineSegment, Point2D, Polygon, SpatialIndex, segments_intersect
 
 
@@ -171,9 +171,9 @@ class StructuralRule:
 
 class ConnectivityRule:
     rule_id = "CONNECTIVITY.PHYSICAL_LOGICAL"; category = ValidationCategory.CONNECTIVITY
-    def evaluate(self, board: Board) -> list[Violation]:
+    def evaluate(self, board: Board, analysis: ConnectivityResult | None = None) -> list[Violation]:
         result: list[Violation] = []
-        for issue in analyze_connectivity(board).issues:
+        for issue in (analysis if analysis is not None else analyze_connectivity(board)).issues:
             code = issue.code
             result.append(Violation(self.rule_id, self.category, Severity.ERROR, code, "Expected net is physically open" if code == "open_net" else "Copper electrically connects multiple nets", issue.entity_ids, evidence={"net_ids": ",".join(map(str, issue.net_ids))}))
         return result
@@ -375,5 +375,16 @@ class ErcRule:
 DEFAULT_RULES: tuple[ValidationRule, ...] = (StructuralRule(), ConnectivityRule(), DrcRule(), ErcRule())
 
 
-def validate_board(board: Board, rules: tuple[ValidationRule, ...] = DEFAULT_RULES) -> ValidationReport:
-    return ValidationReport(board.id, board.revision, tuple(violation for rule in rules for violation in rule.evaluate(board)))
+def validate_board(board: Board, rules: tuple[ValidationRule, ...] = DEFAULT_RULES, *, connectivity: ConnectivityResult | None = None) -> ValidationReport:
+    return ValidationReport(board.id, board.revision, tuple(
+        violation
+        for rule in rules
+        for violation in (rule.evaluate(board, connectivity) if isinstance(rule, ConnectivityRule) else rule.evaluate(board))
+    ))
+
+
+def evaluate_editor_board(board: Board) -> tuple[ValidationReport, dict[str, object]]:
+    """Compute transient fill and islands once for validation and editor response."""
+    pieces = filled_zones(board)
+    analysis = analyze_connectivity(board, pieces)
+    return validate_board(board, connectivity=analysis), connectivity_payload(board, pieces, analysis)

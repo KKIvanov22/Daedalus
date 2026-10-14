@@ -148,11 +148,18 @@ def analyze_connectivity(board: Board, pieces: tuple[FilledZonePiece, ...] | Non
     return ConnectivityResult(islands, tuple(issues))
 
 
-def connectivity_payload(board: Board) -> dict[str, object]:
+def connectivity_payload(
+    board: Board,
+    pieces: tuple[FilledZonePiece, ...] | None = None,
+    analysis: ConnectivityResult | None = None,
+) -> dict[str, object]:
     """Expose the authoritative island partition and derived copper for the canvas."""
-    pieces = filled_zones(board)
+    if pieces is None:
+        pieces = filled_zones(board)
+    if analysis is None:
+        analysis = analyze_connectivity(board, pieces)
     return {
-        "islands": [sorted(map(str, island)) for island in analyze_connectivity(board, pieces).islands],
+        "islands": [sorted(map(str, island)) for island in analysis.islands],
         "zone_fills": [
             {
                 "id": str(piece.id),

@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from server.domain.board import Board, Layer, LayerKind, Net, PadTerminal, Trace, Via, ViaType, Zone
 from server.domain.geometry import LineSegment, Point2D, Polygon
+from server.domain.validation import evaluate_editor_board
 from server.domain.zone_fill import filled_zones
 
 
@@ -45,8 +46,13 @@ if __name__ == "__main__":
     parser.add_argument("--vias", type=int, default=2_000)
     parser.add_argument("--pads", type=int, default=1_000)
     parser.add_argument("--zones", type=int, default=20)
+    parser.add_argument("--editor", action="store_true", help="Measure combined validation and editor connectivity response")
     args = parser.parse_args()
     board = board_for_benchmark(args.traces, args.vias, args.pads, args.zones)
     start = time.perf_counter()
-    pieces = filled_zones(board)
-    print(f"fill_seconds={time.perf_counter() - start:.3f} pieces={len(pieces)} copper={args.traces + args.vias + args.pads} zones={args.zones}")
+    if args.editor:
+        report, payload = evaluate_editor_board(board)
+        print(f"editor_seconds={time.perf_counter() - start:.3f} issues={len(report.violations)} islands={len(payload['islands'])} pieces={len(payload['zone_fills'])} copper={args.traces + args.vias + args.pads} zones={args.zones}")
+    else:
+        pieces = filled_zones(board)
+        print(f"fill_seconds={time.perf_counter() - start:.3f} pieces={len(pieces)} copper={args.traces + args.vias + args.pads} zones={args.zones}")

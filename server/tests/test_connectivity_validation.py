@@ -1,13 +1,14 @@
 import unittest
 import uuid
 from dataclasses import replace
+from unittest.mock import patch
 from shapely.geometry import Point
 
 from server.domain.board import Board, Keepout, Layer, LayerKind, Net, NetClass, PadTerminal, Trace, Via, ViaType, Zone
 from server.domain.connectivity import analyze_connectivity, connectivity_payload
 from server.domain.geometry import LineSegment, Point2D, Polygon
 from server.domain.serialization import from_payload, to_payload
-from server.domain.validation import validate_board
+from server.domain.validation import evaluate_editor_board, validate_board
 from server.domain.zone_fill import filled_zones
 
 
@@ -48,6 +49,18 @@ class ConnectivityValidationTests(unittest.TestCase):
         self.assertNotIn("short_nets", [issue.code for issue in result.issues])
         self.assertTrue(any({left.id, right.id}.issubset(island) for island in result.islands))
         self.assertFalse(any({blocker.id, left.id}.issubset(island) for island in result.islands))
+
+    def test_editor_evaluation_reuses_one_fill_for_issues_and_response(self):
+        board = self.board(); ground, power = Net(uuid.uuid4(), "GND"), Net(uuid.uuid4(), "VCC")
+        board.nets = [ground, power]
+        board.zones = [Zone(uuid.uuid4(), ground.id, (self.layer.id,), Polygon((Point2D(1_000_000, 1_000_000), Point2D(9_000_000, 1_000_000), Point2D(9_000_000, 9_000_000), Point2D(1_000_000, 9_000_000))))]
+        board.terminals = [replace(self.terminal(power.id, 5_000_000), position=Point2D(5_000_000, 5_000_000))]
+        expected_report, expected_payload = validate_board(board), connectivity_payload(board)
+        with patch("server.domain.validation.filled_zones", wraps=filled_zones) as fill:
+            report, payload = evaluate_editor_board(board)
+        self.assertEqual(fill.call_count, 1)
+        self.assertEqual(report, expected_report)
+        self.assertEqual(payload, expected_payload)
 
     def test_zone_hole_and_keepout_split_fill_into_distinct_islands(self):
         board = self.board(); net = Net(uuid.uuid4(), "GND")
