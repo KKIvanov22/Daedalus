@@ -75,6 +75,7 @@ type ValidationIssue = {
 };
 type SimulationState = "idle" | "running" | "completed" | "blocked" | "failed";
 const NM_PER_MM = 1_000_000;
+const MAX_TRACK_SEGMENTS_PER_PATH = 512;
 
 function uuid() {
   return crypto.randomUUID();
@@ -404,36 +405,59 @@ function draw(
       ? `hsl(${Math.round(190 - normalized * 150)} 90% ${Math.round(48 + normalized * 12)}%)`
       : `hsl(${Math.round(230 + normalized * 45)} 90% ${Math.round(52 + normalized * 10)}%)`;
   };
+  let activeTrackStyle: { color: string; glow: string; blur: number; width: number } | null = null;
+  let segmentsInPath = 0;
+  const flowMarkers: { x: number; y: number }[] = [];
+  const strokeTrackPath = () => {
+    if (segmentsInPath) context.stroke();
+    segmentsInPath = 0;
+  };
   for (const track of board.traces) {
     if (hiddenLayerIds.has(track.layer_id)) continue;
     const lineWidth = Math.max(2, track.width_nm * scale);
     const invalid = structuralErrorEntityIds.has(track.id);
-    context.strokeStyle = selectedBoardObject?.kind === "track" && selectedBoardObject.id === track.id ? "#ffd166" : invalid ? "#ff4d5e" : netColor(track.net_id) ?? (track.net_id === activeNetId ? "#b8ff6b" : "#52d69c");
-    context.shadowColor = invalid ? "rgba(255, 77, 94, .55)" : "rgba(82, 214, 156, .35)";
-    context.shadowBlur = invalid ? 8 : 4;
-    context.lineWidth = lineWidth;
-    context.lineCap = "round";
+    const color = selectedBoardObject?.kind === "track" && selectedBoardObject.id === track.id ? "#ffd166" : invalid ? "#ff4d5e" : netColor(track.net_id) ?? (track.net_id === activeNetId ? "#b8ff6b" : "#52d69c");
+    const glow = invalid ? "rgba(255, 77, 94, .55)" : "rgba(82, 214, 156, .35)";
+    const blur = invalid ? 8 : 4;
+    const branch = branchByNet.get(track.net_id);
     for (const segment of track.segments) {
       const start = point(segment.start),
         end = point(segment.end);
       if (!segmentInViewport(start, end, rect.width, rect.height, lineWidth / 2 + 8)) continue;
-      context.beginPath();
+      if (!activeTrackStyle || activeTrackStyle.color !== color || activeTrackStyle.glow !== glow || activeTrackStyle.blur !== blur || activeTrackStyle.width !== lineWidth || segmentsInPath >= MAX_TRACK_SEGMENTS_PER_PATH) {
+        strokeTrackPath();
+        activeTrackStyle = { color, glow, blur, width: lineWidth };
+        context.strokeStyle = color;
+        context.shadowColor = glow;
+        context.shadowBlur = blur;
+        context.lineWidth = lineWidth;
+        context.lineCap = "round";
+        context.beginPath();
+      }
       context.moveTo(start.x, start.y);
       context.lineTo(end.x, end.y);
-      context.stroke();
-      const branch = branchByNet.get(track.net_id);
+      segmentsInPath += 1;
       if (branch && Math.abs(branch.current_a) > 1e-12) {
         const direction = branch.positive_net_id === track.net_id ? 1 : -1;
         const length = Math.hypot(end.x - start.x, end.y - start.y);
         if (length > 18) {
           const progress = ((flowPhase * Math.max(.25, Math.min(3, Math.abs(branch.current_a) * 1000)) + (direction > 0 ? 0 : .5)) % 1);
           const x = start.x + (end.x - start.x) * progress, y = start.y + (end.y - start.y) * progress;
-          context.fillStyle = "#fff7b2";
-          context.beginPath(); context.arc(x, y, 3, 0, Math.PI * 2); context.fill();
+          flowMarkers.push({ x, y });
         }
       }
     }
-    context.shadowBlur = 0;
+  }
+  strokeTrackPath();
+  context.shadowBlur = 0;
+  if (flowMarkers.length) {
+    context.fillStyle = "#fff7b2";
+    context.beginPath();
+    for (const marker of flowMarkers) {
+      context.moveTo(marker.x + 3, marker.y);
+      context.arc(marker.x, marker.y, 3, 0, Math.PI * 2);
+    }
+    context.fill();
   }
   for (const via of board.vias) {
     if (!isViaVisible(board, via, hiddenLayerIds)) continue;
