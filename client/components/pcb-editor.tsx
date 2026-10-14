@@ -56,6 +56,7 @@ import { confirmedSaveMode, loadEditorResources, withSavePreferenceWarning } fro
 import { PREFERENCES_INVALIDATION_KEY } from "../lib/preferences-invalidation";
 import { EDITOR_LIST_PAGE_SIZE, pagedResults } from "./paged-results";
 import { zoneGeometryIssue } from "./zone-authoring";
+import { circleInViewport, segmentInViewport } from "./canvas-visibility";
 
 type Tool = "select" | "route" | "place" | "via" | "graphic" | "measure" | "outline" | "zone" | "erase";
 type HistoryItem = { board: CanonicalBoard; operations: PcbOperation[]; forward?: PcbOperation[]; inverse?: PcbOperation[]; committed?: boolean; undoOperationIds?: string[] };
@@ -196,11 +197,16 @@ function draw(
 ) {
   const rect = canvas.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
-  canvas.width = Math.max(1, Math.floor(rect.width * dpr));
-  canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+  const pixelWidth = Math.max(1, Math.floor(rect.width * dpr));
+  const pixelHeight = Math.max(1, Math.floor(rect.height * dpr));
+  if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+  if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
   const context = canvas.getContext("2d");
   if (!context) return;
-  context.scale(dpr, dpr);
+  context.setTransform(dpr, 0, 0, dpr, 0, 0);
+  context.lineCap = "butt";
+  context.shadowBlur = 0;
+  context.setLineDash([]);
   context.fillStyle = "#101817";
   context.fillRect(0, 0, rect.width, rect.height);
   const bounds = boardSize(board);
@@ -400,15 +406,17 @@ function draw(
   };
   for (const track of board.traces) {
     if (hiddenLayerIds.has(track.layer_id)) continue;
+    const lineWidth = Math.max(2, track.width_nm * scale);
     const invalid = structuralErrorEntityIds.has(track.id);
     context.strokeStyle = selectedBoardObject?.kind === "track" && selectedBoardObject.id === track.id ? "#ffd166" : invalid ? "#ff4d5e" : netColor(track.net_id) ?? (track.net_id === activeNetId ? "#b8ff6b" : "#52d69c");
     context.shadowColor = invalid ? "rgba(255, 77, 94, .55)" : "rgba(82, 214, 156, .35)";
     context.shadowBlur = invalid ? 8 : 4;
-    context.lineWidth = Math.max(2, track.width_nm * scale);
+    context.lineWidth = lineWidth;
     context.lineCap = "round";
     for (const segment of track.segments) {
       const start = point(segment.start),
         end = point(segment.end);
+      if (!segmentInViewport(start, end, rect.width, rect.height, lineWidth / 2 + 8)) continue;
       context.beginPath();
       context.moveTo(start.x, start.y);
       context.lineTo(end.x, end.y);
@@ -430,13 +438,15 @@ function draw(
   for (const via of board.vias) {
     if (!isViaVisible(board, via, hiddenLayerIds)) continue;
     const p = point(via.position);
+    const radius = Math.max(3, (via.diameter_nm * scale) / 2);
+    if (!circleInViewport(p, radius, rect.width, rect.height)) continue;
     const invalid = structuralErrorEntityIds.has(via.id);
     context.fillStyle = selectedBoardObject?.kind === "via" && selectedBoardObject.id === via.id ? "#ffd166" : invalid ? "#ff4d5e" : via.net_id === activeNetId ? "#b8ff6b" : "#52d69c";
     context.beginPath();
     context.arc(
       p.x,
       p.y,
-      Math.max(3, (via.diameter_nm * scale) / 2),
+      radius,
       0,
       Math.PI * 2,
     );
@@ -455,19 +465,36 @@ function draw(
     context.stroke();
     context.restore();
   }
+  const definitionsById = new Map(board.component_definitions.map((definition) => [definition.id, definition]));
+  const footprintsById = new Map(board.footprint_definitions.map((footprint) => [footprint.id, footprint]));
+  const terminalsByComponent = new Map<string, CanonicalBoard["terminals"]>();
+  for (const terminal of board.terminals) {
+    const group = terminalsByComponent.get(terminal.component_id) ?? [];
+    group.push(terminal);
+    terminalsByComponent.set(terminal.component_id, group);
+  }
   for (const component of board.components) {
     const p = point(component.position);
-    const genericType =
-      board.component_definitions.find(
-        (definition) => definition.id === component.definition_id,
-      )?.generic_type ?? "generic";
-    const footprint = board.footprint_definitions.find((item) => item.id === component.footprint_id);
+    const definition = definitionsById.get(component.definition_id);
+    const genericType = definition?.generic_type ?? "generic";
+    const footprint = footprintsById.get(component.footprint_id);
     const isModule = genericType === "esp32_devkit_v1" || genericType === "raspberry_pi_pico" || genericType === "arduino_nano";
-    const componentTerminals = board.terminals.filter((terminal) => terminal.component_id === component.id);
+    const componentTerminals = terminalsByComponent.get(component.id) ?? [];
     const invalid = structuralErrorEntityIds.has(component.id) || componentTerminals.some((terminal) => structuralErrorEntityIds.has(terminal.id));
     const branch = branchByComponent.get(component.id);
     const poweredLed = genericType === "led" && componentTerminals.length === 2 && componentTerminals.every((terminal) => terminal.net_id) && !invalid && (branch ? Math.abs(branch.current_a) > 1e-12 : true);
     const bodyBounds = footprintBounds(footprint);
+    const longestLabel = Math.max(
+      component.reference.length,
+      branch ? 12 : 0,
+      ...(zoom >= 1.3 ? definition?.pins?.map((pin) => pin.name.length) ?? [] : []),
+      ...(zoom >= .75 ? footprint?.graphics?.map((graphic) => graphic.text?.length ?? 0) ?? [] : []),
+    );
+    const visibleRadius = Math.max(
+      50,
+      Math.hypot(Math.max(Math.abs(bodyBounds.minX), Math.abs(bodyBounds.maxX)), Math.max(Math.abs(bodyBounds.minY), Math.abs(bodyBounds.maxY))) * scale + longestLabel * 9 + 24,
+    );
+    if (!circleInViewport(p, visibleRadius, rect.width, rect.height)) continue;
     const dimensions = footprint?.pads?.length
       ? { width: (bodyBounds.maxX-bodyBounds.minX)*scale, height: (bodyBounds.maxY-bodyBounds.minY)*scale, elevation: 10, color: genericType === "led" ? "#ef4444" : "#d69e52" }
       :
@@ -529,7 +556,7 @@ function draw(
         context.fillStyle = "#dff7e9";
         context.font = "8px ui-monospace";
         context.textAlign = "center";
-        for (const pin of board.component_definitions.find((definition) => definition.id === component.definition_id)?.pins ?? []) {
+        for (const pin of definition?.pins ?? []) {
           const pad = footprint.pads?.find((item) => item.number === (pin.pad_number ?? pin.number));
           if (pad) context.fillText(pin.name, pad.local_position.x * scale, pad.local_position.y * scale - 5);
         }
