@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { MAX_COMMIT_BODY_BYTES } from "../lib/editor-request-limits";
 
 async function isolatedBoard(page: Page): Promise<string> {
   const origin = new URL(test.info().project.use.baseURL as string).origin;
@@ -239,6 +240,21 @@ test("a draft above the commit limit saves in ordered revisions and remains undo
   const undone = await (await page.request.get(`/api/boards/${boardId}`)).json();
   expect(undone.board.nets).toHaveLength(0);
   expect(undone.revision).toBe(saved.revision + 2);
+});
+
+test("an oversized editor commit is rejected before JSON parsing or board mutation", async ({ page }) => {
+  const boardPath = await isolatedBoard(page);
+  const boardId = boardPath.split("/").at(-1)!;
+  const origin = new URL(test.info().project.use.baseURL as string).origin;
+  const baseline = await (await page.request.get(`/api/boards/${boardId}`)).json();
+  const response = await page.request.post(`/api/boards/${boardId}/commits`, {
+    headers: { Origin: origin, "Content-Type": "application/json" },
+    data: JSON.stringify({ padding: "x".repeat(MAX_COMMIT_BODY_BYTES) }),
+  });
+  expect(response.status()).toBe(413);
+  expect((await response.json()).error).toMatch(/too large/i);
+  const after = await (await page.request.get(`/api/boards/${boardId}`)).json();
+  expect(after.revision_id).toBe(baseline.revision_id);
 });
 
 test("canvas zone authoring saves a filled, holed zone and keeps edits reversible", async ({ page }) => {

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { PcbOperation } from "../lib/contracts";
 import { createOrReuseCommitAttempt, MAX_COMMIT_OPERATIONS, pendingAfterCommit, targetOperations, validRecoveredCommitAttempt } from "./editor-commit-attempt.ts";
+import { MAX_COMMIT_BODY_BYTES } from "../lib/editor-request-limits.ts";
 
 test("a new commit captures an immutable command batch and base revision", () => {
   const original = [{ operation_id: "one" }] as PcbOperation[];
@@ -41,6 +42,14 @@ test("long drafts are committed in bounded, ordered batches", () => {
   assert.deepEqual(targetOperations(remaining, ids, MAX_COMMIT_OPERATIONS).map(operation => operation.operation_id), ["op-1000", "op-1001"]);
 });
 
+test("commit batches respect UTF-8 request size without reordering edits", () => {
+  const pending = ["α", "β", "γ"].map((name, index) => ({ operation_id: `op-${index}`, operation_version: 1, type: "create_net", payload: { net_id: `net-${index}`, name } } as PcbOperation));
+  const ids = new Set(pending.map(operation => operation.operation_id));
+  const twoBytes = new TextEncoder().encode(JSON.stringify(pending.slice(0, 2))).byteLength;
+  assert.deepEqual(targetOperations(pending, ids, 1_000, twoBytes).map(operation => operation.operation_id), ["op-0", "op-1"]);
+  assert.deepEqual(targetOperations(pending, ids, 1_000, twoBytes - 1).map(operation => operation.operation_id), ["op-0"]);
+});
+
 test("reload recovers only an exact attempt contained in the saved draft", () => {
   const operation = { operation_id: "one", operation_version: 1, type: "delete_track", payload: { track_id: "track" } } as PcbOperation;
   const attempt = createOrReuseCommitAttempt(null, "base", [operation], () => "commit");
@@ -51,4 +60,6 @@ test("reload recovers only an exact attempt contained in the saved draft", () =>
   assert.equal(validRecoveredCommitAttempt(attempt, [{ operation_id: "newer" } as PcbOperation, operation], "base"), null);
   const excessive = { ...attempt, operations: Array.from({ length: MAX_COMMIT_OPERATIONS + 1 }, () => operation) };
   assert.equal(validRecoveredCommitAttempt(excessive, excessive.operations, "base"), null);
+  const oversized = { ...attempt, operations: [{ ...operation, payload: { track_id: "x".repeat(MAX_COMMIT_BODY_BYTES) } }] };
+  assert.equal(validRecoveredCommitAttempt(oversized, oversized.operations, "base"), null);
 });

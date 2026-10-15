@@ -49,6 +49,7 @@ import { previewMatchesDraft } from "./editor-preview-state";
 import { autoSaveRetryDelayMs, draftKey, hasCommitBlockingIssues, isPermanentSaveFailure } from "./editor-autosave-policy";
 import { hasCommittedForward, needsCommittedUndo } from "./editor-save-history";
 import { createOrReuseCommitAttempt, MAX_COMMIT_OPERATIONS, MAX_PREVIEW_OPERATIONS, pendingAfterCommit, targetOperations, validRecoveredCommitAttempt, type CommitAttempt } from "./editor-commit-attempt";
+import { COMMIT_ENVELOPE_BYTES, MAX_COMMIT_BODY_BYTES } from "../lib/editor-request-limits";
 import { createCoalescedDraftBackup } from "./editor-draft-backup";
 import { editorPanelTabs, nextEditorPanelTab, type EditorPanelTab } from "./editor-panel-tabs";
 import { rebasedDraftHistory } from "./rebased-history";
@@ -2726,8 +2727,11 @@ export function PcbEditor({
     let baseRevisionId = envelope.revision_id;
     try {
       while (true) {
-        const batch = targetOperations(pendingRef.current, targetIds, MAX_COMMIT_OPERATIONS);
+        const batch = targetOperations(pendingRef.current, targetIds, MAX_COMMIT_OPERATIONS, MAX_COMMIT_BODY_BYTES - COMMIT_ENVELOPE_BYTES);
         if (!batch.length && !commitAttemptRef.current) break;
+        if (batch.length === 1 && new TextEncoder().encode(JSON.stringify(batch)).byteLength > MAX_COMMIT_BODY_BYTES - COMMIT_ENVELOPE_BYTES) {
+          throw new Error("A single board edit exceeds the save request limit. Your local draft is intact; reduce that edit before retrying.");
+        }
         const attempt = createOrReuseCommitAttempt(commitAttemptRef.current, baseRevisionId, batch, uuid);
         commitAttemptRef.current = attempt;
         submittedOperationIdsRef.current = new Set(attempt.operations.map(operation => operation.operation_id));

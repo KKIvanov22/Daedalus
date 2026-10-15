@@ -35,13 +35,41 @@ export function assertSameOrigin(request: NextRequest) {
   return allowedOrigins.has(origin);
 }
 
-export async function readJsonObject(request: NextRequest) {
+export async function readJsonObject(request: NextRequest, maxBytes?: number) {
   if (!request.headers.get("content-type")?.includes("application/json")) {
     throw new BackendError("Expected a JSON request.", 415);
   }
 
   try {
-    const value: unknown = await request.json();
+    let value: unknown;
+    if (maxBytes === undefined) {
+      value = await request.json();
+    } else {
+      const declaredLength = Number(request.headers.get("content-length"));
+      if (declaredLength > maxBytes) throw new BackendError("Request body is too large.", 413);
+      const reader = request.body?.getReader();
+      if (!reader) throw new BackendError("Request body must be valid JSON.", 400);
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      try {
+        while (true) {
+          const { done, value: chunk } = await reader.read();
+          if (done) break;
+          size += chunk.byteLength;
+          if (size > maxBytes) throw new BackendError("Request body is too large.", 413);
+          chunks.push(chunk);
+        }
+      } catch (error) {
+        await reader.cancel().catch(() => {});
+        throw error;
+      } finally {
+        reader.releaseLock();
+      }
+      const bytes = new Uint8Array(size);
+      let offset = 0;
+      for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+      value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    }
     if (typeof value !== "object" || value === null || Array.isArray(value)) {
       throw new BackendError("Expected a JSON object.", 400);
     }
