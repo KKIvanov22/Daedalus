@@ -45,6 +45,9 @@ costs one credit per started 100 operations (minimum one); the default budget is
 600 credits per 60 seconds. Configure `PCB_PREVIEW_RATE_LIMIT` and
 `PCB_PREVIEW_RATE_WINDOW_SECONDS` for deployment capacity. Exhaustion returns
 HTTP 429 with `Retry-After` and does not modify the board.
+Both the direct API and browser proxy bound editor commit bodies to 8 MiB and
+preview bodies to 32 MiB before parsing JSON; the editor splits saves by count
+and byte size to stay within that contract.
 
 ## Project file storage
 
