@@ -4,10 +4,12 @@ import re
 import uuid
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from sqlalchemy import select
-from server.api.dependencies import CurrentUser, DbSession
+from server.api.dependencies import CurrentUser, DbSession, RateLimiterDependency
 from server.api.routers.projects import owned_project_or_404
 from server.importers.kicad import KicadImportError, MAX_INPUT_BYTES
 from server.services.pcb_service import CommitIdReuseError, PcbService, StaleRevisionError
+from server.services.rate_limit_service import RateLimitExceeded
+from server.core.config import settings
 from server.domain.commands import CommandError
 from server.domain.templates import MIN_BOARD_DIMENSION_NM, MAX_BOARD_DIMENSION_NM
 from server.schemas.pcb import CommitBoardRequest, CreateBoardRequest, PreviewBoardRequest, RenameBoardRequest
@@ -23,6 +25,10 @@ from server.domain.validation import Severity, validate_board
 
 router = APIRouter(tags=["pcb"])
 _NAME = re.compile(r"^[^/\\\x00]{1,255}$")
+
+
+def preview_rate_cost(operation_count: int) -> int:
+    return max(1, (operation_count + 99) // 100)
 
 
 def _component_version_payload(version: ProjectComponentDefinitionVersion) -> dict[str, object]:
@@ -173,9 +179,20 @@ def commit_board(board_id: uuid.UUID, body: CommitBoardRequest, current_user: Cu
 
 
 @router.post("/boards/{board_id}/preview")
-def preview_board(board_id: uuid.UUID, body: PreviewBoardRequest, current_user: CurrentUser, db: DbSession):
+def preview_board(board_id: uuid.UUID, body: PreviewBoardRequest, response: Response, current_user: CurrentUser, db: DbSession, rate_limiter: RateLimiterDependency):
     service = PcbService(db); board = service.board_for_owner(board_id, current_user.user_id)
     if board is None: raise HTTPException(status.HTTP_404_NOT_FOUND, "Board not found")
+    try:
+        budget = rate_limiter.check(
+            namespace="pcb:preview", subject=str(current_user.user_id),
+            limit=settings.pcb_preview_rate_limit, window_seconds=settings.pcb_preview_rate_window_seconds,
+            cost=preview_rate_cost(len(body.operations)),
+        )
+    except RateLimitExceeded as error:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Preview rate limit exceeded", headers={"Retry-After": str(error.retry_after_seconds)}) from error
+    response.headers["X-RateLimit-Limit"] = str(settings.pcb_preview_rate_limit)
+    response.headers["X-RateLimit-Remaining"] = str(budget.remaining)
+    response.headers["RateLimit-Reset"] = str(budget.retry_after_seconds)
     try:
         canonical, report, connectivity = service.preview(board, body.base_revision_id, [operation.model_dump(mode="json") for operation in body.operations])
     except StaleRevisionError as error:

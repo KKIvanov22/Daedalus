@@ -19,6 +19,8 @@ class Settings:
     session_token_hash_secret: str
     project_create_rate_limit: int
     project_create_rate_window_seconds: int
+    pcb_preview_rate_limit: int
+    pcb_preview_rate_window_seconds: int
     s3_bucket: str | None
     s3_region: str
     s3_endpoint_url: str | None
@@ -52,6 +54,10 @@ class Settings:
         self.project_create_rate_window_seconds = int(os.environ.get("PROJECT_CREATE_RATE_WINDOW_SECONDS", "3600"))
         if self.project_create_rate_limit < 1 or self.project_create_rate_window_seconds < 1:
             raise RuntimeError("Project creation rate-limit settings must be positive integers.")
+        self.pcb_preview_rate_limit = int(os.environ.get("PCB_PREVIEW_RATE_LIMIT", "600"))
+        self.pcb_preview_rate_window_seconds = int(os.environ.get("PCB_PREVIEW_RATE_WINDOW_SECONDS", "60"))
+        if self.pcb_preview_rate_limit < 1 or self.pcb_preview_rate_window_seconds < 1:
+            raise RuntimeError("PCB preview rate-limit settings must be positive integers.")
         self.s3_bucket = os.environ.get("S3_BUCKET") or None
         self.s3_region = os.environ.get("S3_REGION", "auto")
         self.s3_endpoint_url = os.environ.get("S3_ENDPOINT_URL") or None

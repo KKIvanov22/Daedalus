@@ -40,6 +40,12 @@ user per hour by default (`PROJECT_CREATE_RATE_LIMIT` and
 limiter is atomic across API workers and expires buckets automatically; its
 generic `RateLimiter.check()` can be reused for future protected actions.
 
+Editor draft previews share a per-user Redis work budget across boards. A request
+costs one credit per started 100 operations (minimum one); the default budget is
+600 credits per 60 seconds. Configure `PCB_PREVIEW_RATE_LIMIT` and
+`PCB_PREVIEW_RATE_WINDOW_SECONDS` for deployment capacity. Exhaustion returns
+HTTP 429 with `Retry-After` and does not modify the board.
+
 ## Project file storage
 
 Project files use a standard S3-compatible API. Set `S3_BUCKET`, `S3_REGION`,
