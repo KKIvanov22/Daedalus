@@ -191,6 +191,56 @@ test("settings persist and a net survives editor save and reload", async ({ page
   await expect(page.getByRole("button", { name: "BROWSER_QA_NET", exact: true })).toBeVisible();
 });
 
+test("a draft above the commit limit saves in ordered revisions and remains undoable", async ({ page }) => {
+  const boardPath = await isolatedBoard(page);
+  const boardId = boardPath.split("/").at(-1)!;
+  const origin = new URL(test.info().project.use.baseURL as string).origin;
+  expect((await page.request.patch("/api/auth/preferences", { headers: { Origin: origin }, data: { save_mode: "manual" } })).status()).toBe(200);
+  const baseline = await (await page.request.get(`/api/boards/${boardId}`)).json();
+  const operations = Array.from({ length: 1_001 }, (_, index) => ({
+    operation_id: randomUUID(), operation_version: 1, type: "create_net",
+    payload: { net_id: randomUUID(), name: `BATCH_${index}` },
+  }));
+  const draft = {
+    baseRevisionId: baseline.revision_id,
+    baseBoard: baseline.board,
+    board: { ...baseline.board, nets: operations.map(operation => ({ id: operation.payload.net_id, name: operation.payload.name, terminal_ids: [] })) },
+    operations,
+    savedAt: Date.now(),
+  };
+  await page.goto("/settings");
+  await page.evaluate(async ({ boardId: key, draft: value }) => {
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open("daedalus-pcb", 1);
+      request.onupgradeneeded = () => { if (!request.result.objectStoreNames.contains("drafts")) request.result.createObjectStore("drafts"); };
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const transaction = db.transaction("drafts", "readwrite");
+        transaction.objectStore("drafts").put(value, key);
+        transaction.oncomplete = () => { db.close(); resolve(); };
+        transaction.onerror = () => { db.close(); reject(transaction.error); };
+      };
+    });
+  }, { boardId, draft });
+
+  await page.goto(boardPath);
+  await expect(page.getByRole("button", { name: "Save 1001" })).toBeVisible();
+  await page.getByRole("button", { name: "Save 1001" }).click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible({ timeout: 60_000 });
+  const saved = await (await page.request.get(`/api/boards/${boardId}`)).json();
+  expect(saved.board.nets).toHaveLength(1_001);
+  expect(saved.revision).toBe(baseline.revision + 2);
+
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Save 1001" })).toBeVisible();
+  await page.getByRole("button", { name: "Save 1001" }).click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible({ timeout: 60_000 });
+  const undone = await (await page.request.get(`/api/boards/${boardId}`)).json();
+  expect(undone.board.nets).toHaveLength(0);
+  expect(undone.revision).toBe(saved.revision + 2);
+});
+
 test("canvas zone authoring saves a filled, holed zone and keeps edits reversible", async ({ page }) => {
   const boardPath = await isolatedBoard(page);
   const boardId = boardPath.split("/").at(-1);

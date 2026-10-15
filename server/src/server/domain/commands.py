@@ -15,6 +15,9 @@ from .zone_fill import zone_geometry_valid
 
 class CommandError(ValueError): pass
 
+MAX_COMMIT_OPERATIONS = 1_000
+MAX_PREVIEW_OPERATIONS = 10_000
+
 def _id(value: Any, field: str) -> uuid.UUID:
     try: return uuid.UUID(str(value))
     except (ValueError, TypeError, AttributeError) as error: raise CommandError(f"{field} must be a UUID") from error
@@ -355,10 +358,10 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
     result.revision = board.revision
     return result
 
-def apply_operations(board: Board, operations: list[dict[str, Any]]) -> Board:
+def apply_operations(board: Board, operations: list[dict[str, Any]], *, max_operations: int = MAX_COMMIT_OPERATIONS) -> Board:
     result = board
     seen: set[uuid.UUID] = set()
-    if not operations or len(operations) > 1_000: raise CommandError("Commit must contain 1-1000 operations")
+    if not operations or len(operations) > max_operations: raise CommandError(f"Batch must contain 1-{max_operations} operations")
     for operation in operations:
         operation_id = _id(operation.get("operation_id"), "operation_id")
         if operation_id in seen: raise CommandError("Duplicate operation ID in commit")

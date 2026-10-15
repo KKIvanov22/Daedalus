@@ -47,8 +47,8 @@ import { EditorCommandPalette } from "./editor-command-palette";
 import { editorCommands, type EditorCommandId } from "./editor-commands";
 import { previewMatchesDraft } from "./editor-preview-state";
 import { autoSaveRetryDelayMs, draftKey, hasCommitBlockingIssues, isPermanentSaveFailure } from "./editor-autosave-policy";
-import { needsCommittedUndo } from "./editor-save-history";
-import { createOrReuseCommitAttempt, pendingAfterCommit, targetOperations, validRecoveredCommitAttempt, type CommitAttempt } from "./editor-commit-attempt";
+import { hasCommittedForward, needsCommittedUndo } from "./editor-save-history";
+import { createOrReuseCommitAttempt, MAX_COMMIT_OPERATIONS, MAX_PREVIEW_OPERATIONS, pendingAfterCommit, targetOperations, validRecoveredCommitAttempt, type CommitAttempt } from "./editor-commit-attempt";
 import { createCoalescedDraftBackup } from "./editor-draft-backup";
 import { editorPanelTabs, nextEditorPanelTab, type EditorPanelTab } from "./editor-panel-tabs";
 import { rebasedDraftHistory } from "./rebased-history";
@@ -1215,7 +1215,7 @@ export function PcbEditor({
     return () => window.removeEventListener("beforeunload", warn);
   }, [pending.length]);
   useEffect(() => {
-    if (!envelope || pending.length === 0 || conflict || commitAttemptRef.current) return;
+    if (!envelope || pending.length === 0 || pending.length > MAX_PREVIEW_OPERATIONS || conflict || commitAttemptRef.current) return;
     const baseRevisionId = envelope.revision_id;
     const signature = pending.map(operation => operation.operation_id).join(":");
     const key = draftKey(baseRevisionId, pending.map(operation => operation.operation_id));
@@ -2726,7 +2726,7 @@ export function PcbEditor({
     let baseRevisionId = envelope.revision_id;
     try {
       while (true) {
-        const batch = targetOperations(pendingRef.current, targetIds);
+        const batch = targetOperations(pendingRef.current, targetIds, MAX_COMMIT_OPERATIONS);
         if (!batch.length && !commitAttemptRef.current) break;
         const attempt = createOrReuseCommitAttempt(commitAttemptRef.current, baseRevisionId, batch, uuid);
         commitAttemptRef.current = attempt;
@@ -2767,7 +2767,7 @@ export function PcbEditor({
           setIssues([]);
           setValidationState("idle");
         }
-        setUndo(items => items.map(item => ({ ...item, committed: item.committed || item.forward?.every(operation => savedIds.has(operation.operation_id)) })));
+        setUndo(items => items.map(item => ({ ...item, committed: item.committed || hasCommittedForward(item.forward, savedIds) })));
         if (!pendingRef.current.length) void clearBoardDraft(boardId).catch(() => setError("Board saved, but its old local draft could not be cleared. Retry when storage is available."));
         const recoveredLatest = recoveredLatestBoardRef.current;
         if (!pendingRef.current.length && recoveredLatest && recoveredLatest.revision > result.revision) {
@@ -2814,6 +2814,10 @@ export function PcbEditor({
   }
   async function rebaseDraft() {
     if (!conflict || !envelope || resolvingConflict) return;
+    if (pendingRef.current.length > MAX_PREVIEW_OPERATIONS) {
+      setError(`This draft exceeds the ${MAX_PREVIEW_OPERATIONS.toLocaleString()}-operation rebase limit. Download it before resolving the conflict; no edits have been discarded.`);
+      return;
+    }
     setResolvingConflict(true);
     setError("");
     try {
@@ -2877,6 +2881,10 @@ export function PcbEditor({
   async function validate() {
     try {
       if (!envelope) return;
+      if (pendingRef.current.length > MAX_PREVIEW_OPERATIONS) {
+        setError(`This draft exceeds the ${MAX_PREVIEW_OPERATIONS.toLocaleString()}-operation live-validation limit. Save it in batches to resume validation.`);
+        return;
+      }
       const signature = pendingRef.current.map(operation => operation.operation_id).join(":");
       const violations = pendingRef.current.length
         ? (await clientApi.previewBoard(boardId, envelope.revision_id, pendingRef.current)).issues
@@ -3515,6 +3523,7 @@ export function PcbEditor({
           />
         )}
         {resourceWarnings.length ? <div className="pcb-resource-warnings" role="alert">{resourceWarnings.map(warning => <p key={warning}>{warning}</p>)}</div> : null}
+        {pending.length > MAX_PREVIEW_OPERATIONS ? <p className="pcb-status" role="status">Live validation pauses above {MAX_PREVIEW_OPERATIONS.toLocaleString()} unsaved operations. Save will commit them in batches of {MAX_COMMIT_OPERATIONS.toLocaleString()}.</p> : null}
         {tool === "place" && previewFootprint ? <p className="pcb-placement-hint">{previewFootprint.name} · {((footprintBounds(previewFootprint).maxX-footprintBounds(previewFootprint).minX)/NM_PER_MM).toFixed(1)} × {((footprintBounds(previewFootprint).maxY-footprintBounds(previewFootprint).minY)/NM_PER_MM).toFixed(1)} mm · Click or drop to place · Esc cancels</p> : viewMode === "2_5d" ? <p className="pcb-placement-hint">Drag a part to move · Drag empty space to orbit · Right-drag to pan · R rotate · F flip · L lock</p> : null}
         <p className="pcb-status" aria-live="polite">
           {error ||

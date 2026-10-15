@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from server.domain.board import Board
-from server.domain.commands import CommandError, apply_operations
+from server.domain.commands import CommandError, MAX_PREVIEW_OPERATIONS, apply_operations
 from server.domain.serialization import CanonicalPayloadError, from_payload, to_payload
 from server.domain.templates import rectangular_two_layer_board
 from server.domain.validation import Severity, ValidationCategory, ValidationReport, evaluate_editor_board, validate_board
@@ -144,7 +144,7 @@ class PcbService:
         canonical = from_payload(current.canonical_payload)
         if operations:
             materialized = self._materialize_catalog_operations(board.project_id, canonical, operations)
-            canonical = apply_operations(canonical, materialized)
+            canonical = apply_operations(canonical, materialized, max_operations=MAX_PREVIEW_OPERATIONS)
             canonical.revision = current.revision
         report, connectivity = evaluate_editor_board(canonical)
         return canonical, report, connectivity

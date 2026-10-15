@@ -6,6 +6,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from server.domain.commands import MAX_COMMIT_OPERATIONS, MAX_PREVIEW_OPERATIONS
+
 class _StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -34,9 +36,9 @@ class BoardOperation(_StrictModel):
 class CommitBoardRequest(_StrictModel):
     base_revision_id: uuid.UUID
     client_commit_id: uuid.UUID
-    operations: list[BoardOperation] = Field(min_length=1, max_length=1_000)
+    operations: list[BoardOperation] = Field(min_length=1, max_length=MAX_COMMIT_OPERATIONS)
 
 
 class PreviewBoardRequest(_StrictModel):
     base_revision_id: uuid.UUID
-    operations: list[BoardOperation] = Field(max_length=1_000)
+    operations: list[BoardOperation] = Field(max_length=MAX_PREVIEW_OPERATIONS)

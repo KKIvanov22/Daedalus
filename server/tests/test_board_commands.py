@@ -2,11 +2,13 @@ import unittest
 import uuid
 from dataclasses import replace
 
-from server.domain.commands import CommandError, apply_operations
+from server.domain.commands import CommandError, MAX_COMMIT_OPERATIONS, MAX_PREVIEW_OPERATIONS, apply_operations
 from server.domain.board import Layer, LayerKind
 from server.domain.geometry import Point2D, Polygon
 from server.domain.serialization import CanonicalPayloadError, from_payload, to_payload
 from server.domain.templates import rectangular_two_layer_board
+from server.schemas.pcb import CommitBoardRequest, PreviewBoardRequest
+from pydantic import ValidationError
 
 
 class BoardCommandTests(unittest.TestCase):
@@ -37,6 +39,17 @@ class BoardCommandTests(unittest.TestCase):
         self.assertEqual(next_board.revision, 2)
         self.assertEqual(next_board.nets[0].name, "VCC")
         self.assertEqual(len(next_board.traces), 1)
+
+    def test_large_draft_previews_but_each_commit_remains_bounded(self) -> None:
+        operations = [self.operation("create_net", {"net_id": str(uuid.uuid4()), "name": f"N{index}"}) for index in range(MAX_COMMIT_OPERATIONS + 1)]
+        request = {"base_revision_id": str(uuid.uuid4()), "operations": operations}
+        self.assertEqual(len(PreviewBoardRequest.model_validate(request).operations), MAX_COMMIT_OPERATIONS + 1)
+        with self.assertRaises(ValidationError):
+            CommitBoardRequest.model_validate({**request, "client_commit_id": str(uuid.uuid4())})
+        with self.assertRaises(CommandError):
+            apply_operations(self.board, operations)
+        preview = apply_operations(self.board, operations, max_operations=MAX_PREVIEW_OPERATIONS)
+        self.assertEqual(len(preview.nets), MAX_COMMIT_OPERATIONS + 1)
 
     def test_deletes_an_existing_track(self) -> None:
         track_id = uuid.uuid4()

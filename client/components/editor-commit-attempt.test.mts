@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { PcbOperation } from "../lib/contracts";
-import { createOrReuseCommitAttempt, pendingAfterCommit, targetOperations, validRecoveredCommitAttempt } from "./editor-commit-attempt.ts";
+import { createOrReuseCommitAttempt, MAX_COMMIT_OPERATIONS, pendingAfterCommit, targetOperations, validRecoveredCommitAttempt } from "./editor-commit-attempt.ts";
 
 test("a new commit captures an immutable command batch and base revision", () => {
   const original = [{ operation_id: "one" }] as PcbOperation[];
@@ -32,6 +32,15 @@ test("an acknowledged retry leaves newer commands for a separate commit on the c
   assert.deepEqual(second.operations.map(item => item.operation_id), ["two"]);
 });
 
+test("long drafts are committed in bounded, ordered batches", () => {
+  const pending = Array.from({ length: MAX_COMMIT_OPERATIONS + 2 }, (_, index) => ({ operation_id: `op-${index}` } as PcbOperation));
+  const ids = new Set(pending.map(operation => operation.operation_id));
+  const first = targetOperations(pending, ids, MAX_COMMIT_OPERATIONS);
+  assert.equal(first.length, MAX_COMMIT_OPERATIONS);
+  const remaining = pendingAfterCommit(pending, createOrReuseCommitAttempt(null, "base", first, () => "commit"));
+  assert.deepEqual(targetOperations(remaining, ids, MAX_COMMIT_OPERATIONS).map(operation => operation.operation_id), ["op-1000", "op-1001"]);
+});
+
 test("reload recovers only an exact attempt contained in the saved draft", () => {
   const operation = { operation_id: "one", operation_version: 1, type: "delete_track", payload: { track_id: "track" } } as PcbOperation;
   const attempt = createOrReuseCommitAttempt(null, "base", [operation], () => "commit");
@@ -40,4 +49,6 @@ test("reload recovers only an exact attempt contained in the saved draft", () =>
   assert.equal(validRecoveredCommitAttempt(attempt, [operation], "other-base"), null);
   assert.equal(validRecoveredCommitAttempt({ ...attempt, operations: [{ ...operation, payload: { track_id: "other" } }] }, [operation], "base"), null);
   assert.equal(validRecoveredCommitAttempt(attempt, [{ operation_id: "newer" } as PcbOperation, operation], "base"), null);
+  const excessive = { ...attempt, operations: Array.from({ length: MAX_COMMIT_OPERATIONS + 1 }, () => operation) };
+  assert.equal(validRecoveredCommitAttempt(excessive, excessive.operations, "base"), null);
 });
