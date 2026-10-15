@@ -257,6 +257,42 @@ test("an oversized editor commit is rejected before JSON parsing or board mutati
   expect(after.revision_id).toBe(baseline.revision_id);
 });
 
+test("rapid edits coalesce overlapping previews and validate the latest draft", async ({ page }) => {
+  const boardPath = await isolatedBoard(page);
+  const origin = new URL(test.info().project.use.baseURL as string).origin;
+  expect((await page.request.patch("/api/auth/preferences", { headers: { Origin: origin }, data: { save_mode: "manual" } })).status()).toBe(200);
+  await page.goto(boardPath);
+  let active = 0;
+  let peakActive = 0;
+  const previewSizes: number[] = [];
+  let firstStarted!: () => void;
+  const firstPreview = new Promise<void>(resolve => { firstStarted = resolve; });
+  await page.route(/\/api\/boards\/[^/]+\/preview$/, async route => {
+    active += 1;
+    peakActive = Math.max(peakActive, active);
+    previewSizes.push(route.request().postDataJSON().operations.length);
+    if (previewSizes.length === 1) firstStarted();
+    try {
+      await new Promise(resolve => setTimeout(resolve, 800));
+      await route.continue();
+    } finally { active -= 1; }
+  });
+  await page.getByRole("tab", { name: "Nets" }).click();
+  const addNet = async (name: string) => {
+    await page.getByRole("textbox", { name: "New net name" }).fill(name);
+    await page.getByRole("button", { name: "Add net" }).click();
+  };
+  await addNet("QUEUE_A");
+  await firstPreview;
+  await addNet("QUEUE_B");
+  await addNet("QUEUE_C");
+  await expect(page.getByRole("button", { name: "Save 3" })).toBeVisible();
+  await expect.poll(() => previewSizes.at(-1), { timeout: 15_000 }).toBe(3);
+  await expect.poll(() => active, { timeout: 15_000 }).toBe(0);
+  expect(peakActive).toBe(1);
+  expect(previewSizes).toEqual([1, 3]);
+});
+
 test("canvas zone authoring saves a filled, holed zone and keeps edits reversible", async ({ page }) => {
   const boardPath = await isolatedBoard(page);
   const boardId = boardPath.split("/").at(-1);

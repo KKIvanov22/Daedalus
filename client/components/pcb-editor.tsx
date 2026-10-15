@@ -46,6 +46,7 @@ import { buildIssueTargets, resolveIssueTarget, type IssueTarget } from "./issue
 import { EditorCommandPalette } from "./editor-command-palette";
 import { editorCommands, type EditorCommandId } from "./editor-commands";
 import { previewMatchesDraft } from "./editor-preview-state";
+import { createLatestPreviewQueue } from "./editor-preview-queue";
 import { autoSaveRetryDelayMs, draftKey, hasCommitBlockingIssues, isPermanentSaveFailure } from "./editor-autosave-policy";
 import { hasCommittedForward, needsCommittedUndo } from "./editor-save-history";
 import { createOrReuseCommitAttempt, MAX_COMMIT_OPERATIONS, MAX_PREVIEW_OPERATIONS, pendingAfterCommit, targetOperations, validRecoveredCommitAttempt, type CommitAttempt } from "./editor-commit-attempt";
@@ -1031,6 +1032,7 @@ export function PcbEditor({
   const [simulationState, setSimulationState] = useState<SimulationState>("idle");
   const [leftTab, setLeftTab] = useState<EditorPanelTab>("parts");
   const [validationState, setValidationState] = useState<"idle" | "valid" | "issues">("idle");
+  const [previewQueue] = useState(createLatestPreviewQueue);
   const [focusedPinId, setFocusedPinId] = useState<string | null>(null);
   const [pinFilter, setPinFilter] = useState("");
   function schedulePreviewRender() {
@@ -1216,36 +1218,42 @@ export function PcbEditor({
     return () => window.removeEventListener("beforeunload", warn);
   }, [pending.length]);
   useEffect(() => {
-    if (!envelope || pending.length === 0 || pending.length > MAX_PREVIEW_OPERATIONS || conflict || commitAttemptRef.current) return;
+    if (!envelope || pending.length === 0 || pending.length > MAX_PREVIEW_OPERATIONS || conflict || saving || commitAttemptRef.current) return;
     const baseRevisionId = envelope.revision_id;
     const signature = pending.map(operation => operation.operation_id).join(":");
     const key = draftKey(baseRevisionId, pending.map(operation => operation.operation_id));
     const draftBaseBoard = baseBoardRef.current;
+    let active = true;
     const timer = window.setTimeout(() => {
-      void clientApi.previewBoard(boardId, baseRevisionId, pending).then(result => {
-        if (!previewMatchesDraft(signature, pendingRef.current, draftBaseBoard, baseBoardRef.current)) return;
-        setEnvelope(current => current?.revision_id === baseRevisionId ? { ...current, board: result.board, connectivity: result.connectivity } : current);
-        setIssues(result.issues);
-        setValidationState(result.issues.length ? "issues" : "valid");
-        setAutoSavePausedKey(hasCommitBlockingIssues(result.issues) ? key : current => current === key ? null : current);
-      }).catch(cause => {
-        if (!previewMatchesDraft(signature, pendingRef.current, draftBaseBoard, baseBoardRef.current)) return;
-        if (cause instanceof ClientApiError && cause.status === 409) {
-          void clientApi.board(boardId).then(latest => {
-            if (!previewMatchesDraft(signature, pendingRef.current, draftBaseBoard, baseBoardRef.current)) return;
-            setConflict({ latest, overlappingIds: overlappingDraftChanges(baseBoardRef.current, latest.board, pendingRef.current) });
-            setError("This board changed elsewhere. Review the draft conflict below.");
-          }).catch(() => setError("The board changed elsewhere, but its latest revision could not be loaded."));
-        } else {
-          if (cause instanceof ClientApiError && isPermanentSaveFailure(cause.status)) setAutoSavePausedKey(key);
-          setError(cause instanceof Error ? cause.message : "Unable to check the current draft.");
+      previewQueue.submit(async () => {
+        if (!active || !previewMatchesDraft(signature, pendingRef.current, draftBaseBoard, baseBoardRef.current)) return;
+        try {
+          const result = await clientApi.previewBoard(boardId, baseRevisionId, pending);
+          if (!active || !previewMatchesDraft(signature, pendingRef.current, draftBaseBoard, baseBoardRef.current)) return;
+          setEnvelope(current => current?.revision_id === baseRevisionId ? { ...current, board: result.board, connectivity: result.connectivity } : current);
+          setIssues(result.issues);
+          setValidationState(result.issues.length ? "issues" : "valid");
+          setAutoSavePausedKey(hasCommitBlockingIssues(result.issues) ? key : current => current === key ? null : current);
+        } catch (cause) {
+          if (!active || !previewMatchesDraft(signature, pendingRef.current, draftBaseBoard, baseBoardRef.current)) return;
+          if (cause instanceof ClientApiError && cause.status === 409) {
+            try {
+              const latest = await clientApi.board(boardId);
+              if (!active || !previewMatchesDraft(signature, pendingRef.current, draftBaseBoard, baseBoardRef.current)) return;
+              setConflict({ latest, overlappingIds: overlappingDraftChanges(baseBoardRef.current, latest.board, pendingRef.current) });
+              setError("This board changed elsewhere. Review the draft conflict below.");
+            } catch { if (active) setError("The board changed elsewhere, but its latest revision could not be loaded."); }
+          } else {
+            if (cause instanceof ClientApiError && isPermanentSaveFailure(cause.status)) setAutoSavePausedKey(key);
+            setError(cause instanceof Error ? cause.message : "Unable to check the current draft.");
+          }
         }
       });
     }, 180);
-    return () => window.clearTimeout(timer);
+    return () => { active = false; window.clearTimeout(timer); previewQueue.clear(); };
   // Reconcile a command batch, not each replacement of its canonical board.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [boardId, envelope?.revision_id, pending, conflict]);
+  }, [boardId, envelope?.revision_id, pending, conflict, saving, previewQueue]);
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !envelope) return;
