@@ -293,6 +293,33 @@ test("rapid edits coalesce overlapping previews and validate the latest draft", 
   expect(previewSizes).toEqual([1, 3]);
 });
 
+test("a rate-limited preview waits for Retry-After and then checks the latest draft", async ({ page }) => {
+  const boardPath = await isolatedBoard(page);
+  const origin = new URL(test.info().project.use.baseURL as string).origin;
+  expect((await page.request.patch("/api/auth/preferences", { headers: { Origin: origin }, data: { save_mode: "manual" } })).status()).toBe(200);
+  await page.goto(boardPath);
+  const previewSizes: number[] = [];
+  await page.route(/\/api\/boards\/[^/]+\/preview$/, async route => {
+    previewSizes.push(route.request().postDataJSON().operations.length);
+    if (previewSizes.length === 1) {
+      await route.fulfill({ status: 429, headers: { "Content-Type": "application/json", "Retry-After": "2" }, body: JSON.stringify({ error: "Preview rate limit exceeded" }) });
+    } else await route.continue();
+  });
+  await page.getByRole("tab", { name: "Nets" }).click();
+  const addNet = async (name: string) => {
+    await page.getByRole("textbox", { name: "New net name" }).fill(name);
+    await page.getByRole("button", { name: "Add net" }).click();
+  };
+  await addNet("COOLDOWN_A");
+  await expect(page.getByText(/Live validation is rate-limited; retrying automatically/)).toBeVisible();
+  await addNet("COOLDOWN_B");
+  await page.waitForTimeout(600);
+  expect(previewSizes).toEqual([1]);
+  await expect.poll(() => previewSizes.at(-1), { timeout: 10_000 }).toBe(2);
+  await expect.poll(() => previewSizes.length, { timeout: 10_000 }).toBe(2);
+  await expect(page.getByText(/Live validation is rate-limited; retrying automatically/)).toBeHidden();
+});
+
 test("canvas zone authoring saves a filled, holed zone and keeps edits reversible", async ({ page }) => {
   const boardPath = await isolatedBoard(page);
   const boardId = boardPath.split("/").at(-1);

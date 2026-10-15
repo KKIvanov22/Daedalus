@@ -77,6 +77,7 @@ type ValidationIssue = {
 };
 type SimulationState = "idle" | "running" | "completed" | "blocked" | "failed";
 const NM_PER_MM = 1_000_000;
+const PREVIEW_RATE_LIMIT_MESSAGE = "Live validation is rate-limited; retrying automatically. Your local draft is safe.";
 const MAX_TRACK_SEGMENTS_PER_PATH = 512;
 
 function uuid() {
@@ -1032,6 +1033,7 @@ export function PcbEditor({
   const [simulationState, setSimulationState] = useState<SimulationState>("idle");
   const [leftTab, setLeftTab] = useState<EditorPanelTab>("parts");
   const [validationState, setValidationState] = useState<"idle" | "valid" | "issues">("idle");
+  const [previewRetryAt, setPreviewRetryAt] = useState(0);
   const [previewQueue] = useState(createLatestPreviewQueue);
   const [focusedPinId, setFocusedPinId] = useState<string | null>(null);
   const [pinFilter, setPinFilter] = useState("");
@@ -1234,9 +1236,13 @@ export function PcbEditor({
           setIssues(result.issues);
           setValidationState(result.issues.length ? "issues" : "valid");
           setAutoSavePausedKey(hasCommitBlockingIssues(result.issues) ? key : current => current === key ? null : current);
+          setError(current => current === PREVIEW_RATE_LIMIT_MESSAGE ? "" : current);
         } catch (cause) {
           if (!active || !previewMatchesDraft(signature, pendingRef.current, draftBaseBoard, baseBoardRef.current)) return;
-          if (cause instanceof ClientApiError && cause.status === 409) {
+          if (cause instanceof ClientApiError && cause.status === 429) {
+            setPreviewRetryAt(current => Math.max(current, Date.now() + autoSaveRetryDelayMs(1, cause.retryAfter)));
+            setError(PREVIEW_RATE_LIMIT_MESSAGE);
+          } else if (cause instanceof ClientApiError && cause.status === 409) {
             try {
               const latest = await clientApi.board(boardId);
               if (!active || !previewMatchesDraft(signature, pendingRef.current, draftBaseBoard, baseBoardRef.current)) return;
@@ -1249,11 +1255,11 @@ export function PcbEditor({
           }
         }
       });
-    }, 180);
+    }, Math.max(180, previewRetryAt - Date.now()));
     return () => { active = false; window.clearTimeout(timer); previewQueue.clear(); };
   // Reconcile a command batch, not each replacement of its canonical board.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [boardId, envelope?.revision_id, pending, conflict, saving, previewQueue]);
+  }, [boardId, envelope?.revision_id, pending, conflict, saving, previewQueue, previewRetryAt]);
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !envelope) return;
