@@ -48,7 +48,7 @@ import { editorCommands, type EditorCommandId } from "./editor-commands";
 import { previewMatchesDraft } from "./editor-preview-state";
 import { createLatestPreviewQueue } from "./editor-preview-queue";
 import { autoSaveRetryDelayMs, draftKey, hasCommitBlockingIssues, isPermanentSaveFailure } from "./editor-autosave-policy";
-import { hasCommittedForward, needsCommittedUndo } from "./editor-save-history";
+import { hasCommittedForward, needsCommittedUndo, splitForwardByCommit } from "./editor-save-history";
 import { createOrReuseCommitAttempt, MAX_COMMIT_OPERATIONS, MAX_PREVIEW_OPERATIONS, pendingAfterCommit, targetOperations, validRecoveredCommitAttempt, type CommitAttempt } from "./editor-commit-attempt";
 import { COMMIT_ENVELOPE_BYTES, MAX_COMMIT_BODY_BYTES } from "../lib/editor-request-limits";
 import { createCoalescedDraftBackup } from "./editor-draft-backup";
@@ -61,7 +61,7 @@ import { zoneGeometryIssue } from "./zone-authoring";
 import { circleInViewport, segmentInViewport } from "./canvas-visibility";
 
 type Tool = "select" | "route" | "place" | "via" | "graphic" | "measure" | "outline" | "zone" | "erase";
-type HistoryItem = { board: CanonicalBoard; operations: PcbOperation[]; forward?: PcbOperation[]; inverse?: PcbOperation[]; committed?: boolean; undoOperationIds?: string[] };
+type HistoryItem = { board: CanonicalBoard; operations: PcbOperation[]; forward?: PcbOperation[]; inverse?: PcbOperation[]; committed?: boolean; committedForwardIds?: string[]; undoOperationIds?: string[] };
 type DraftConflict = { latest: BoardEnvelope; overlappingIds: string[]; message?: string };
 type PanOffset = { x: number; y: number };
 type ViewMode = "2d" | "2_5d";
@@ -940,6 +940,7 @@ export function PcbEditor({
   const selectionDrag = useRef<PointNm | null>(null);
   const simulationRunRef = useRef(0);
   const pendingRef = useRef<PcbOperation[]>([]);
+  const draftBoardRef = useRef<CanonicalBoard | null>(null);
   const baseBoardRef = useRef<CanonicalBoard | null>(null);
   const commitAttemptRef = useRef<CommitAttempt | null>(null);
   const recoveredLatestBoardRef = useRef<BoardEnvelope | null>(null);
@@ -1090,6 +1091,7 @@ export function PcbEditor({
           const restored = draft?.operations.length
             ? { ...value, revision_id: draft.baseRevisionId, board: draft.board, connectivity: undefined }
             : value;
+          draftBoardRef.current = restored.board;
           baseBoardRef.current = draft?.operations.length ? draft.baseBoard ?? null : value.board;
           commitAttemptRef.current = recoveredAttempt;
           recoveredLatestBoardRef.current = recoveredAttempt ? value : null;
@@ -1232,6 +1234,7 @@ export function PcbEditor({
         try {
           const result = await clientApi.previewBoard(boardId, baseRevisionId, pending);
           if (!active || !previewMatchesDraft(signature, pendingRef.current, draftBaseBoard, baseBoardRef.current)) return;
+          draftBoardRef.current = result.board;
           setEnvelope(current => current?.revision_id === baseRevisionId ? { ...current, board: result.board, connectivity: result.connectivity } : current);
           setIssues(result.issues);
           setValidationState(result.issues.length ? "issues" : "valid");
@@ -1445,6 +1448,7 @@ export function PcbEditor({
       ]);
       setRedo([]);
       pendingRef.current = [...pendingRef.current, ...operations];
+      draftBoardRef.current = nextBoard;
       stageLocalDraft(envelope.revision_id, nextBoard, pendingRef.current);
       setPending((items) => [...items, ...operations]);
       setEnvelope((current) =>
@@ -2677,26 +2681,38 @@ export function PcbEditor({
   }
   function undoEdit() {
     const item = undo.at(-1);
-    if (!item || !envelope || saving || conflict) return;
+    if (!item || !envelope || saving || commitAttemptRef.current || conflict) return;
     routeStart.current = null;
     setRouteAnchor(null);
     const committedOrInFlight = needsCommittedUndo(item.committed, item.forward, submittedOperationIdsRef.current);
-    if (committedOrInFlight && !item.inverse) {
+    const committedIds = new Set(item.committedForwardIds ?? (item.committed ? item.forward?.map(operation => operation.operation_id) : []));
+    for (const operation of item.forward ?? []) {
+      if (submittedOperationIdsRef.current?.has(operation.operation_id)) committedIds.add(operation.operation_id);
+    }
+    const split = splitForwardByCommit(item.forward ?? [], committedIds);
+    const inverseTemplate = committedOrInFlight
+      ? split.unsaved.length
+        ? rebasedDraftHistory(item.board, baseBoardRef.current ?? envelope.board, split.committed).inverse
+        : item.inverse
+      : [];
+    if (committedOrInFlight && !inverseTemplate) {
       setError("This edit cannot be reversed safely.");
       return;
     }
-    const inverse = committedOrInFlight ? (item.inverse ?? []).map(operation => ({ ...operation, operation_id: uuid() })) : [];
+    const inverse = (inverseTemplate ?? []).map(operation => ({ ...operation, operation_id: uuid() }));
     setRedo((items) => [
       ...items,
-      { ...item, committed: committedOrInFlight, board: envelope.board, operations: pending, undoOperationIds: inverse.map(operation => operation.operation_id) },
+      { ...item, committed: committedOrInFlight, committedForwardIds: [...committedIds], board: envelope.board, operations: pending, undoOperationIds: inverse.map(operation => operation.operation_id) },
     ]);
     setEnvelope({ ...envelope, board: item.board });
+    draftBoardRef.current = item.board;
     simulationRunRef.current += 1;
     setSimulation(null);
     setSimulationState("idle");
     setValidationState("idle");
     setIssues([]);
-    const nextPending = committedOrInFlight ? [...pending, ...inverse] : item.operations;
+    const unsavedIds = new Set(split.unsaved.map(operation => operation.operation_id));
+    const nextPending = committedOrInFlight ? [...pending.filter(operation => !unsavedIds.has(operation.operation_id)), ...inverse] : item.operations;
     pendingRef.current = nextPending;
     stageLocalDraft(envelope.revision_id, item.board, nextPending);
     setPending(nextPending);
@@ -2705,7 +2721,7 @@ export function PcbEditor({
   }
   function redoEdit() {
     const item = redo.at(-1);
-    if (!item || !envelope || saving || conflict) return;
+    if (!item || !envelope || saving || commitAttemptRef.current || conflict) return;
     routeStart.current = null;
     setRouteAnchor(null);
     setUndo((items) => [
@@ -2713,6 +2729,7 @@ export function PcbEditor({
       { ...item, board: envelope.board, operations: pending },
     ]);
     setEnvelope({ ...envelope, board: item.board });
+    draftBoardRef.current = item.board;
     simulationRunRef.current += 1;
     setSimulation(null);
     setSimulationState("idle");
@@ -2720,9 +2737,11 @@ export function PcbEditor({
     setIssues([]);
     const queuedInverseIds = new Set(item.undoOperationIds ?? []);
     const inverseStillPending = queuedInverseIds.size > 0 && [...queuedInverseIds].every(id => pending.some(operation => operation.operation_id === id));
+    const committedIds = new Set(item.committedForwardIds ?? (item.committed ? item.forward?.map(operation => operation.operation_id) : []));
+    const unsavedForward = splitForwardByCommit(item.forward ?? [], committedIds).unsaved;
     const nextPending = item.committed
       ? inverseStillPending
-        ? pending.filter(operation => !queuedInverseIds.has(operation.operation_id))
+        ? [...pending.filter(operation => !queuedInverseIds.has(operation.operation_id)), ...unsavedForward]
         : [...pending, ...(item.forward ?? []).map(operation => ({ ...operation, operation_id: uuid() }))]
       : item.operations;
     pendingRef.current = nextPending;
@@ -2753,7 +2772,7 @@ export function PcbEditor({
           await saveBoardDraft(boardId, {
             baseRevisionId: attempt.baseRevisionId,
             baseBoard: baseBoardRef.current ?? undefined,
-            board: envelope.board,
+            board: draftBoardRef.current ?? envelope.board,
             operations: pendingRef.current,
             commitAttempt: attempt,
             savedAt: Date.now(),
@@ -2770,6 +2789,8 @@ export function PcbEditor({
         baseRevisionId = result.revision_id;
         const savedIds = new Set(attempt.operations.map(operation => operation.operation_id));
         pendingRef.current = pendingAfterCommit(pendingRef.current, attempt);
+        if (!pendingRef.current.length) draftBoardRef.current = result.board;
+        else if (draftBoardRef.current) draftBoardRef.current = { ...draftBoardRef.current, revision: result.revision };
         setEnvelope(current => current ? {
           ...current,
           revision_id: result.revision_id,
@@ -2785,11 +2806,19 @@ export function PcbEditor({
           setIssues([]);
           setValidationState("idle");
         }
-        setUndo(items => items.map(item => ({ ...item, committed: item.committed || hasCommittedForward(item.forward, savedIds) })));
+        setUndo(items => items.map(item => {
+          const newlyCommitted = item.forward?.filter(operation => savedIds.has(operation.operation_id)).map(operation => operation.operation_id) ?? [];
+          return {
+            ...item,
+            committed: item.committed || hasCommittedForward(item.forward, savedIds),
+            committedForwardIds: newlyCommitted.length ? [...new Set([...(item.committedForwardIds ?? []), ...newlyCommitted])] : item.committedForwardIds,
+          };
+        }));
         if (!pendingRef.current.length) void clearBoardDraft(boardId).catch(() => setError("Board saved, but its old local draft could not be cleared. Retry when storage is available."));
         const recoveredLatest = recoveredLatestBoardRef.current;
         if (!pendingRef.current.length && recoveredLatest && recoveredLatest.revision > result.revision) {
           baseBoardRef.current = recoveredLatest.board;
+          draftBoardRef.current = recoveredLatest.board;
           setEnvelope(recoveredLatest);
           setIssues([]);
           setValidationState("idle");
@@ -2818,13 +2847,29 @@ export function PcbEditor({
           setConflict({ latest, overlappingIds: overlappingDraftChanges(baseBoardRef.current, latest.board, pendingRef.current) });
         } catch { /* Keep the local draft; the user can retry loading the latest revision. */ }
       }
-      setError(
-        cause instanceof ClientApiError && cause.status === 409
+      if (!commitAttemptRef.current && pendingRef.current.length) {
+        try {
+          await saveBoardDraft(boardId, {
+            baseRevisionId,
+            baseBoard: baseBoardRef.current ?? undefined,
+            board: draftBoardRef.current ?? envelope.board,
+            operations: pendingRef.current,
+            savedAt: Date.now(),
+          });
+        } catch {
+          setResourceWarnings(current => current.includes("The remaining local draft could not be backed up. Keep this tab open until storage is available.")
+            ? current
+            : [...current, "The remaining local draft could not be backed up. Keep this tab open until storage is available."]);
+        }
+      }
+      const failureMessage = cause instanceof ClientApiError && cause.status === 409
           ? "This board changed elsewhere. Review the draft conflict below."
           : cause instanceof Error
             ? cause.message
-            : "Unable to save board.",
-      );
+            : "Unable to save board.";
+      const remainingIds = new Set(pendingRef.current.map(operation => operation.operation_id));
+      const savedCount = [...targetIds].filter(id => !remainingIds.has(id)).length;
+      setError(savedCount ? `${savedCount} of ${targetIds.size} edits were saved; ${targetIds.size - savedCount} remain local. ${failureMessage}` : failureMessage);
       return false;
     } finally {
       setSaving(false);
@@ -2844,6 +2889,7 @@ export function PcbEditor({
       const result = await clientApi.previewBoard(boardId, latest.revision_id, batch);
       await saveBoardDraft(boardId, { baseRevisionId: latest.revision_id, baseBoard: latest.board, board: result.board, operations: batch, savedAt: Date.now() });
       baseBoardRef.current = latest.board;
+      draftBoardRef.current = result.board;
       commitAttemptRef.current = null;
       recoveredLatestBoardRef.current = null;
       submittedOperationIdsRef.current = null;
@@ -2882,6 +2928,7 @@ export function PcbEditor({
       await clearBoardDraft(boardId);
       pendingRef.current = [];
       baseBoardRef.current = conflict.latest.board;
+      draftBoardRef.current = conflict.latest.board;
       commitAttemptRef.current = null;
       recoveredLatestBoardRef.current = null;
       submittedOperationIdsRef.current = null;

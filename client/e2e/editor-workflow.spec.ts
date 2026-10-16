@@ -242,6 +242,128 @@ test("a draft above the commit limit saves in ordered revisions and remains undo
   expect(undone.revision).toBe(saved.revision + 2);
 });
 
+test("a failed later save batch can undo and redo without resubmitting its invalid tail", async ({ page }) => {
+  const boardPath = await isolatedBoard(page);
+  const boardId = boardPath.split("/").at(-1)!;
+  const origin = new URL(test.info().project.use.baseURL as string).origin;
+  expect((await page.request.patch("/api/auth/preferences", { headers: { Origin: origin }, data: { save_mode: "manual" } })).status()).toBe(200);
+  const baseline = await (await page.request.get(`/api/boards/${boardId}`)).json();
+  const operations = Array.from({ length: 1_001 }, (_, index) => ({
+    operation_id: randomUUID(), operation_version: 1, type: "create_net",
+    payload: { net_id: randomUUID(), name: index === 1_000 ? "" : `PARTIAL_${index}` },
+  }));
+  const draft = {
+    baseRevisionId: baseline.revision_id,
+    baseBoard: baseline.board,
+    board: { ...baseline.board, nets: operations.map((operation, index) => ({ id: operation.payload.net_id, name: index === 1_000 ? "INVALID_LOCAL" : operation.payload.name, terminal_ids: [] })) },
+    operations,
+    savedAt: Date.now(),
+  };
+  await page.goto("/settings");
+  await page.evaluate(async ({ boardId: key, draft: value }) => {
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open("daedalus-pcb", 1);
+      request.onupgradeneeded = () => { if (!request.result.objectStoreNames.contains("drafts")) request.result.createObjectStore("drafts"); };
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const transaction = db.transaction("drafts", "readwrite");
+        transaction.objectStore("drafts").put(value, key);
+        transaction.oncomplete = () => { db.close(); resolve(); };
+        transaction.onerror = () => { db.close(); reject(transaction.error); };
+      };
+    });
+  }, { boardId, draft });
+
+  await page.goto(boardPath);
+  await page.getByRole("button", { name: "Save 1001" }).click();
+  await expect(page.getByText(/1000 of 1001 edits were saved; 1 remain local/)).toBeVisible({ timeout: 60_000 });
+  const partial = await (await page.request.get(`/api/boards/${boardId}`)).json();
+  expect(partial.board.nets).toHaveLength(1_000);
+  expect(partial.revision).toBe(baseline.revision + 1);
+  const remainingDraftBackedUp = await page.evaluate(async (revisionId: string) => {
+    const request = indexedDB.open("daedalus-pcb", 1);
+    const drafts = await new Promise<Array<{ baseRevisionId?: string; operations?: unknown[]; commitAttempt?: unknown }>>((resolve, reject) => {
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const transaction = db.transaction("drafts", "readonly");
+        const read = transaction.objectStore("drafts").getAll();
+        read.onsuccess = () => { db.close(); resolve(read.result); };
+        read.onerror = () => { db.close(); reject(read.error); };
+      };
+    });
+    return drafts.some(item => item.baseRevisionId === revisionId && item.operations?.length === 1 && !item.commitAttempt);
+  }, partial.revision_id);
+  expect(remainingDraftBackedUp).toBe(true);
+
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Save 1000" })).toBeVisible();
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Save 1" })).toBeVisible();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await page.getByRole("button", { name: "Save 1000" }).click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible({ timeout: 60_000 });
+  const undone = await (await page.request.get(`/api/boards/${boardId}`)).json();
+  expect(undone.board.nets).toHaveLength(0);
+  expect(undone.revision).toBe(baseline.revision + 2);
+});
+
+test("a later edit survives a permanent failure of an in-flight save", async ({ page }) => {
+  const boardPath = await isolatedBoard(page);
+  const boardId = boardPath.split("/").at(-1)!;
+  const origin = new URL(test.info().project.use.baseURL as string).origin;
+  expect((await page.request.patch("/api/auth/preferences", { headers: { Origin: origin }, data: { save_mode: "manual" } })).status()).toBe(200);
+  await page.goto(boardPath);
+  await page.getByRole("tab", { name: "Nets" }).click();
+  const addNet = async (name: string) => {
+    await page.getByRole("textbox", { name: "New net name" }).fill(name);
+    await page.getByRole("button", { name: "Add net" }).click();
+  };
+  await addNet("LATE_A");
+  let requestStarted!: () => void;
+  const started = new Promise<void>(resolve => { requestStarted = resolve; });
+  await page.route(new RegExp(`/api/boards/${boardId}/commits$`), async route => {
+    requestStarted();
+    await new Promise(resolve => setTimeout(resolve, 800));
+    await route.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ error: "Simulated permanent failure" }) });
+  });
+  await page.getByRole("button", { name: "Save 1" }).click();
+  await started;
+  await addNet("LATE_B");
+  await expect(page.getByText("Simulated permanent failure")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save 2" })).toBeVisible();
+  const stored = await page.evaluate(async () => {
+    const request = indexedDB.open("daedalus-pcb", 1);
+    return await new Promise<{ names: string[]; count: number; hasAttempt: boolean }>((resolve, reject) => {
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const transaction = db.transaction("drafts", "readonly");
+        const read = transaction.objectStore("drafts").getAll();
+        read.onsuccess = () => {
+          const draft = read.result.find((item: { operations?: unknown[] }) => item?.operations?.length === 2);
+          db.close();
+          if (!draft) { reject(new Error("Expected a locally backed-up draft.")); return; }
+          resolve({ names: draft.board.nets.map((net: { name: string }) => net.name), count: draft.operations.length, hasAttempt: Boolean(draft.commitAttempt) });
+        };
+        read.onerror = () => { db.close(); reject(read.error); };
+      };
+    });
+  });
+  expect(stored).toEqual({ names: ["LATE_A", "LATE_B"], count: 2, hasAttempt: false });
+  await page.reload();
+  await page.getByRole("tab", { name: "Nets" }).click();
+  await expect(page.getByRole("button", { name: "LATE_A", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "LATE_B", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save 2" })).toBeVisible();
+  await page.unrouteAll();
+  await page.getByRole("button", { name: "Save 2" }).click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+  const saved = await (await page.request.get(`/api/boards/${boardId}`)).json();
+  expect(saved.board.nets.map((net: { name: string }) => net.name)).toEqual(["LATE_A", "LATE_B"]);
+});
+
 test("an oversized editor commit is rejected before JSON parsing or board mutation", async ({ page }) => {
   const boardPath = await isolatedBoard(page);
   const boardId = boardPath.split("/").at(-1)!;
