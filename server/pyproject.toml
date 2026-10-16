@@ -12,7 +12,7 @@ dependencies = [
     "email-validator>=2.2.0",
     "fastapi>=0.141.1",
     "pwdlib[argon2]>=0.2.1",
-    "PyJWT>=2.10.1",
+    "PyJWT>=2.15.1",
     "psycopg2-binary>=2.9.12",
     "psycopg[binary]>=3.2.0",
     "python-dotenv>=1.0.1",
@@ -32,3 +32,7 @@ storage-cleanup = "server.jobs.storage_cleanup:run"
 [build-system]
 requires = ["uv_build>=0.12.5,<0.13.0"]
 build-backend = "uv_build"
+
+[tool.uv]
+# Keep boto3's HTTP transport above the patched TLS/proxy security floor.
+constraint-dependencies = ["urllib3>=2.8.0"]
