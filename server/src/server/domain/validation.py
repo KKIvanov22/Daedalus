@@ -7,6 +7,10 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from math import cos, radians, sin
 from typing import Protocol
+from shapely.geometry import Polygon as ShapePolygon
+
+from .pad_geometry import terminal_shapes, shape_bounds
+from .zone_fill import copper_shape
 
 from .board import Board, GraphicKind, LayerKind, PadTerminal, PinElectricalType, Trace, ViaType
 from .connectivity import ConnectivityResult, analyze_connectivity, connectivity_payload, copper_bounds
@@ -216,7 +220,9 @@ class DrcRule:
         net_clearance = {net.id: max(board.constraints.min_clearance_nm, net_classes[net.class_id].clearance_nm if net.class_id in net_classes else 0) for net in board.nets}
         max_clearance = max((board.constraints.min_clearance_nm, *net_clearance.values()))
         terminal_index, trace_index, via_index = SpatialIndex(), SpatialIndex(), SpatialIndex()
-        terminal_bounds = {item.id: copper_bounds(item) for item in board.terminals}
+        pad_shapes = terminal_shapes(board)
+        copper_shapes = {item.id: (pad_shapes[item.id] if item.id in pad_shapes else copper_shape(item)) for item in (*board.terminals, *board.traces, *board.vias) if not isinstance(item, Trace) or item.segments} if pad_shapes else {}
+        terminal_bounds = {item.id: shape_bounds(pad_shapes[item.id]) if item.id in pad_shapes else copper_bounds(item) for item in board.terminals}
         trace_bounds = {item.id: copper_bounds(item) for item in board.traces if item.segments}
         via_bounds = {item.id: copper_bounds(item, include_drill=True) for item in board.vias}
         terminal_ordinals = {item.id: ordinal for ordinal, item in enumerate(board.terminals)}
@@ -231,6 +237,15 @@ class DrcRule:
         for terminal in board.terminals:
             for layer_id in terminal.layer_ids:
                 terminals_by_layer.setdefault(layer_id, []).append(terminal)
+        board_area = ShapePolygon([(p.x / 1_000_000, p.y / 1_000_000) for p in board.outline.vertices], [[(p.x / 1_000_000, p.y / 1_000_000) for p in hole.vertices] for hole in board.cutouts])
+        for terminal in board.terminals:
+            shape = pad_shapes.get(terminal.id)
+            if shape is None:
+                shape = copper_shape(terminal)
+            if not board_area.covers(shape):
+                items.append(Violation(self.rule_id, self.category, Severity.ERROR, "copper_outside_board", "Pad copper extends outside the board", (terminal.id,)))
+            elif shape.distance(board_area.boundary) * 1_000_000 < board.constraints.copper_to_edge_nm:
+                items.append(Violation(self.rule_id, self.category, Severity.ERROR, "copper_to_edge_clearance_too_small", "Pad is too close to the board edge", (terminal.id,)))
         checked_terminal_pairs: set[tuple[uuid.UUID, uuid.UUID]] = set()
         for layer_id, layer_terminals in terminals_by_layer.items():
             for first in layer_terminals:
@@ -241,7 +256,7 @@ class DrcRule:
                     checked_terminal_pairs.add(pair)
                     if first.net_id is not None and first.net_id == second.net_id: continue
                     required_clearance = max(net_clearance.get(first.net_id, board.constraints.min_clearance_nm), net_clearance.get(second.net_id, board.constraints.min_clearance_nm))
-                    distance = ((first.position.x - second.position.x) ** 2 + (first.position.y - second.position.y) ** 2) ** .5 - first.radius_nm - second.radius_nm
+                    distance = copper_shapes[first.id].distance(copper_shapes[second.id]) * 1_000_000 if first.id in pad_shapes or second.id in pad_shapes else ((first.position.x - second.position.x) ** 2 + (first.position.y - second.position.y) ** 2) ** .5 - first.radius_nm - second.radius_nm
                     if distance < required_clearance:
                         items.append(Violation(self.rule_id, self.category, Severity.ERROR, "copper_clearance_too_small", "Pad-to-pad copper clearance is below the configured minimum", (first.id, second.id), max(0, int(distance)), required_clearance))
         for trace in board.traces:
@@ -265,7 +280,7 @@ class DrcRule:
             for _, terminal in terminal_index.query(trace_bounds[trace.id], max_clearance):
                 if terminal.net_id == trace.net_id or trace.layer_id not in terminal.layer_ids: continue
                 required_clearance = max(net_clearance.get(trace.net_id, board.constraints.min_clearance_nm), net_clearance.get(terminal.net_id, board.constraints.min_clearance_nm))
-                distance = min(segment.distance_to_point(terminal.position) for segment in trace.segments) - trace.width_nm / 2 - terminal.radius_nm
+                distance = copper_shapes[trace.id].distance(pad_shapes[terminal.id]) * 1_000_000 if terminal.id in pad_shapes else min(segment.distance_to_point(terminal.position) for segment in trace.segments) - trace.width_nm / 2 - terminal.radius_nm
                 if distance < required_clearance:
                     items.append(Violation(self.rule_id, self.category, Severity.ERROR, "copper_clearance_too_small", "Trace-to-pad copper clearance is below the configured minimum", (trace.id, terminal.id), max(0, int(distance)), required_clearance))
         for index, first in enumerate(board.traces):
@@ -298,7 +313,7 @@ class DrcRule:
             for _, terminal in terminal_index.query(via_bounds[via.id], max_clearance):
                 if terminal.net_id == via.net_id or not via_copper_layers.intersection(terminal.layer_ids): continue
                 required_clearance = max(net_clearance.get(via.net_id, board.constraints.min_clearance_nm), net_clearance.get(terminal.net_id, board.constraints.min_clearance_nm))
-                distance = ((via.position.x - terminal.position.x) ** 2 + (via.position.y - terminal.position.y) ** 2) ** .5 - via.diameter_nm / 2 - terminal.radius_nm
+                distance = copper_shapes[via.id].distance(pad_shapes[terminal.id]) * 1_000_000 if terminal.id in pad_shapes else ((via.position.x - terminal.position.x) ** 2 + (via.position.y - terminal.position.y) ** 2) ** .5 - via.diameter_nm / 2 - terminal.radius_nm
                 if distance < required_clearance:
                     items.append(Violation(self.rule_id, self.category, Severity.ERROR, "copper_clearance_too_small", "Via-to-pad copper clearance is below the configured minimum", (via.id, terminal.id), max(0, int(distance)), required_clearance))
             for _, trace in trace_index.query(via_bounds[via.id], max_clearance):
@@ -338,7 +353,8 @@ class DrcRule:
                     items.append(Violation(self.rule_id, self.category, Severity.ERROR, "keepout_violation", "Via intersects a copper keepout", (via.id, keepout_id)))
         for terminal in board.terminals:
             for keepout_id, layer_ids, outline, holes in keepout_index.query(terminal_bounds[terminal.id]):
-                if set(terminal.layer_ids).intersection(layer_ids) and _point_overlaps_keepout(terminal.position, terminal.radius_nm, outline, holes):
+                overlaps = pad_shapes[terminal.id].intersects(ShapePolygon([(p.x / 1_000_000, p.y / 1_000_000) for p in outline.vertices], [[(p.x / 1_000_000, p.y / 1_000_000) for p in hole.vertices] for hole in holes])) if terminal.id in pad_shapes else _point_overlaps_keepout(terminal.position, terminal.radius_nm, outline, holes)
+                if set(terminal.layer_ids).intersection(layer_ids) and overlaps:
                     items.append(Violation(self.rule_id, self.category, Severity.ERROR, "keepout_violation", "Pad intersects a copper keepout", (terminal.id, keepout_id)))
         courtyards = [(component.id, _courtyard(board, component.id)) for component in board.components]
         for index, (first_id, first) in enumerate(courtyards):

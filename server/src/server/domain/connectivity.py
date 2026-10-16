@@ -9,6 +9,7 @@ from math import ceil, floor
 from .board import Board, PadTerminal, Trace, Via
 from .geometry import BoundingBox, SpatialIndex
 from .zone_fill import FilledZonePiece, copper_shape, filled_zones
+from .pad_geometry import terminal_shapes, shape_bounds
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,7 +87,8 @@ def analyze_connectivity(board: Board, pieces: tuple[FilledZonePiece, ...] | Non
         objects.append((piece.id, piece, {piece.layer_id}))
 
     union = _UnionFind([item[0] for item in objects])
-    copper_shapes = {identifier: copper_shape(item) for identifier, item, _ in objects if not isinstance(item, FilledZonePiece)} if any(isinstance(item, FilledZonePiece) for _, item, _ in objects) else {}
+    pad_shapes = terminal_shapes(board)
+    copper_shapes = {identifier: (pad_shapes[identifier] if identifier in pad_shapes else copper_shape(item)) for identifier, item, _ in objects if not isinstance(item, FilledZonePiece)} if pad_shapes or any(isinstance(item, FilledZonePiece) for _, item, _ in objects) else {}
     index: dict[uuid.UUID, SpatialIndex] = {}
     bounds_by_id = {
         identifier: (
@@ -96,7 +98,7 @@ def analyze_connectivity(board: Board, pieces: tuple[FilledZonePiece, ...] | Non
                 ceil(item.geometry.bounds[2] * 1_000_000),
                 ceil(item.geometry.bounds[3] * 1_000_000),
             )
-            if isinstance(item, FilledZonePiece) else copper_bounds(item)
+            if isinstance(item, FilledZonePiece) else shape_bounds(pad_shapes[identifier]) if identifier in pad_shapes else copper_bounds(item)
         )
         for identifier, item, _ in objects
     }
@@ -115,6 +117,8 @@ def analyze_connectivity(board: Board, pieces: tuple[FilledZonePiece, ...] | Non
                     touch = item.geometry.intersection(copper_shapes[candidate_id]).area > 0
                 elif isinstance(candidate, FilledZonePiece):
                     touch = candidate.geometry.intersection(copper_shapes[identifier]).area > 0
+                elif identifier in pad_shapes or candidate_id in pad_shapes:
+                    touch = copper_shapes[identifier].distance(copper_shapes[candidate_id]) <= 0.000001
                 elif isinstance(item, Trace) and isinstance(candidate, Trace): touch = _traces_touch(item, candidate)
                 elif isinstance(item, Trace) and isinstance(candidate, PadTerminal): touch = _trace_touches_terminal(item, candidate)
                 elif isinstance(candidate, Trace) and isinstance(item, PadTerminal): touch = _trace_touches_terminal(candidate, item)

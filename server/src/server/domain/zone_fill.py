@@ -15,6 +15,7 @@ from shapely.geometry.base import BaseGeometry
 
 from .board import Board, LayerKind, PadTerminal, Trace, Via, Zone
 from .geometry import Polygon
+from .pad_geometry import terminal_shapes
 
 
 NM_PER_MM = 1_000_000
@@ -95,8 +96,11 @@ def filled_zones(board: Board) -> tuple[FilledZonePiece, ...]:
         for net in board.nets
     }
     copper: dict[uuid.UUID, list[tuple[uuid.UUID | None, BaseGeometry]]] = {}
+    pad_shapes = terminal_shapes(board)
     for terminal in board.terminals:
-        shape = _copper(terminal)
+        shape = pad_shapes.get(terminal.id)
+        if shape is None:
+            shape = _copper(terminal)
         for layer_id in terminal.layer_ids:
             copper.setdefault(layer_id, []).append((terminal.net_id, shape))
     for trace in board.traces:
