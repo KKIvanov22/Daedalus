@@ -49,12 +49,12 @@ class PinDefinition:
 
 @dataclass(frozen=True, slots=True)
 class PadDefinition:
-    id: uuid.UUID; number: str; local_position: Point2D; size_x_nm: int; size_y_nm: int; copper_layer_ids: tuple[uuid.UUID, ...]; drill_nm: int | None = None; terminal_number: str | None = None; shape: str = "circle"; rotation_degrees: int = 0; plated: bool = True; mask_expansion_nm: int | None = None; paste_enabled: bool = False
+    id: uuid.UUID; number: str; local_position: Point2D; size_x_nm: int; size_y_nm: int; copper_layer_ids: tuple[uuid.UUID, ...]; drill_nm: int | None = None; terminal_number: str | None = None; shape: str = "circle"; rotation_degrees: int = 0; plated: bool = True; mask_expansion_nm: int | None = None; paste_enabled: bool = False; roundrect_ratio: float = 0.25
 
 
 @dataclass(frozen=True, slots=True)
 class FootprintGraphic:
-    kind: FootprintGraphicKind; layer: FootprintGraphicLayer; points: tuple[Point2D, ...] = (); stroke_width_nm: int = 150_000; text: str | None = None; radius_nm: int | None = None
+    kind: FootprintGraphicKind; layer: FootprintGraphicLayer; points: tuple[Point2D, ...] = (); stroke_width_nm: int = 150_000; text: str | None = None; radius_nm: int | None = None; rotation_degrees: int = 0; text_size_nm: int = 1_000_000; hidden: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,7 +64,7 @@ class Asset3DDefinition:
 
 @dataclass(frozen=True, slots=True)
 class FootprintDefinition:
-    id: uuid.UUID; name: str; pads: tuple[PadDefinition, ...]; courtyard: Polygon | None = None; version: int = 1; display_name: str | None = None; graphics: tuple[FootprintGraphic, ...] = (); body_outline: Polygon | None = None; source_url: str | None = None; source_type: str = "generated"; license: str | None = None; attribution: str | None = None
+    id: uuid.UUID; name: str; pads: tuple[PadDefinition, ...]; courtyard: Polygon | None = None; version: int = 1; display_name: str | None = None; graphics: tuple[FootprintGraphic, ...] = (); body_outline: Polygon | None = None; source_url: str | None = None; source_type: str = "generated"; license: str | None = None; attribution: str | None = None; models: tuple[Asset3DDefinition, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

@@ -8,9 +8,10 @@ from itertools import chain
 from math import cos, radians, sin
 from typing import Any
 
-from .board import Board, ComponentDefinition, ComponentInstance, FootprintDefinition, Graphic, GraphicKind, LayerKind, Net, NetClass, PadDefinition, PadTerminal, PinDefinition, PinElectricalType, Trace, Via, ViaType, Zone
+from .board import Board, ComponentDefinition, ComponentInstance, FootprintDefinition, Graphic, GraphicKind, LayerKind, Net, NetClass, PadTerminal, PinDefinition, PinElectricalType, Trace, Via, ViaType, Zone
 from .geometry import LineSegment, Point2D, Polygon, segments_intersect
 from .zone_fill import zone_geometry_valid
+from .serialization import footprint_from_payload, CanonicalPayloadError
 
 
 class CommandError(ValueError): pass
@@ -124,6 +125,8 @@ def _component_terminals(board: Board, instance: ComponentInstance, terminal_ids
     if definition is None or footprint is None: raise CommandError("Component library dependency is missing")
     terminal_list: list[PadTerminal] = []
     for pad in footprint.pads:
+        if not pad.copper_layer_ids:
+            continue
         matches = [pin for pin in definition.pins if pin.number == (pad.terminal_number or pad.number)]
         if not matches:
             matches = [pin for pin in definition.pins if pin.pad_number == pad.number]
@@ -139,19 +142,30 @@ def _catalog_entry(payload: Any) -> tuple[ComponentDefinition, FootprintDefiniti
     raw_pins, raw_pads = component.get("pins"), footprint.get("pads")
     if not isinstance(raw_pins, list) or not 1 <= len(raw_pins) <= 256 or not isinstance(raw_pads, list) or not 1 <= len(raw_pads) <= 512: raise CommandError("Catalog pins or pads are invalid")
     try:
-        pins = tuple(PinDefinition(_id(pin.get("id"), "pin.id"), _name(pin.get("number"), "pin.number"), _text(pin.get("name", ""), "pin.name", maximum=160), PinElectricalType(pin.get("electrical_type", "unspecified")), pin.get("required", False)) for pin in raw_pins)
+        pins = tuple(PinDefinition(_id(pin.get("id"), "pin.id"), _name(pin.get("number"), "pin.number"), _text(pin.get("name", ""), "pin.name", maximum=160), PinElectricalType(pin.get("electrical_type", "unspecified")), pin.get("required", False), pad_number=_name(pin["pad_number"], "pin.pad_number") if pin.get("pad_number") else None) for pin in raw_pins)
     except (AttributeError, ValueError) as error: raise CommandError("Catalog pin is invalid") from error
     if any(not isinstance(pin.get("required", False), bool) for pin in raw_pins) or len({pin.id for pin in pins}) != len(pins) or len({pin.number.casefold() for pin in pins}) != len(pins): raise CommandError("Catalog pins must be unique")
-    pads: list[PadDefinition] = []
-    for raw_pad in raw_pads:
-        if not isinstance(raw_pad, dict) or not isinstance(raw_pad.get("copper_layer_ids"), list): raise CommandError("Catalog pad is invalid")
-        layers = tuple(_id(layer_id, "pad.copper_layer_ids") for layer_id in raw_pad["copper_layer_ids"])
-        if not layers or len(set(layers)) != len(layers): raise CommandError("Catalog pad layers are invalid")
-        pads.append(PadDefinition(_id(raw_pad.get("id"), "pad.id"), _name(raw_pad.get("number"), "pad.number"), _point(raw_pad.get("local_position"), "pad.local_position"), _integer(raw_pad.get("size_x_nm"), "pad.size_x_nm", minimum=1), _integer(raw_pad.get("size_y_nm"), "pad.size_y_nm", minimum=1), layers, _integer(raw_pad["drill_nm"], "pad.drill_nm", minimum=1) if raw_pad.get("drill_nm") is not None else None, _name(raw_pad.get("terminal_number", raw_pad.get("number")), "pad.terminal_number")))
-    if len({pad.id for pad in pads}) != len(pads) or len({pad.number.casefold() for pad in pads}) != len(pads) or any(pad.drill_nm is not None and pad.drill_nm >= min(pad.size_x_nm, pad.size_y_nm) for pad in pads): raise CommandError("Catalog pads are invalid")
     definition = ComponentDefinition(_id(component.get("id"), "component_definition.id"), _name(component.get("generic_type"), "component_definition.generic_type"), pins, _text(component["manufacturer"], "component_definition.manufacturer", maximum=160) if component.get("manufacturer") is not None else None, _text(component["mpn"], "component_definition.mpn", maximum=160) if component.get("mpn") is not None else None, _name(component.get("name", component.get("generic_type")), "component_definition.name"), _name(component.get("category", "General"), "component_definition.category"), _name(component.get("reference_prefix", "U"), "component_definition.reference_prefix"), _text(component.get("default_value", ""), "component_definition.default_value", maximum=160))
-    footprint_definition = FootprintDefinition(_id(footprint.get("id"), "footprint_definition.id"), _name(footprint.get("name"), "footprint_definition.name"), tuple(pads))
-    if {pin.number for pin in pins} != {pad.terminal_number for pad in pads}: raise CommandError("Catalog footprint pads must map exactly to component pins")
+    try:
+        footprint_definition = footprint_from_payload(footprint)
+    except (CanonicalPayloadError, KeyError, TypeError, ValueError) as error:
+        raise CommandError("Catalog footprint geometry is invalid") from error
+    if len({pad.id for pad in footprint_definition.pads}) != len(footprint_definition.pads):
+        raise CommandError("Catalog pad IDs must be unique")
+    for pad in footprint_definition.pads:
+        if min(pad.size_x_nm, pad.size_y_nm) <= 0 or pad.drill_nm is not None and pad.drill_nm <= 0 or len(set(pad.copper_layer_ids)) != len(pad.copper_layer_ids):
+            raise CommandError("Catalog pad geometry is invalid")
+        if pad.shape not in {"circle", "rect", "oval", "roundrect"} or not 0 <= pad.roundrect_ratio <= 0.5 or not 0 <= pad.rotation_degrees < 360:
+            raise CommandError("Unsupported catalog pad geometry")
+        if pad.plated and (not pad.copper_layer_ids or pad.drill_nm is not None and pad.drill_nm >= min(pad.size_x_nm, pad.size_y_nm)):
+            raise CommandError("Catalog pad geometry is invalid")
+        if not pad.plated and (pad.copper_layer_ids or pad.drill_nm is None):
+            raise CommandError("Non-plated hole geometry is invalid")
+    for pad in footprint_definition.pads:
+        if pad.copper_layer_ids and len([pin for pin in pins if pin.number == pad.terminal_number or pin.pad_number == pad.number]) != 1:
+            raise CommandError("Catalog footprint pads must map exactly to component pins")
+    if any(not any(pad.copper_layer_ids and (pin.number == pad.terminal_number or pin.pad_number == pad.number) for pad in footprint_definition.pads) for pin in pins):
+        raise CommandError("Catalog footprint pads must map exactly to component pins")
     return definition, footprint_definition
 
 def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
@@ -249,7 +263,7 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
         raw_terminal_ids = payload.get("terminal_ids")
         terminal_ids = None
         if raw_terminal_ids is not None:
-            if not isinstance(raw_terminal_ids, dict) or set(raw_terminal_ids) != {str(pad.id) for pad in footprint.pads}:
+            if not isinstance(raw_terminal_ids, dict) or set(raw_terminal_ids) != {str(pad.id) for pad in footprint.pads if pad.copper_layer_ids}:
                 raise CommandError("Terminal IDs must map every footprint pad")
             terminal_ids = {_id(pad_id, "pad_id"): _id(terminal_id, "terminal_id") for pad_id, terminal_id in raw_terminal_ids.items()}
             if len(set(terminal_ids.values())) != len(terminal_ids) or any(terminal.id in terminal_ids.values() for terminal in result.terminals):

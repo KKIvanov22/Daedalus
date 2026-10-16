@@ -150,11 +150,20 @@ class PcbServiceTests(unittest.TestCase):
         component_version_id, footprint_version_id, pin_id, pad_id = (uuid.uuid4() for _ in range(4))
         component = SimpleNamespace(component_definition_version_id=component_version_id, canonical_payload={"generic_type": "connector", "pins": [{"pin_id": str(pin_id), "number": "1", "name": "Pin 1", "electrical_type": "passive", "required": False}]})
         footprint = SimpleNamespace(footprint_definition_version_id=footprint_version_id, canonical_payload={"name": "Connector-1", "pads": [{"pad_id": str(pad_id), "number": "1", "x_nm": 0, "y_nm": 0, "size_x_nm": 1_000_000, "size_y_nm": 1_000_000, "copper_sides": ["top"]}]})
+        footprint.canonical_payload.update({"license": "CC-BY-SA-4.0", "source_type": "kicad", "graphics": [{"kind": "circle", "layer": "silkscreen", "points": [{"x": 0, "y": 0}], "radius_nm": 2_000_000}]})
+        footprint.canonical_payload["pads"][0].update({"shape": "oval", "rotation_degrees": 90})
         db = Mock(); db.scalar.side_effect = [component, footprint]
         operation = {"operation_id": str(uuid.uuid4()), "operation_version": 1, "type": "add_catalog_library_entry", "payload": {"component_definition_version_id": str(component_version_id), "footprint_definition_version_id": str(footprint_version_id)}}
-        materialized = PcbService(db)._materialize_catalog_operations(uuid.uuid4(), rectangular_two_layer_board("board", 10_000_000, 10_000_000), [operation])[0]
+        canonical = rectangular_two_layer_board("board", 10_000_000, 10_000_000)
+        materialized = PcbService(db)._materialize_catalog_operations(uuid.uuid4(), canonical, [operation])[0]
         self.assertEqual(materialized["payload"]["component_definition"]["pins"][0]["id"], str(pin_id))
         self.assertEqual(materialized["payload"]["footprint_definition"]["pads"][0]["id"], str(pad_id))
+        from server.domain.commands import apply_operation
+        hydrated = apply_operation(canonical, materialized).footprint_definitions[-1]
+        self.assertEqual(hydrated.license, "CC-BY-SA-4.0")
+        self.assertEqual(hydrated.pads[0].shape, "oval")
+        self.assertEqual(hydrated.pads[0].rotation_degrees, 90)
+        self.assertEqual(hydrated.graphics[0].radius_nm, 2_000_000)
 
     def test_preview_applies_commands_without_writing_a_revision(self):
         canonical = rectangular_two_layer_board("board", 10_000_000, 10_000_000)

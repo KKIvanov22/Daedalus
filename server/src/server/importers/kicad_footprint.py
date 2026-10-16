@@ -1,0 +1,187 @@
+"""Bounded KiCad package reader. Model paths are metadata, never filesystem input."""
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from math import hypot, isfinite
+
+from server.domain.board import FootprintDefinition, FootprintGraphic, FootprintGraphicKind, FootprintGraphicLayer, PadDefinition
+from server.domain.geometry import Point2D, Polygon
+from server.domain.units import to_nm
+from .kicad_curves import arc_polyline
+from .kicad_sexpr import KicadImportError, _entries, _one, _parse
+
+MAX_FOOTPRINT_BYTES = 2 * 1024 * 1024
+MAX_PADS = 512
+MAX_GRAPHICS = 4096
+CHORD_ERROR_NM = 10_000
+_LAYERS = {"SilkS": FootprintGraphicLayer.SILKSCREEN, "Fab": FootprintGraphicLayer.FABRICATION,
+           "CrtYd": FootprintGraphicLayer.COURTYARD}
+
+
+@dataclass(frozen=True, slots=True)
+class ModelReference:
+    path: str
+    translation_mm: tuple[float, float, float]
+    rotation_deg: tuple[float, float, float]
+    scale: tuple[float, float, float]
+
+
+@dataclass(frozen=True, slots=True)
+class ParsedFootprint:
+    footprint: FootprintDefinition
+    model_references: tuple[ModelReference, ...]
+    warnings: tuple[str, ...]
+
+
+def _point(node: list[object] | None) -> Point2D:
+    if node is None or len(node) < 3:
+        raise KicadImportError("Missing footprint coordinate")
+    return Point2D(to_nm(str(node[1])), to_nm(str(node[2])))
+
+
+def _angle(node: list[object] | None) -> int:
+    value = float(str(node[3])) if node and len(node) > 3 else 0.0
+    if not isfinite(value) or not value.is_integer():
+        raise KicadImportError("Fractional footprint rotations are unsupported")
+    return int(value) % 360
+
+
+def _vector(node: list[object], name: str, default: tuple[float, float, float]) -> tuple[float, float, float]:
+    entry = _one(node, name)
+    if entry is None:
+        return default
+    xyz = _one(entry, "xyz")
+    if xyz is None or len(xyz) != 4:
+        raise KicadImportError("Invalid model transform")
+    values = tuple(float(str(item)) for item in xyz[1:])
+    if not all(isfinite(item) and abs(item) <= 1_000_000 for item in values):
+        raise KicadImportError("Invalid model transform")
+    return values  # type: ignore[return-value]
+
+
+def parse_footprint(source: bytes, namespace: uuid.UUID, copper_layers: dict[str, uuid.UUID], *, strict: bool = True) -> ParsedFootprint:
+    if len(source) > MAX_FOOTPRINT_BYTES:
+        raise KicadImportError("Footprint exceeds size limit")
+    try:
+        return footprint_from_tree(_parse(source.decode("utf-8-sig")), namespace, copper_layers, strict=strict)
+    except (ValueError, IndexError, TypeError, OverflowError) as error:
+        if isinstance(error, KicadImportError):
+            raise
+        raise KicadImportError(f"Invalid footprint: {error}") from error
+
+
+def footprint_from_tree(tree: list[object], namespace: uuid.UUID, copper_layers: dict[str, uuid.UUID], *, strict: bool = True) -> ParsedFootprint:
+    if len(tree) < 2 or tree[0] not in {"footprint", "module"}:
+        raise KicadImportError("Expected a KiCad footprint")
+    warnings: list[str] = []
+
+    def unsupported(message: str) -> None:
+        if strict:
+            raise KicadImportError(message)
+        warnings.append(message)
+
+    raw_pads = _entries(tree, "pad")
+    if len(raw_pads) > MAX_PADS:
+        raise KicadImportError("Footprint has too many pads")
+    pads: list[PadDefinition] = []
+    for index, node in enumerate(raw_pads):
+        if len(node) < 4:
+            raise KicadImportError("Invalid footprint pad")
+        number, pad_type, shape = map(str, node[1:4])
+        if pad_type not in {"smd", "thru_hole", "np_thru_hole"} or shape not in {"circle", "rect", "oval", "roundrect"}:
+            # Copper must never be silently dropped, even in a lossy import.
+            raise KicadImportError(f"Unsupported footprint pad: {pad_type}/{shape}")
+        at = _one(node, "at") or ["at", "0", "0"]
+        size = _point(_one(node, "size"))
+        if min(size.x, size.y) <= 0 or max(size.x, size.y) > 1_000_000_000:
+            raise KicadImportError("Invalid pad dimensions")
+        if shape == "circle" and size.x != size.y:
+            raise KicadImportError("Circular pad must have equal dimensions")
+        drill_node = _one(node, "drill")
+        if drill_node and (len(drill_node) != 2 or str(drill_node[1]) == "oval"):
+            raise KicadImportError("Slotted or offset drills are unsupported")
+        drill = to_nm(str(drill_node[1])) if drill_node else None
+        plated = pad_type != "np_thru_hole"
+        if pad_type != "smd" and drill is None or drill is not None and (drill <= 0 or plated and drill >= min(size.x, size.y)):
+            raise KicadImportError("Invalid pad drill")
+        layer_node = _one(node, "layers") or []
+        layers = tuple(layer_id for name, layer_id in copper_layers.items() if name in layer_node[1:] or "*.Cu" in layer_node[1:]) if plated else ()
+        if plated and not layers:
+            raise KicadImportError("Pad has no supported copper layer")
+        ratio_node = _one(node, "roundrect_rratio")
+        ratio = float(str(ratio_node[1])) if ratio_node else 0.25
+        if not isfinite(ratio) or not 0 <= ratio <= 0.5:
+            raise KicadImportError("Invalid rounded rectangle ratio")
+        mask = _one(node, "solder_mask_margin")
+        pads.append(PadDefinition(uuid.uuid5(namespace, f"pad:{index}:{number}"), number, _point(at), size.x, size.y, layers,
+                                  drill, number, shape, _angle(at), plated,
+                                  to_nm(str(mask[1])) if mask else None, any("Paste" in str(layer) for layer in layer_node), ratio))
+
+    graphics: list[FootprintGraphic] = []
+    graphic_nodes = [node for node in tree[2:] if isinstance(node, list) and node and (str(node[0]).startswith("fp_") or node[0] == "property")]
+    if len(graphic_nodes) > MAX_GRAPHICS:
+        raise KicadImportError("Footprint has too many graphics")
+    for node in graphic_nodes:
+        layer_node = _one(node, "layer")
+        layer_name = str(layer_node[1]) if layer_node and len(layer_node) > 1 else ""
+        layer = _LAYERS.get(layer_name.split(".")[-1])
+        if layer is None:
+            continue
+        stroke = _one(node, "stroke")
+        width = _one(stroke, "width") if stroke else _one(node, "width")
+        width_nm = to_nm(str(width[1])) if width else 150_000
+        kind = str(node[0])
+        if kind in {"fp_line", "fp_rect"}:
+            points = (_point(_one(node, "start")), _point(_one(node, "end")))
+            graphics.append(FootprintGraphic(FootprintGraphicKind.LINE if kind == "fp_line" else FootprintGraphicKind.RECTANGLE, layer, points, width_nm))
+        elif kind == "fp_circle":
+            center, end = _point(_one(node, "center")), _point(_one(node, "end"))
+            graphics.append(FootprintGraphic(FootprintGraphicKind.CIRCLE, layer, (center,), width_nm, radius_nm=round(hypot(end.x - center.x, end.y - center.y))))
+        elif kind == "fp_arc":
+            points = arc_polyline(_point(_one(node, "start")), _point(_one(node, "mid")), _point(_one(node, "end")), max_chord_error_nm=CHORD_ERROR_NM, max_segments=512)
+            graphics.extend(FootprintGraphic(FootprintGraphicKind.LINE, layer, (start, end), width_nm) for start, end in zip(points, points[1:]))
+        elif kind == "fp_poly":
+            pts = _one(node, "pts")
+            points = tuple(_point(point) for point in _entries(pts, "xy")) if pts else ()
+            if not 3 <= len(points) <= 512:
+                raise KicadImportError("Invalid footprint polygon")
+            graphics.append(FootprintGraphic(FootprintGraphicKind.POLYGON, layer, points, width_nm))
+        elif kind in {"fp_text", "property"}:
+            if len(node) < 3:
+                raise KicadImportError("Invalid footprint text")
+            at = _one(node, "at") or ["at", "0", "0"]
+            effects = _one(node, "effects")
+            font = _one(effects, "font") if effects else None
+            size = _one(font, "size") if font else None
+            hidden = "hide" in node or _one(node, "hide") == ["hide", "yes"] or bool(effects and "hide" in effects)
+            text = "${REFERENCE}" if str(node[1]).lower() == "reference" else "${VALUE}" if str(node[1]).lower() == "value" else str(node[2])
+            graphics.append(FootprintGraphic(FootprintGraphicKind.TEXT, layer, (_point(at),), width_nm, text=text,
+                                             rotation_degrees=_angle(at), text_size_nm=to_nm(str(size[1])) if size else 1_000_000, hidden=hidden))
+        else:
+            unsupported(f"Unsupported footprint graphic: {kind}")
+    if len(graphics) > MAX_GRAPHICS:
+        raise KicadImportError("Expanded footprint graphics exceed limit")
+
+    courtyard_points: list[Point2D] = []
+    for graphic in graphics:
+        if graphic.layer == FootprintGraphicLayer.COURTYARD:
+            courtyard_points.extend(graphic.points)
+    courtyard = None
+    if courtyard_points:
+        # Conservative envelope; original courtyard strokes remain in graphics.
+        x0, x1 = min(p.x for p in courtyard_points), max(p.x for p in courtyard_points)
+        y0, y1 = min(p.y for p in courtyard_points), max(p.y for p in courtyard_points)
+        if x0 < x1 and y0 < y1:
+            courtyard = Polygon((Point2D(x0, y0), Point2D(x1, y0), Point2D(x1, y1), Point2D(x0, y1)))
+    models: list[ModelReference] = []
+    for node in _entries(tree, "model"):
+        if len(node) < 2 or len(str(node[1])) > 1024:
+            raise KicadImportError("Invalid model reference")
+        scale = _vector(node, "scale", (1.0, 1.0, 1.0))
+        if min(scale) <= 0:
+            raise KicadImportError("Invalid model scale")
+        models.append(ModelReference(str(node[1]), _vector(node, "offset", (0.0, 0.0, 0.0)), _vector(node, "rotate", (0.0, 0.0, 0.0)), scale))
+    if len(models) > 32:
+        raise KicadImportError("Too many footprint model references")
+    return ParsedFootprint(FootprintDefinition(namespace, str(tree[1]), tuple(pads), courtyard=courtyard, graphics=tuple(graphics), source_type="kicad"), tuple(models), tuple(warnings))
