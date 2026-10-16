@@ -10,9 +10,13 @@ export function EditorCommandPalette({ commands, onClose }: { commands: BoundEdi
   const results = searchEditorCommands(commands, query);
   useEffect(() => {
     const element = dialog.current;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     element?.showModal();
     input.current?.focus();
-    return () => { if (element?.open) element.close(); };
+    return () => {
+      if (element?.open) element.close();
+      if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
+    };
   }, []);
   function execute(command: BoundEditorCommand) {
     if (!command.enabled) return;
@@ -20,7 +24,9 @@ export function EditorCommandPalette({ commands, onClose }: { commands: BoundEdi
     command.run();
   }
   return (
-    <dialog ref={dialog} className="pcb-command-dialog" aria-labelledby="pcb-command-heading" onClose={onClose} onCancel={onClose} onClick={event => { if (event.target === dialog.current) onClose(); }}>
+    <dialog ref={dialog} className="pcb-command-dialog" aria-labelledby="pcb-command-heading" onClose={onClose} onCancel={onClose} onClick={event => { if (event.target === dialog.current) onClose(); }} onKeyDown={event => {
+      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(); }
+    }}>
       <div className="pcb-command-panel">
         <div className="pcb-command-heading">
           <h2 id="pcb-command-heading">Commands &amp; Shortcuts</h2>

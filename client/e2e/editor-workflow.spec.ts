@@ -495,6 +495,108 @@ for (const overlapping of [false, true]) {
   });
 }
 
+test("unavailable draft storage warns before editing and still permits a durable server save", async ({ page }) => {
+  const boardPath = await isolatedBoard(page);
+  const boardId = boardPath.split("/").at(-1)!;
+  const origin = new URL(test.info().project.use.baseURL as string).origin;
+  expect((await page.request.patch("/api/auth/preferences", { headers: { Origin: origin }, data: { save_mode: "manual" } })).status()).toBe(200);
+  await page.addInitScript(() => {
+    indexedDB.open = () => { throw new DOMException("Storage disabled for this workflow check", "SecurityError"); };
+  });
+  await page.goto(boardPath);
+  await expect(page.getByText(/Local drafts could not be read/)).toBeVisible();
+  await page.getByRole("tab", { name: "Nets" }).click();
+  await page.getByRole("textbox", { name: "New net name" }).fill("SERVER_SAVED_WITHOUT_LOCAL_STORAGE");
+  await page.getByRole("button", { name: "Add net" }).click();
+  await page.getByRole("button", { name: "Save 1" }).click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+  const saved = await (await page.request.get(`/api/boards/${boardId}`)).json();
+  expect(saved.board.nets.map((net: { name: string }) => net.name)).toEqual(["SERVER_SAVED_WITHOUT_LOCAL_STORAGE"]);
+  await page.reload();
+  await page.getByRole("tab", { name: "Nets" }).click();
+  await expect(page.getByRole("button", { name: "SERVER_SAVED_WITHOUT_LOCAL_STORAGE", exact: true })).toBeVisible();
+});
+
+test("the command palette supports keyboard navigation, save, and focus restoration", async ({ page }) => {
+  const boardPath = await isolatedBoard(page);
+  const origin = new URL(test.info().project.use.baseURL as string).origin;
+  expect((await page.request.patch("/api/auth/preferences", { headers: { Origin: origin }, data: { save_mode: "manual" } })).status()).toBe(200);
+  await page.goto(boardPath);
+  const commands = page.getByRole("button", { name: /^Commands/ });
+  await commands.focus();
+  await page.keyboard.press("Control+k");
+  const dialog = page.getByRole("dialog", { name: "Commands & Shortcuts" });
+  const search = dialog.getByRole("searchbox", { name: "Search commands" });
+  await expect(search).toBeFocused();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await search.fill("undo");
+  await expect(dialog.getByRole("button", { name: "Undo edit" })).toBeDisabled();
+  await search.press("Enter");
+  await expect(dialog).toBeVisible();
+  await search.fill("fit");
+  await search.press("ArrowDown");
+  await expect(dialog.getByRole("button", { name: "Fit board in view" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await expect(commands).toBeFocused();
+  await commands.click();
+  await search.fill("no such editor command");
+  await expect(dialog.getByText("No matching commands.")).toBeVisible();
+  await search.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(commands).toBeFocused();
+  await page.getByRole("tab", { name: "Nets" }).click();
+  await page.getByRole("textbox", { name: "New net name" }).fill("PALETTE_NET");
+  await page.getByRole("button", { name: "Add net" }).click();
+  await page.keyboard.press("Control+k");
+  await search.fill("save");
+  await search.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+  await page.reload();
+  await page.getByRole("tab", { name: "Nets" }).click();
+  await expect(page.getByRole("button", { name: "PALETTE_NET", exact: true })).toBeVisible();
+});
+
+test("editor and settings APIs reject foreign accounts, missing credentials, and cross-origin mutations", async ({ page, browser }) => {
+  const boardPath = await isolatedBoard(page);
+  const boardId = boardPath.split("/").at(-1)!;
+  const boardApi = `/api/boards/${boardId}`;
+  const baseURL = test.info().project.use.baseURL as string;
+  const origin = new URL(baseURL).origin;
+  const baseline = await (await page.request.get(boardApi)).json();
+  const preferences = await (await page.request.get("/api/auth/preferences")).json();
+  const owner = (await (await page.request.get("/api/auth/session")).json()).user;
+  const operations = [{ operation_id: randomUUID(), operation_version: 1, type: "create_net", payload: { net_id: randomUUID(), name: "UNAUTHORIZED_EDIT" } }];
+  const preview = { base_revision_id: baseline.revision_id, operations };
+  const commit = { ...preview, client_commit_id: randomUUID() };
+  const foreignOrigin = "https://foreign-origin.invalid";
+  expect((await page.request.post(`${boardApi}/commits`, { headers: { Origin: foreignOrigin }, data: commit })).status()).toBe(403);
+  expect((await page.request.post(`${boardApi}/preview`, { headers: { Origin: foreignOrigin }, data: preview })).status()).toBe(403);
+  expect((await page.request.patch("/api/auth/preferences", { headers: { Origin: foreignOrigin }, data: { save_mode: preferences.save_mode === "auto" ? "manual" : "auto" } })).status()).toBe(403);
+
+  const otherContext = await browser.newContext({ baseURL });
+  const anonymousContext = await browser.newContext({ baseURL });
+  try {
+    const other = await otherContext.newPage();
+    await isolatedBoard(other);
+    expect((await other.request.get(boardApi)).status()).toBe(404);
+    expect((await other.request.post(`${boardApi}/preview`, { headers: { Origin: origin }, data: preview })).status()).toBe(404);
+    expect((await other.request.post(`${boardApi}/commits`, { headers: { Origin: origin }, data: commit })).status()).toBe(404);
+    expect((await other.request.patch("/api/auth/preferences", { headers: { Origin: origin }, data: { user_id: owner.user_id, save_mode: "manual" } })).status()).toBe(422);
+    expect((await anonymousContext.request.get(boardApi)).status()).toBe(401);
+    expect((await anonymousContext.request.get("/api/auth/preferences")).status()).toBe(401);
+    expect((await anonymousContext.request.post(`${boardApi}/commits`, { headers: { Origin: origin }, data: commit })).status()).toBe(401);
+  } finally {
+    await otherContext.close();
+    await anonymousContext.close();
+  }
+  const unchanged = await (await page.request.get(boardApi)).json();
+  expect(unchanged.revision_id).toBe(baseline.revision_id);
+  expect(unchanged.board).toEqual(baseline.board);
+  expect(await (await page.request.get("/api/auth/preferences")).json()).toEqual(preferences);
+});
+
 test("an oversized editor commit is rejected before JSON parsing or board mutation", async ({ page }) => {
   const boardPath = await isolatedBoard(page);
   const boardId = boardPath.split("/").at(-1)!;

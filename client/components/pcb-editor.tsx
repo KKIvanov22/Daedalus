@@ -1085,7 +1085,7 @@ export function PcbEditor({
         try {
           draft = await loadBoardDraft(boardId);
         } catch {
-          /* Draft storage is best-effort and never blocks editing. */
+          warnings.push("Local drafts could not be read. The saved revision is shown; existing local edits may still be in this browser. Restore browser storage and reload before making changes.");
         }
         if (live) {
           const recoveredAttempt = draft?.operations.length ? validRecoveredCommitAttempt(draft.commitAttempt, draft.operations, draft.baseRevisionId) : null;
