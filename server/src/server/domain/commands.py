@@ -155,8 +155,10 @@ def _catalog_entry(payload: Any) -> tuple[ComponentDefinition, FootprintDefiniti
     for pad in footprint_definition.pads:
         if min(pad.size_x_nm, pad.size_y_nm) <= 0 or pad.drill_nm is not None and pad.drill_nm <= 0 or len(set(pad.copper_layer_ids)) != len(pad.copper_layer_ids):
             raise CommandError("Catalog pad geometry is invalid")
-        if pad.shape not in {"circle", "rect", "oval", "roundrect"} or not 0 <= pad.roundrect_ratio <= 0.5 or not 0 <= pad.rotation_degrees < 360:
+        if pad.shape not in {"circle", "rect", "oval", "roundrect", "custom"} or not 0 <= pad.roundrect_ratio <= 0.5 or not 0 <= pad.rotation_degrees < 360:
             raise CommandError("Unsupported catalog pad geometry")
+        if pad.shape == "custom" and (not 3 <= len(pad.custom_outline) <= 512 or not Polygon(pad.custom_outline).is_simple()):
+            raise CommandError("Custom pad must have a bounded simple outline")
         if pad.plated and (not pad.copper_layer_ids or pad.drill_nm is not None and pad.drill_nm >= min(pad.size_x_nm, pad.size_y_nm)):
             raise CommandError("Catalog pad geometry is invalid")
         if not pad.plated and (pad.copper_layer_ids or pad.drill_nm is None):

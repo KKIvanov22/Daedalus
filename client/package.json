@@ -12,7 +12,9 @@
     "benchmark:canvas": "node scripts/benchmark-editor-canvas.mjs",
     "normalize:mcu-assets": "node scripts/vrml_to_glb.mjs assets/mcu-sources/raspberry-pi-pico-v1.wrl public/models/mcu/raspberry-pi-pico-v1.glb && node scripts/vrml_to_glb.mjs assets/mcu-sources/arduino-nano-v1.wrl public/models/mcu/arduino-nano-v1.glb",
     "validate:mcu-assets": "node scripts/validate-mcu-assets.mjs",
-    "build": "npm run validate:mcu-assets && next build"
+    "build": "npm run validate:mcu-assets && npm run validate:package-assets && next build",
+    "normalize:package-assets": "node scripts/normalize-package-assets.mjs",
+    "validate:package-assets": "node scripts/validate-package-assets.mjs"
   },
   "dependencies": {
     "@types/three": "^0.186.0",

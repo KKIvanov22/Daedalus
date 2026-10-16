@@ -5,7 +5,7 @@ import uuid
 from math import ceil, floor
 
 from shapely.affinity import rotate, scale, translate
-from shapely.geometry import LineString, Point, box
+from shapely.geometry import LineString, Point, Polygon, box
 from shapely.geometry.base import BaseGeometry
 
 from .board import Board, PadDefinition
@@ -16,6 +16,8 @@ NM_PER_MM = 1_000_000
 
 def local_pad_shape(pad: PadDefinition) -> BaseGeometry:
     width, height = pad.size_x_nm / NM_PER_MM, pad.size_y_nm / NM_PER_MM
+    if pad.shape == "custom":
+        return Polygon([(point.x / NM_PER_MM, point.y / NM_PER_MM) for point in pad.custom_outline])
     if pad.shape == "circle":
         return Point(0, 0).buffer(max(width, height) / 2, quad_segs=64)
     if pad.shape == "rect":

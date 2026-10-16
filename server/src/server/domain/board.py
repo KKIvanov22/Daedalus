@@ -49,7 +49,7 @@ class PinDefinition:
 
 @dataclass(frozen=True, slots=True)
 class PadDefinition:
-    id: uuid.UUID; number: str; local_position: Point2D; size_x_nm: int; size_y_nm: int; copper_layer_ids: tuple[uuid.UUID, ...]; drill_nm: int | None = None; terminal_number: str | None = None; shape: str = "circle"; rotation_degrees: int = 0; plated: bool = True; mask_expansion_nm: int | None = None; paste_enabled: bool = False; roundrect_ratio: float = 0.25
+    id: uuid.UUID; number: str; local_position: Point2D; size_x_nm: int; size_y_nm: int; copper_layer_ids: tuple[uuid.UUID, ...]; drill_nm: int | None = None; terminal_number: str | None = None; shape: str = "circle"; rotation_degrees: int = 0; plated: bool = True; mask_expansion_nm: int | None = None; paste_enabled: bool = False; roundrect_ratio: float = 0.25; custom_outline: tuple[Point2D, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

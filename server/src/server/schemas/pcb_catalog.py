@@ -48,6 +48,11 @@ class ComponentDefinitionPayload(_StrictModel):
         return self
 
 
+class CatalogPoint(_StrictModel):
+    x: int = Field(ge=-1_000_000_000, le=1_000_000_000)
+    y: int = Field(ge=-1_000_000_000, le=1_000_000_000)
+
+
 class CatalogPad(_StrictModel):
     pad_id: uuid.UUID
     number: str = Field(max_length=32)
@@ -58,7 +63,8 @@ class CatalogPad(_StrictModel):
     copper_sides: list[str] = Field(max_length=2)
     drill_nm: int | None = Field(default=None, ge=1, le=1_000_000_000)
     terminal_number: str | None = Field(default=None, max_length=32)
-    shape: Literal["circle", "rect", "oval", "roundrect"] = "circle"
+    shape: Literal["circle", "rect", "oval", "roundrect", "custom"] = "circle"
+    custom_outline: list[CatalogPoint] = Field(default_factory=list, max_length=512)
     rotation_degrees: int = Field(default=0, ge=0, lt=360)
     plated: bool = True
     mask_expansion_nm: int | None = Field(default=None, ge=-1_000_000_000, le=1_000_000_000)
@@ -76,6 +82,10 @@ class CatalogPad(_StrictModel):
 
     @model_validator(mode="after")
     def drill_fits_pad(self) -> "CatalogPad":
+        if self.shape == "custom":
+            from server.domain.geometry import Point2D, Polygon
+            if len(self.custom_outline) < 3 or not Polygon(tuple(Point2D(point.x, point.y) for point in self.custom_outline)).is_simple():
+                raise ValueError("custom pad requires a simple polygon")
         if self.plated and self.drill_nm is not None and self.drill_nm >= min(self.size_x_nm, self.size_y_nm):
             raise ValueError("drill_nm must be smaller than the pad")
         if self.plated and (not self.copper_sides or not self.number):
@@ -83,11 +93,6 @@ class CatalogPad(_StrictModel):
         if not self.plated and (self.copper_sides or self.drill_nm is None):
             raise ValueError("non-plated holes require a drill and no copper")
         return self
-
-
-class CatalogPoint(_StrictModel):
-    x: int = Field(ge=-1_000_000_000, le=1_000_000_000)
-    y: int = Field(ge=-1_000_000_000, le=1_000_000_000)
 
 
 class CatalogPolygon(_StrictModel):

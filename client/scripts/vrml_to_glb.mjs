@@ -31,7 +31,7 @@ class NodeFileReader {
 
 if (!globalThis.FileReader) globalThis.FileReader = NodeFileReader;
 
-const [input, output] = process.argv.slice(2);
+const [input, output, mode] = process.argv.slice(2);
 if (!input || !output) throw new Error("Usage: vrml_to_glb.mjs INPUT.wrl OUTPUT.glb");
 
 const source = await readFile(input, "utf8");
@@ -50,8 +50,14 @@ model.traverse((node) => {
     metalness: 0,
   });
 });
+const normalized = new THREE.Group();
+normalized.add(model);
+if (mode === "--kicad-mm") {
+  // KiCad WRL units are 0.1 inches; its Y axis points opposite board coordinates.
+  normalized.scale.set(2.54, -2.54, 2.54);
+}
 const glb = await new Promise((resolve, reject) => {
-  new GLTFExporter().parse(model, resolve, reject, { binary: true, onlyVisible: false, trs: false });
+  new GLTFExporter().parse(mode === "--kicad-mm" ? normalized : model, resolve, reject, { binary: true, onlyVisible: false, trs: false });
 });
 if (!(glb instanceof ArrayBuffer)) throw new Error("GLTF exporter did not return GLB binary output");
 await writeFile(output, new Uint8Array(glb));

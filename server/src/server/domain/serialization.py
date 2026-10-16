@@ -91,6 +91,7 @@ def footprint_from_payload(item: dict[str, Any]) -> FootprintDefinition:
         str(pad.get("shape", "circle")), _integer(pad.get("rotation_degrees", 0), "pad.rotation_degrees"),
         _boolean(pad.get("plated", True), "pad.plated"), _optional_integer(pad.get("mask_expansion_nm"), "pad.mask_expansion_nm"),
         _boolean(pad.get("paste_enabled", False), "pad.paste_enabled"), _finite_number(pad.get("roundrect_ratio", 0.25), "pad.roundrect_ratio"),
+        tuple(_point(point) for point in pad.get("custom_outline", [])),
     ) for pad in item.get("pads", []))
     models = tuple(_asset(asset) for asset in item.get("models", []))
     if any(model is None for model in models):

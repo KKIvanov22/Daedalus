@@ -4,6 +4,8 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from math import hypot, isfinite
+from shapely import union_all
+from shapely.geometry import Point, Polygon as ShapePolygon, box
 
 from server.domain.board import FootprintDefinition, FootprintGraphic, FootprintGraphicKind, FootprintGraphicLayer, PadDefinition
 from server.domain.geometry import Point2D, Polygon
@@ -25,6 +27,7 @@ class ModelReference:
     translation_mm: tuple[float, float, float]
     rotation_deg: tuple[float, float, float]
     scale: tuple[float, float, float]
+    hidden: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,7 +92,7 @@ def footprint_from_tree(tree: list[object], namespace: uuid.UUID, copper_layers:
         if len(node) < 4:
             raise KicadImportError("Invalid footprint pad")
         number, pad_type, shape = map(str, node[1:4])
-        if pad_type not in {"smd", "thru_hole", "np_thru_hole"} or shape not in {"circle", "rect", "oval", "roundrect"}:
+        if pad_type not in {"smd", "thru_hole", "np_thru_hole"} or shape not in {"circle", "rect", "oval", "roundrect", "custom"}:
             # Copper must never be silently dropped, even in a lossy import.
             raise KicadImportError(f"Unsupported footprint pad: {pad_type}/{shape}")
         at = _one(node, "at") or ["at", "0", "0"]
@@ -114,9 +117,34 @@ def footprint_from_tree(tree: list[object], namespace: uuid.UUID, copper_layers:
         if not isfinite(ratio) or not 0 <= ratio <= 0.5:
             raise KicadImportError("Invalid rounded rectangle ratio")
         mask = _one(node, "solder_mask_margin")
+        custom_outline: tuple[Point2D, ...] = ()
+        if shape == "custom":
+            options, primitives = _one(node, "options"), _one(node, "primitives")
+            anchor = _one(options, "anchor") if options else None
+            if not anchor or anchor[1] not in {"circle", "rect"} or not primitives or len(primitives) > 33:
+                raise KicadImportError("Unsupported custom pad primitives")
+            shapes = [Point(0, 0).buffer(size.x / 2, quad_segs=64) if anchor[1] == "circle" else box(-size.x / 2, -size.y / 2, size.x / 2, size.y / 2)]
+            for primitive in primitives[1:]:
+                if not isinstance(primitive, list) or _one(primitive, "fill") != ["fill", "yes"] or _one(primitive, "width") not in (None, ["width", "0"]):
+                    raise KicadImportError("Unsupported custom pad primitive")
+                if primitive[0] == "gr_poly":
+                    pts = _one(primitive, "pts")
+                    points = tuple(_point(point) for point in _entries(pts, "xy")) if pts else ()
+                    if not 3 <= len(points) <= 512 or not Polygon(points).is_simple():
+                        raise KicadImportError("Invalid custom pad polygon")
+                    shapes.append(ShapePolygon([(point.x, point.y) for point in points]))
+                elif primitive[0] == "gr_circle":
+                    center, end = _point(_one(primitive, "center")), _point(_one(primitive, "end"))
+                    shapes.append(Point(center.x, center.y).buffer(hypot(end.x - center.x, end.y - center.y), quad_segs=64))
+                else:
+                    raise KicadImportError("Unsupported custom pad primitive")
+            copper = union_all(shapes)
+            if not isinstance(copper, ShapePolygon) or copper.interiors or not copper.is_valid or len(copper.exterior.coords) > 513:
+                raise KicadImportError("Custom pad must have one bounded simple outline")
+            custom_outline = tuple(Point2D(round(x), round(y)) for x, y in copper.exterior.coords[:-1])
         pads.append(PadDefinition(uuid.uuid5(namespace, f"pad:{index}:{number}"), number, _point(at), size.x, size.y, layers,
                                   drill, number, shape, _angle(at), plated,
-                                  to_nm(str(mask[1])) if mask else None, any("Paste" in str(layer) for layer in layer_node), ratio))
+                                  to_nm(str(mask[1])) if mask else None, any("Paste" in str(layer) for layer in layer_node), ratio, custom_outline))
 
     graphics: list[FootprintGraphic] = []
     graphic_nodes = [node for node in tree[2:] if isinstance(node, list) and node and (str(node[0]).startswith("fp_") or node[0] == "property")]
@@ -181,7 +209,7 @@ def footprint_from_tree(tree: list[object], namespace: uuid.UUID, copper_layers:
         scale = _vector(node, "scale", (1.0, 1.0, 1.0))
         if min(scale) <= 0:
             raise KicadImportError("Invalid model scale")
-        models.append(ModelReference(str(node[1]), _vector(node, "offset", (0.0, 0.0, 0.0)), _vector(node, "rotate", (0.0, 0.0, 0.0)), scale))
+        models.append(ModelReference(str(node[1]), _vector(node, "offset", (0.0, 0.0, 0.0)), _vector(node, "rotate", (0.0, 0.0, 0.0)), scale, _one(node, "hide") == ["hide", "yes"]))
     if len(models) > 32:
         raise KicadImportError("Too many footprint model references")
     return ParsedFootprint(FootprintDefinition(namespace, str(tree[1]), tuple(pads), courtyard=courtyard, graphics=tuple(graphics), source_type="kicad"), tuple(models), tuple(warnings))

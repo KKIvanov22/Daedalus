@@ -1,0 +1,94 @@
+{
+  "assets": [
+    {
+      "uri": "/models/packages/resistor-kicad9-v1-0.glb",
+      "sha256": "7d59f8471ba5cb277888d26624125fe8819c5f0a21da5757af0bf233e10d7f7a",
+      "bytes": 264560
+    },
+    {
+      "uri": "/models/packages/capacitor-kicad9-v1-0.glb",
+      "sha256": "8fbfc8b0c7cf36e1cd6ef0cedfec9dd724b29a4c96d51a29977c60c224a87dcd",
+      "bytes": 107604
+    },
+    {
+      "uri": "/models/packages/led-kicad9-v1-0.glb",
+      "sha256": "615335b4a283095b2f4e2f532c984dc5484de29a66b6c2d87b9353bb765ccba1",
+      "bytes": 79760
+    },
+    {
+      "uri": "/models/packages/diode-kicad9-v1-0.glb",
+      "sha256": "61dd33c0d862583adc40601d411072e5b9ec5b9f497065e338058825d1ae2335",
+      "bytes": 190120
+    },
+    {
+      "uri": "/models/packages/transistor-to92-kicad9-v1-0.glb",
+      "sha256": "9b28fb2380898800eab69deaa15753a667e444354dbfc54057b3e44dc9f2c6d6",
+      "bytes": 29260
+    },
+    {
+      "uri": "/models/packages/pushbutton-kicad9-v1-0.glb",
+      "sha256": "e364559ca03258eef8cd817a8c60e2087aab1c012dc9e52b279c5a4a503e8aa0",
+      "bytes": 187732
+    },
+    {
+      "uri": "/models/packages/potentiometer-kicad9-v1-0.glb",
+      "sha256": "119a67ec00e5d1eca1ec2ae803fcc8ac42d0d831f2069ab97e0e3892a57fe7e5",
+      "bytes": 61560
+    },
+    {
+      "uri": "/models/packages/header-2-kicad9-v1-0.glb",
+      "sha256": "7c97cd0f610e23a762c225c15216e376b2837b6bd1198fb4d3b6db4231aa6fe4",
+      "bytes": 47316
+    },
+    {
+      "uri": "/models/packages/header-3-kicad9-v1-0.glb",
+      "sha256": "592704d630e34d298147e9719342f9fcbdaf4a3da47ad61a6c730b43ace06fb0",
+      "bytes": 69592
+    },
+    {
+      "uri": "/models/packages/header-4-kicad9-v1-0.glb",
+      "sha256": "5e935cf3f8eac29fc6d162b2ef9cc1a626dc394b97b773db90d2c2f85a904b33",
+      "bytes": 91856
+    },
+    {
+      "uri": "/models/packages/header-5-kicad9-v1-0.glb",
+      "sha256": "dd90fa07298466d68bd1c8a08189a7f8bcf655155de1133d572917b839141746",
+      "bytes": 114180
+    },
+    {
+      "uri": "/models/packages/header-6-kicad9-v1-0.glb",
+      "sha256": "7b3a96a503ded26cefa1cb812c8d464d8026ad1d1ac8750b3bab8874fbd2556a",
+      "bytes": 136492
+    },
+    {
+      "uri": "/models/packages/header-8-kicad9-v1-0.glb",
+      "sha256": "cba3bde2f63f4f55bba041ba9928d64c488bbc77810c0c09cb1e60e25ac9932c",
+      "bytes": 181088
+    },
+    {
+      "uri": "/models/packages/screw-terminal-2-kicad9-v1-0.glb",
+      "sha256": "0141eee470488fe08b9014406c254dfb3fd1ac9bd9a0da766447018cc7c60e6f",
+      "bytes": 125564
+    },
+    {
+      "uri": "/models/packages/dip8-kicad9-v1-0.glb",
+      "sha256": "fcc89d801608092440ef9a93444f29d9635e0ae1d7078885faa92662cd839f4c",
+      "bytes": 206296
+    },
+    {
+      "uri": "/models/packages/regulator-to220-kicad9-v1-0.glb",
+      "sha256": "498806253985368ff763e3a5aadb788905c79f750e642db97da333634d54ca8a",
+      "bytes": 55208
+    },
+    {
+      "uri": "/models/packages/raspberry-pi-pico-kicad9-v1-0.glb",
+      "sha256": "f78bc0adfc39567391e7da24d93fb31d34912454318f523d815d836268bff091",
+      "bytes": 5074296
+    },
+    {
+      "uri": "/models/packages/arduino-nano-kicad9-v1-0.glb",
+      "sha256": "83101b8761ab736c2349f1e73b515cb34992a8c188363f278ba4bb2fecc75023",
+      "bytes": 520820
+    }
+  ]
+}

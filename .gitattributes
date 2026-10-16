@@ -1,0 +1,4 @@
+# Preserve upstream source and notice bytes: acquisition verifies their hashes.
+server/src/server/assets/packages/sources/** -text -whitespace
+client/public/models/packages/LICENSE-*.txt -text -whitespace
+*.glb binary

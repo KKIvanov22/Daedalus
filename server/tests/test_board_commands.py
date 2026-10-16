@@ -243,7 +243,7 @@ class BoardCommandTests(unittest.TestCase):
 
     def test_rejects_component_with_pads_outside_board(self) -> None:
         definition, footprint = self.board.component_definitions[0], self.board.footprint_definitions[0]
-        operation = self.operation("place_component", {"component_id": str(uuid.uuid4()), "definition_id": str(definition.id), "footprint_id": str(footprint.id), "reference": "R1", "position": {"x": 1_000_000, "y": 10_000_000}})
+        operation = self.operation("place_component", {"component_id": str(uuid.uuid4()), "definition_id": str(definition.id), "footprint_id": str(footprint.id), "reference": "R1", "position": {"x": 99_000_000, "y": 10_000_000}})
         with self.assertRaisesRegex(CommandError, "pads"):
             apply_operations(self.board, [operation])
 

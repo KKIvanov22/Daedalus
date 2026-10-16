@@ -25,27 +25,30 @@ class McuModuleTests(unittest.TestCase):
     def test_module_metadata_round_trips_without_changing_old_board_fields(self) -> None:
         restored = from_payload(to_payload(self.board))
         pico = next(item for item in restored.component_definitions if item.generic_type == "raspberry_pi_pico")
-        self.assertEqual(pico.version, 1)
-        assert pico.asset_3d is not None
-        self.assertEqual(pico.asset_3d.format, "glb")
-        self.assertEqual(pico.asset_3d.scale, (2.54, 2.54, 2.54))
-        self.assertIn("adc", next(pin for pin in pico.pins if pin.name == "GP26/ADC0").capabilities)
+        asset = next(item for item in restored.footprint_definitions if item.name == "raspberry_pi_pico_through_hole").models[0]
+        self.assertEqual(pico.version, 2)
+        assert asset is not None
+        self.assertEqual(asset.format, "glb")
+        self.assertEqual(asset.scale, (1.0, 1.0, 1.0))
+        self.assertIn("adc", next(pin for pin in pico.pins if pin.name == "GPIO26_ADC0").capabilities)
         self.assertEqual(restored.schema_version, 1)
 
     def test_pico_uses_a_versioned_locally_bundled_asset_descriptor(self) -> None:
         pico = next(item for item in self.board.component_definitions if item.generic_type == "raspberry_pi_pico")
-        self.assertIsNotNone(pico.asset_3d)
-        assert pico.asset_3d is not None
-        self.assertEqual(pico.asset_3d.uri, "/models/mcu/raspberry-pi-pico-v1.glb")
-        self.assertEqual(pico.asset_3d.format, "glb")
-        self.assertEqual(len(pico.asset_3d.sha256), 64)
-        self.assertEqual(pico.asset_3d.license, "MIT-0 OR CC0-1.0")
+        asset = next(item for item in self.board.footprint_definitions if item.name == "raspberry_pi_pico_through_hole").models[0]
+        self.assertIsNotNone(asset)
+        assert asset is not None
+        self.assertEqual(asset.uri, "/models/packages/raspberry-pi-pico-kicad9-v1-0.glb")
+        self.assertEqual(asset.format, "glb")
+        self.assertEqual(len(asset.sha256), 64)
+        self.assertEqual(asset.license, "MIT-0 OR CC0-1.0")
 
     def test_nano_uses_a_versioned_cc0_asset_descriptor(self) -> None:
         nano = next(item for item in self.board.component_definitions if item.generic_type == "arduino_nano")
-        self.assertIsNotNone(nano.asset_3d)
-        assert nano.asset_3d is not None
-        self.assertEqual(nano.asset_3d.uri, "/models/mcu/arduino-nano-v1.glb")
-        self.assertEqual(nano.asset_3d.format, "glb")
-        self.assertEqual(nano.asset_3d.scale, (2.54, 2.54, 2.54))
-        self.assertEqual(nano.asset_3d.license, "CC0-1.0")
+        asset = next(item for item in self.board.footprint_definitions if item.name == "arduino_nano_through_hole").models[0]
+        self.assertIsNotNone(asset)
+        assert asset is not None
+        self.assertEqual(asset.uri, "/models/packages/arduino-nano-kicad9-v1-0.glb")
+        self.assertEqual(asset.format, "glb")
+        self.assertEqual(asset.scale, (1.0, 1.0, 1.0))
+        self.assertEqual(asset.license, "CC0-1.0")

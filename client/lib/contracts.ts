@@ -32,6 +32,26 @@ export type TokenResponse = {
 export type AuthMode = "login" | "register";
 
 export type PointNm = { x: number; y: number };
+export type PackageModel = {
+  id: string; version: number; uri: string; sha256: string; format?: "glb";
+  translation_mm?: [number, number, number]; rotation_deg?: [number, number, number]; scale?: [number, number, number];
+  source_url?: string | null; source_type?: string; license?: string | null; attribution?: string | null;
+};
+export type FootprintPad = {
+  id: string; number: string; terminal_number?: string | null; local_position: PointNm;
+  size_x_nm: number; size_y_nm: number; drill_nm?: number | null; copper_layer_ids?: string[];
+  shape?: "circle" | "rect" | "oval" | "roundrect" | "custom"; rotation_degrees?: number;
+  plated?: boolean; mask_expansion_nm?: number | null; paste_enabled?: boolean; roundrect_ratio?: number; custom_outline?: PointNm[];
+};
+export type FootprintGraphic = {
+  kind: string; layer: string; points: PointNm[]; text?: string | null; radius_nm?: number | null;
+  stroke_width_nm?: number; rotation_degrees?: number; text_size_nm?: number; hidden?: boolean;
+};
+export type PackageFootprint = {
+  id: string; name: string; version?: number; display_name?: string | null; body_outline?: BoardPolygon | null; courtyard?: BoardPolygon | null;
+  pads?: FootprintPad[]; graphics?: FootprintGraphic[]; models?: PackageModel[];
+  source_url?: string | null; source_type?: string; license?: string | null; attribution?: string | null;
+};
 export type BoardLayer = {
   id: string;
   order: number;
@@ -159,10 +179,10 @@ export type CanonicalBoard = {
     description?: string | null;
     datasheet_url?: string | null;
     product_url?: string | null;
-    asset_3d?: { id: string; version: number; uri: string; sha256: string; format?: "glb"; translation_mm?: [number, number, number]; rotation_deg?: [number, number, number]; scale?: [number, number, number]; source_url?: string | null; license?: string | null; attribution?: string | null } | null;
+    asset_3d?: PackageModel | null;
     pins?: Array<{ id: string; number: string; name: string; required?: boolean; pad_number?: string | null; aliases?: string[]; capabilities?: string[]; electrical_type?: string; notes?: string | null }>;
   }>;
-  footprint_definitions: Array<{ id: string; name: string; version?: number; body_outline?: BoardPolygon | null; pads?: Array<{ id: string; number: string; terminal_number?: string | null; local_position: PointNm; size_x_nm: number; size_y_nm: number; drill_nm?: number | null; copper_layer_ids?: string[] }>; graphics?: Array<{ kind: string; layer: string; points: PointNm[]; text?: string | null }> }>;
+  footprint_definitions: PackageFootprint[];
 };
 export type BoardEnvelope = {
   board_id: string;
@@ -272,6 +292,8 @@ export type CreateProjectFootprintDefinition = {
   name: string;
   payload: {
     name: string;
+    graphics?: FootprintGraphic[]; models?: PackageModel[]; courtyard?: BoardPolygon | null; body_outline?: BoardPolygon | null;
+    display_name?: string | null; source_url?: string | null; source_type?: string; license?: string | null; attribution?: string | null;
     pads: Array<{
       pad_id: string;
       number: string;
@@ -281,6 +303,8 @@ export type CreateProjectFootprintDefinition = {
       size_y_nm: number;
       copper_sides: string[];
       drill_nm?: number;
+      terminal_number?: string | null; shape?: FootprintPad["shape"]; rotation_degrees?: number;
+      plated?: boolean; mask_expansion_nm?: number | null; paste_enabled?: boolean; roundrect_ratio?: number; custom_outline?: PointNm[];
     }>;
   };
 };
