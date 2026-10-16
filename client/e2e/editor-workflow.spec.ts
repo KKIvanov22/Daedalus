@@ -364,6 +364,137 @@ test("a later edit survives a permanent failure of an in-flight save", async ({ 
   expect(saved.board.nets.map((net: { name: string }) => net.name)).toEqual(["LATE_A", "LATE_B"]);
 });
 
+for (const committedBeforeFailure of [false, true]) {
+  test(`an unconfirmed ${committedBeforeFailure ? "accepted" : "unaccepted"} save survives reload, retries exactly, and remains undoable`, async ({ page }) => {
+    const boardPath = await isolatedBoard(page);
+    const boardId = boardPath.split("/").at(-1)!;
+    const origin = new URL(test.info().project.use.baseURL as string).origin;
+    expect((await page.request.patch("/api/auth/preferences", { headers: { Origin: origin }, data: { save_mode: "manual" } })).status()).toBe(200);
+    const baseline = await (await page.request.get(`/api/boards/${boardId}`)).json();
+    await page.goto(boardPath);
+    await page.getByRole("tab", { name: "Nets" }).click();
+    const addNet = async (name: string) => {
+      await page.getByRole("textbox", { name: "New net name" }).fill(name);
+      await page.getByRole("button", { name: "Add net" }).click();
+    };
+    const attempts: Array<{ client_commit_id: string; base_revision_id: string; operations: Array<{ payload: { name?: string } }> }> = [];
+    await page.route(new RegExp(`/api/boards/${boardId}/commits$`), async route => {
+      attempts.push(route.request().postDataJSON());
+      if (attempts.length > 1) { await route.continue(); return; }
+      if (committedBeforeFailure) {
+        const response = await route.fetch();
+        expect(response.ok()).toBe(true);
+      }
+      await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "Save acknowledgement unavailable" }) });
+    });
+    await addNet("UNCERTAIN_A");
+    await page.getByRole("button", { name: "Save 1" }).click();
+    await expect(page.getByText("Save acknowledgement unavailable")).toBeVisible();
+    await expect(page.getByText(/The last save has not been confirmed/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Redo", exact: true })).toBeDisabled();
+    const errorBounds = await page.getByText("Save acknowledgement unavailable").boundingBox();
+    const recoveryBounds = await page.getByText(/The last save has not been confirmed/).boundingBox();
+    expect(errorBounds && recoveryBounds && errorBounds.y + errorBounds.height <= recoveryBounds.y).toBe(true);
+    if (!committedBeforeFailure) {
+      expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+      await page.screenshot({ path: test.info().outputPath("unconfirmed-save.png") });
+    }
+    const uncertain = await (await page.request.get(`/api/boards/${boardId}`)).json();
+    expect(uncertain.board.nets).toHaveLength(committedBeforeFailure ? 1 : 0);
+    await addNet("UNCERTAIN_B");
+    await expect.poll(() => page.evaluate(async (commitId: string) => {
+      const request = indexedDB.open("daedalus-pcb", 1);
+      return await new Promise<boolean>((resolve, reject) => {
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const db = request.result;
+          const read = db.transaction("drafts", "readonly").objectStore("drafts").getAll();
+          read.onsuccess = () => { db.close(); resolve(read.result.some(draft => draft.operations?.length === 2 && draft.commitAttempt?.id === commitId)); };
+          read.onerror = () => { db.close(); reject(read.error); };
+        };
+      });
+    }, attempts[0].client_commit_id)).toBe(true);
+    await page.reload();
+    await expect(page.getByText(/The last save has not been confirmed/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
+    await page.getByRole("button", { name: "Save 2" }).click();
+    await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+    expect(attempts).toHaveLength(3);
+    expect(attempts[1]).toEqual(attempts[0]);
+    expect(attempts[2].client_commit_id).not.toBe(attempts[0].client_commit_id);
+    expect(attempts[2].operations.map(operation => operation.payload.name)).toEqual(["UNCERTAIN_B"]);
+    const saved = await (await page.request.get(`/api/boards/${boardId}`)).json();
+    expect(saved.board.nets.map((net: { name: string }) => net.name)).toEqual(["UNCERTAIN_A", "UNCERTAIN_B"]);
+    expect(saved.revision).toBe(baseline.revision + 2);
+    await expect(page.getByText(/The last save has not been confirmed/)).toHaveCount(0);
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await page.getByRole("button", { name: "Save 2" }).click();
+    await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+    const undone = await (await page.request.get(`/api/boards/${boardId}`)).json();
+    expect(undone.board.nets).toHaveLength(0);
+    expect(undone.revision).toBe(baseline.revision + 3);
+  });
+}
+
+for (const overlapping of [false, true]) {
+  test(`confirming a recovered save preserves ${overlapping ? "overlapping" : "unrelated"} changes from another session`, async ({ page }) => {
+    const boardPath = await isolatedBoard(page);
+    const boardId = boardPath.split("/").at(-1)!;
+    const origin = new URL(test.info().project.use.baseURL as string).origin;
+    expect((await page.request.patch("/api/auth/preferences", { headers: { Origin: origin }, data: { save_mode: "manual" } })).status()).toBe(200);
+    await page.goto(boardPath);
+    await page.getByRole("tab", { name: "Nets" }).click();
+    await page.getByRole("textbox", { name: "New net name" }).fill("RECOVERED_A");
+    await page.getByRole("button", { name: "Add net" }).click();
+    let intercepted = false;
+    await page.route(new RegExp(`/api/boards/${boardId}/commits$`), async route => {
+      if (intercepted) { await route.continue(); return; }
+      intercepted = true;
+      expect((await route.fetch()).ok()).toBe(true);
+      await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "Save acknowledgement unavailable" }) });
+    });
+    await page.getByRole("button", { name: "Save 1" }).click();
+    await expect(page.getByText("Save acknowledgement unavailable")).toBeVisible();
+    const accepted = await (await page.request.get(`/api/boards/${boardId}`)).json();
+    const remote = await page.request.post(`/api/boards/${boardId}/commits`, {
+      headers: { Origin: origin },
+      data: {
+        base_revision_id: accepted.revision_id,
+        client_commit_id: randomUUID(),
+        operations: [{ operation_id: randomUUID(), operation_version: 1, type: overlapping ? "rename_net" : "create_net", payload: { net_id: overlapping ? accepted.board.nets[0].id : randomUUID(), name: "REMOTE_EDIT" } }],
+      },
+    });
+    expect(remote.ok()).toBe(true);
+    await page.reload();
+    await expect(page.getByText(/The last save has not been confirmed/)).toBeVisible();
+    await page.getByRole("button", { name: "Save 1" }).click();
+    await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+    await page.getByRole("tab", { name: "Nets" }).click();
+    await expect(page.getByRole("button", { name: "REMOTE_EDIT", exact: true })).toBeVisible();
+    if (overlapping) {
+      await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
+      await expect(page.getByText(/Earlier Undo history could not be safely restored/)).toBeVisible();
+      const unchanged = await (await page.request.get(`/api/boards/${boardId}`)).json();
+      expect(unchanged.revision).toBe(accepted.revision + 1);
+      expect(unchanged.board.nets.map((net: { name: string }) => net.name)).toEqual(["REMOTE_EDIT"]);
+    } else {
+      await page.getByRole("button", { name: "Undo", exact: true }).click();
+      await expect(page.getByRole("button", { name: "REMOTE_EDIT", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "RECOVERED_A", exact: true })).toHaveCount(0);
+      await page.getByRole("button", { name: "Save 1" }).click();
+      await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+      const undone = await (await page.request.get(`/api/boards/${boardId}`)).json();
+      expect(undone.board.nets.map((net: { name: string }) => net.name)).toEqual(["REMOTE_EDIT"]);
+      await page.getByRole("button", { name: "Redo", exact: true }).click();
+      await page.getByRole("button", { name: "Save 1" }).click();
+      await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+      const redone = await (await page.request.get(`/api/boards/${boardId}`)).json();
+      expect(redone.board.nets.map((net: { name: string }) => net.name).sort()).toEqual(["RECOVERED_A", "REMOTE_EDIT"]);
+    }
+  });
+}
+
 test("an oversized editor commit is rejected before JSON parsing or board mutation", async ({ page }) => {
   const boardPath = await isolatedBoard(page);
   const boardId = boardPath.split("/").at(-1)!;

@@ -1017,6 +1017,7 @@ export function PcbEditor({
   const [selectedOutlineVertex, setSelectedOutlineVertex] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [commitRecoveryPending, setCommitRecoveryPending] = useState(false);
   const [autoSavePausedKey, setAutoSavePausedKey] = useState<string | null>(null);
   const [saveMode, setSaveMode] = useState<"auto" | "manual">("auto");
   const [resourceWarnings, setResourceWarnings] = useState<string[]>([]);
@@ -1094,6 +1095,7 @@ export function PcbEditor({
           draftBoardRef.current = restored.board;
           baseBoardRef.current = draft?.operations.length ? draft.baseBoard ?? null : value.board;
           commitAttemptRef.current = recoveredAttempt;
+          setCommitRecoveryPending(Boolean(recoveredAttempt));
           recoveredLatestBoardRef.current = recoveredAttempt ? value : null;
           submittedOperationIdsRef.current = null;
           if (draft?.operations.length && draft.baseRevisionId !== value.revision_id && !recoveredAttempt)
@@ -1114,11 +1116,11 @@ export function PcbEditor({
           setPlaceFromCatalog(components.length > 0 && footprints.length > 0);
           setPending(draft?.operations ?? []);
           pendingRef.current = draft?.operations ?? [];
-          // A recovered local draft is one reversible edit against the same
-          // authoritative revision. Uncertain in-flight commits and stale
-          // revisions must resolve through the commit/conflict path first.
-          setUndo(draft?.operations.length && !recoveredAttempt && draft.baseRevisionId === value.revision_id
-            ? [rebasedDraftHistory(value.board, draft.board, draft.operations)]
+          // Keep the original base for an uncertain commit's recovered history.
+          // History stays disabled until its exact request is acknowledged.
+          const historyBase = recoveredAttempt ? draft?.baseBoard : draft?.baseRevisionId === value.revision_id ? value.board : null;
+          setUndo(draft?.operations.length && historyBase
+            ? [rebasedDraftHistory(historyBase, draft.board, draft.operations)]
             : []);
           setRedo([]);
           setActiveNetId(restored.board.nets[0]?.id ?? null);
@@ -2783,6 +2785,7 @@ export function PcbEditor({
         }
         const result = await clientApi.commitBoard(boardId, attempt.baseRevisionId, attempt.operations, attempt.id);
         commitAttemptRef.current = null;
+        setCommitRecoveryPending(false);
         autoSaveRetryRef.current = null;
         setAutoSavePausedKey(null);
         baseBoardRef.current = result.board;
@@ -2820,8 +2823,32 @@ export function PcbEditor({
           baseBoardRef.current = recoveredLatest.board;
           draftBoardRef.current = recoveredLatest.board;
           setEnvelope(recoveredLatest);
+          setRedo([]);
           setIssues([]);
           setValidationState("idle");
+          const history = undo.at(-1);
+          if (history?.forward?.length) {
+            const historyKey = history.forward.map(operation => operation.operation_id).join(":");
+            const replaceRecoveredBase = (board: CanonicalBoard | null) => setUndo(items => items.flatMap(item =>
+              item.forward?.map(operation => operation.operation_id).join(":") === historyKey
+                ? board ? [{ ...item, board, operations: [] }] : []
+                : [item],
+            ));
+            try {
+              // Undo must preserve unrelated changes saved by another session.
+              // Never replay an older snapshot over an overlapping change.
+              if (!history.inverse || history.inverse.length > MAX_PREVIEW_OPERATIONS || overlappingDraftChanges(result.board, recoveredLatest.board, history.inverse).length) {
+                throw new Error("The recovered edit overlaps newer saved changes.");
+              }
+              const inverse = history.inverse.map(operation => ({ ...operation, operation_id: uuid() }));
+              const reverted = inverse.length ? await clientApi.previewBoard(boardId, recoveredLatest.revision_id, inverse) : null;
+              replaceRecoveredBase(reverted?.board ?? recoveredLatest.board);
+            } catch {
+              replaceRecoveredBase(null);
+              const warning = "The save was confirmed and newer changes were loaded. Earlier Undo history could not be safely restored against those changes.";
+              setResourceWarnings(current => current.includes(warning) ? current : [...current, warning]);
+            }
+          }
         }
         recoveredLatestBoardRef.current = null;
       }
@@ -2847,6 +2874,7 @@ export function PcbEditor({
           setConflict({ latest, overlappingIds: overlappingDraftChanges(baseBoardRef.current, latest.board, pendingRef.current) });
         } catch { /* Keep the local draft; the user can retry loading the latest revision. */ }
       }
+      setCommitRecoveryPending(Boolean(commitAttemptRef.current));
       if (!commitAttemptRef.current && pendingRef.current.length) {
         try {
           await saveBoardDraft(boardId, {
@@ -2891,6 +2919,7 @@ export function PcbEditor({
       baseBoardRef.current = latest.board;
       draftBoardRef.current = result.board;
       commitAttemptRef.current = null;
+      setCommitRecoveryPending(false);
       recoveredLatestBoardRef.current = null;
       submittedOperationIdsRef.current = null;
       setEnvelope({ ...latest, board: result.board, connectivity: result.connectivity });
@@ -2930,6 +2959,7 @@ export function PcbEditor({
       baseBoardRef.current = conflict.latest.board;
       draftBoardRef.current = conflict.latest.board;
       commitAttemptRef.current = null;
+      setCommitRecoveryPending(false);
       recoveredLatestBoardRef.current = null;
       submittedOperationIdsRef.current = null;
       setPending([]);
@@ -3073,8 +3103,8 @@ export function PcbEditor({
     ...command,
     enabled: !conflict && !saving && (
       command.id === "board.save" ? pending.length > 0 :
-      command.id === "history.undo" ? undo.length > 0 :
-      command.id === "history.redo" ? redo.length > 0 :
+      command.id === "history.undo" ? !commitRecoveryPending && undo.length > 0 :
+      command.id === "history.redo" ? !commitRecoveryPending && redo.length > 0 :
       command.id === "view.zoomIn" ? zoom < 5 :
       command.id === "view.zoomOut" ? zoom > 0.25 : true
     ),
@@ -3305,14 +3335,16 @@ export function PcbEditor({
           <button
             className="pcb-tool"
             onClick={undoEdit}
-            disabled={saving || Boolean(conflict) || undo.length === 0}
+            disabled={saving || commitRecoveryPending || Boolean(conflict) || undo.length === 0}
+            aria-describedby={commitRecoveryPending ? "pcb-commit-recovery" : undefined}
           >
             Undo
           </button>
           <button
             className="pcb-tool"
             onClick={redoEdit}
-            disabled={saving || Boolean(conflict) || redo.length === 0}
+            disabled={saving || commitRecoveryPending || Boolean(conflict) || redo.length === 0}
+            aria-describedby={commitRecoveryPending ? "pcb-commit-recovery" : undefined}
           >
             Redo
           </button>
@@ -3588,13 +3620,16 @@ export function PcbEditor({
           />
         )}
         {resourceWarnings.length ? <div className="pcb-resource-warnings" role="alert">{resourceWarnings.map(warning => <p key={warning}>{warning}</p>)}</div> : null}
-        {pending.length > MAX_PREVIEW_OPERATIONS ? <p className="pcb-status" role="status">Live validation pauses above {MAX_PREVIEW_OPERATIONS.toLocaleString()} unsaved operations. Save will commit them in batches of {MAX_COMMIT_OPERATIONS.toLocaleString()}.</p> : null}
         {tool === "place" && previewFootprint ? <p className="pcb-placement-hint">{previewFootprint.name} · {((footprintBounds(previewFootprint).maxX-footprintBounds(previewFootprint).minX)/NM_PER_MM).toFixed(1)} × {((footprintBounds(previewFootprint).maxY-footprintBounds(previewFootprint).minY)/NM_PER_MM).toFixed(1)} mm · Click or drop to place · Esc cancels</p> : viewMode === "2_5d" ? <p className="pcb-placement-hint">Drag a part to move · Drag empty space to orbit · Right-drag to pan · R rotate · F flip · L lock</p> : null}
+        <div className="pcb-status-stack">
+        {pending.length > MAX_PREVIEW_OPERATIONS ? <p className="pcb-status" role="status">Live validation pauses above {MAX_PREVIEW_OPERATIONS.toLocaleString()} unsaved operations. Save will commit them in batches of {MAX_COMMIT_OPERATIONS.toLocaleString()}.</p> : null}
         <p className="pcb-status" aria-live="polite">
           {error ||
             `${tool === "route" ? "Route: click waypoints · V adds via at last waypoint · Esc finishes" : tool === "zone" ? "Zone: click polygon vertices · Finish outline · Add holes if needed · Queue zone · Esc cancels" : tool === "erase" ? "Erase: click a visible track, via, graphic, or zone edge · Undo restores it · Esc exits" : tool === "place" ? `Place ${componentType}: click a position` : tool === "via" ? "Place via: click a position" : tool === "graphic" ? "Graphic: click start and end points" : tool === "outline" ? "Outline: drag a vertex handle; edit vertices in Geometry" : tool === "measure" ? "Measure: click two points" : "Select tool · Ctrl-click copper beneath parts"} · ${activeLayer ? `Layer ${activeLayer.name} · ` : ""}Grid ${activeGridNm / NM_PER_MM} mm · Zoom ${Math.round(zoom * 100)}% · ${saving ? "Saving…" : autoSavePaused ? "Autosave paused" : pending.length ? saveMode === "auto" ? "Autosave pending" : "Unsaved draft" : "Saved"} · ${saveMode === "auto" ? "Autosave on" : "Manual save"}`}
         </p>
         {autoSavePaused ? <p className="pcb-status" role="alert">Autosave is paused for this draft. Resolve the issue or use Save to retry; your edits remain local.</p> : null}
+        {commitRecoveryPending ? <p className="pcb-status" id="pcb-commit-recovery" role="status">The last save has not been confirmed. Use Save to retry safely before Undo or Redo. Keep this tab open until the save is confirmed.</p> : null}
+        </div>
       </section>
       <aside aria-label="Board properties" className="pcb-properties" id="pcb-board-properties" inert={Boolean(conflict)}>
         <h2>Board</h2>
