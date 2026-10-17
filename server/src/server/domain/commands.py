@@ -124,6 +124,7 @@ def _component_terminals(board: Board, instance: ComponentInstance, terminal_ids
     footprint = next((item for item in board.footprint_definitions if item.id == instance.footprint_id), None)
     if definition is None or footprint is None: raise CommandError("Component library dependency is missing")
     terminal_list: list[PadTerminal] = []
+    copper = sorted((layer for layer in board.layers if layer.enabled and layer.kind in {LayerKind.COPPER_SIGNAL, LayerKind.COPPER_PLANE}), key=lambda layer: layer.order)
     for pad in footprint.pads:
         if not pad.copper_layer_ids:
             continue
@@ -132,7 +133,8 @@ def _component_terminals(board: Board, instance: ComponentInstance, terminal_ids
             matches = [pin for pin in definition.pins if pin.pad_number == pad.number]
         if len(matches) != 1: raise CommandError("Footprint pad must map to exactly one component terminal")
         pin = matches[0]
-        terminal_list.append(PadTerminal(terminal_ids[pad.id] if terminal_ids is not None else uuid.uuid4(), instance.id, pin.id, pad.id, None, _position(pad.local_position, instance.position, instance.rotation_degrees, instance.side), pad.copper_layer_ids, max(pad.size_x_nm, pad.size_y_nm) // 2))
+        layer_ids = tuple(copper[-1].id if layer_id == copper[0].id else copper[0].id if layer_id == copper[-1].id else layer_id for layer_id in pad.copper_layer_ids) if instance.side == "bottom" and len(copper) >= 2 else pad.copper_layer_ids
+        terminal_list.append(PadTerminal(terminal_ids[pad.id] if terminal_ids is not None else uuid.uuid4(), instance.id, pin.id, pad.id, None, _position(pad.local_position, instance.position, instance.rotation_degrees, instance.side), layer_ids, max(pad.size_x_nm, pad.size_y_nm) // 2))
     return terminal_list
 
 
@@ -281,12 +283,12 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
         updated = replace(instance, position=position); result.components = [updated if item.id == component_id else item for item in result.components]
         generated = _component_terminals(result, updated); by_pad = {item.pad_id: item for item in generated}
         _validate_component_terminals(result, generated)
-        result.terminals = [replace(item, position=by_pad[item.pad_id].position) if item.component_id == component_id else item for item in result.terminals]
+        result.terminals = [replace(item, position=by_pad[item.pad_id].position, layer_ids=by_pad[item.pad_id].layer_ids) if item.component_id == component_id else item for item in result.terminals]
     elif kind in {"rotate_component", "flip_component"}:
         component_id = _id(payload.get("component_id"), "component_id"); instance = next((item for item in result.components if item.id == component_id), None)
         if instance is None or instance.locked: raise CommandError("Component cannot be transformed")
         updated = replace(instance, rotation_degrees=_integer(payload.get("rotation_degrees"), "rotation_degrees") if kind == "rotate_component" else instance.rotation_degrees, side=("bottom" if instance.side == "top" else "top") if kind == "flip_component" else instance.side)
-        generated = _component_terminals(result, updated); by_pad = {item.pad_id: item for item in generated}; result.components = [updated if item.id == component_id else item for item in result.components]; result.terminals = [replace(item, position=by_pad[item.pad_id].position) if item.component_id == component_id else item for item in result.terminals]
+        generated = _component_terminals(result, updated); by_pad = {item.pad_id: item for item in generated}; result.components = [updated if item.id == component_id else item for item in result.components]; result.terminals = [replace(item, position=by_pad[item.pad_id].position, layer_ids=by_pad[item.pad_id].layer_ids) if item.component_id == component_id else item for item in result.terminals]
         _validate_component_terminals(result, generated)
     elif kind == "delete_component":
         component_id = _id(payload.get("component_id"), "component_id")

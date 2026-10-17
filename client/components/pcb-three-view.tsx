@@ -1,39 +1,16 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { leasePackageModel, approvedModel } from "./package-model-cache";
+import { packageSurfaces } from "./package-three-geometry";
+import { terminalPosition } from "./placement-geometry";
 import type { CanonicalBoard, PointNm } from "@/lib/contracts";
 import { footprintBounds } from "./placement-geometry";
 
 const NM_PER_MM = 1_000_000;
 const TOP_COPPER_Z = 0.055;
-const BOTTOM_COPPER_Z = -1.655;
-const modelCache = new Map<string, Promise<THREE.Object3D>>();
-
-type GlbAsset = NonNullable<CanonicalBoard["component_definitions"][number]["asset_3d"]>;
-
-function isGlbAsset(asset: CanonicalBoard["component_definitions"][number]["asset_3d"]): asset is GlbAsset {
-  return Boolean(
-    asset &&
-      (asset.format === undefined || asset.format === "glb") &&
-      /^\/models\/mcu\/[a-z0-9][a-z0-9-]*\.glb$/.test(asset.uri) &&
-      /^[a-f0-9]{64}$/.test(asset.sha256),
-  );
-}
-
-function loadGlbModel(uri: string) {
-  const existing = modelCache.get(uri);
-  if (existing) return existing;
-  const pending = new Promise<THREE.Object3D>((resolve, reject) => {
-    new GLTFLoader().load(uri, (gltf) => resolve(gltf.scene), undefined, reject);
-  });
-  modelCache.set(uri, pending);
-  pending.catch(() => modelCache.delete(uri));
-  return pending;
-}
-
 function boardShaderMaterial() {
   return new THREE.MeshStandardMaterial({ color: "#173b31", roughness: .75, metalness: .05 });
 }
@@ -79,6 +56,16 @@ function boardShape(board: CanonicalBoard, minX: number, minY: number) {
     path.closePath();
   };
   drawPolygon(shape, board.outline.vertices);
+  for (const component of board.components) {
+    const footprint = board.footprint_definitions.find(item => item.id === component.footprint_id);
+    for (const pad of footprint?.pads ?? []) {
+      if (!pad.drill_nm) continue;
+      const p = terminalPosition(pad.local_position, component.position, component.rotation_degrees, component.side);
+      const hole = new THREE.Path();
+      hole.absarc((p.x - minX) / NM_PER_MM, (p.y - minY) / NM_PER_MM, pad.drill_nm / NM_PER_MM / 2, 0, Math.PI * 2, true);
+      shape.holes.push(hole);
+    }
+  }
   for (const cutout of board.cutouts ?? []) {
     const hole = new THREE.Path();
     drawPolygon(hole, cutout.vertices);
@@ -90,6 +77,7 @@ function boardShape(board: CanonicalBoard, minX: number, minY: number) {
 type Props = { board: CanonicalBoard; selectedId: string | null; onSelect: (id: string | null) => void; onMove: (id: string, position: PointNm) => void; onPlace: (position: PointNm) => void; onSurfaceAction?: (position: PointNm) => void; routeAnchor?: PointNm | null; placementFootprint?: CanonicalBoard["footprint_definitions"][number] };
 export function PcbThreeView({ board, selectedId, onSelect, onMove, onPlace, onSurfaceAction, routeAnchor, placementFootprint }: Props) {
   const host = useRef<HTMLDivElement>(null);
+  const [modelStatus, setModelStatus] = useState({ loading: 0, failed: 0, missing: 0 });
   const callbacks = useRef({ onSelect, onMove, onPlace, onSurfaceAction, routeAnchor });
   const selectionId = useRef(selectedId);
   const selectObject = useRef<(id: string | null) => void>(() => {});
@@ -99,7 +87,16 @@ export function PcbThreeView({ board, selectedId, onSelect, onMove, onPlace, onS
   useEffect(() => {
     const element = host.current;
     if (!element || board.outline.vertices.length < 3) return;
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    const thickness = board.layers.reduce((sum, layer) => sum + (layer.thickness_nm ?? 0), 0) / NM_PER_MM || 1.6;
+    const releaseModels: Array<() => void> = [];
+    const status = { loading: 0, failed: 0, missing: 0 };
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true });
+    } catch {
+      element.textContent = "3D graphics are unavailable on this device. Switch to 2D view to continue editing.";
+      return () => { element.replaceChildren(); };
+    }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -141,13 +138,13 @@ export function PcbThreeView({ board, selectedId, onSelect, onMove, onPlace, onS
     controls.update();
     const shape = boardShape(board, minX, minY);
     const substrate = new THREE.Mesh(
-      new THREE.ExtrudeGeometry(shape, { depth: 1.6, bevelEnabled: false }),
+      new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false }),
       boardShaderMaterial(),
     );
-    substrate.position.z = -1.6;
+    substrate.position.z = -thickness;
     scene.add(substrate);
     const maskMaterial = solderMaskShaderMaterial();
-    for (const z of [0.018, -1.618]) {
+    for (const z of [0.018, -thickness - .018]) {
       const mask = new THREE.Mesh(new THREE.ShapeGeometry(shape), maskMaterial);
       mask.position.z = z;
       scene.add(mask);
@@ -156,6 +153,7 @@ export function PcbThreeView({ board, selectedId, onSelect, onMove, onPlace, onS
       copperMaterial = new THREE.LineBasicMaterial({ color: "#d69e52" }),
       silkMaterial = new THREE.LineBasicMaterial({ color: "#edf7f1" });
     let disposed = false;
+    const publishStatus = () => { if (!disposed) setModelStatus({ ...status }); };
     const componentObjects = new Map<string, THREE.Object3D>();
     const selection = new THREE.BoxHelper(new THREE.Object3D(), 0x007d99);
     selection.visible = false;
@@ -172,7 +170,7 @@ export function PcbThreeView({ board, selectedId, onSelect, onMove, onPlace, onS
     const copperZ = (layerId: string) =>
       copperLayers.findIndex((layer) => layer.id === layerId) <= 0
         ? TOP_COPPER_Z
-        : BOTTOM_COPPER_Z;
+        : -thickness - .055;
     for (const trace of board.traces)
       for (const segment of trace.segments)
         scene.add(
@@ -187,34 +185,16 @@ export function PcbThreeView({ board, selectedId, onSelect, onMove, onPlace, onS
             copperMaterial,
           ),
         );
-    for (const terminal of board.terminals) {
-      const pad = new THREE.Mesh(
-        new THREE.CylinderGeometry(
-          Math.max(0.08, terminal.radius_nm / NM_PER_MM),
-          Math.max(0.08, terminal.radius_nm / NM_PER_MM),
-          0.035,
-          20,
-        ),
-        copperSurfaceMaterial,
-      );
-      pad.position.set(
-        (terminal.position.x - minX) / NM_PER_MM,
-        (terminal.position.y - minY) / NM_PER_MM,
-        TOP_COPPER_Z,
-      );
-      pad.rotation.x = Math.PI / 2;
-      scene.add(pad);
-    }
     for (const via of board.vias) {
       const radius = via.diameter_nm / NM_PER_MM / 2;
       const barrel = new THREE.Mesh(
-        new THREE.CylinderGeometry(radius, radius, 1.78, 20),
+        new THREE.CylinderGeometry(radius, radius, thickness + .18, 20),
         copperSurfaceMaterial,
       );
       barrel.position.set(
         (via.position.x - minX) / NM_PER_MM,
         (via.position.y - minY) / NM_PER_MM,
-        -0.8,
+        -thickness / 2,
       );
       barrel.rotation.x = Math.PI / 2;
       scene.add(barrel);
@@ -223,7 +203,7 @@ export function PcbThreeView({ board, selectedId, onSelect, onMove, onPlace, onS
       const layer = board.layers.find((item) => item.id === graphic.layer_id);
       if (layer?.kind !== "silkscreen" || graphic.points.length < 2)
         continue;
-      const z = layer.name.startsWith("B.") ? -1.675 : 0.075;
+      const z = layer.name.startsWith("B.") ? -thickness - .075 : 0.075;
       const segmentCount =
         graphic.kind === "polygon"
           ? graphic.points.length
@@ -250,81 +230,39 @@ export function PcbThreeView({ board, selectedId, onSelect, onMove, onPlace, onS
         (item) => item.id === component.definition_id,
       );
       const footprint = board.footprint_definitions.find((item) => item.id === component.footprint_id);
-      const modulePads = footprint?.pads ?? [];
-      const moduleWidth = modulePads.length ? Math.max(...modulePads.map((pad) => Math.abs(pad.local_position.x))) * 2 / NM_PER_MM + 4 : 0;
-      const moduleHeight = modulePads.length ? Math.max(...modulePads.map((pad) => Math.abs(pad.local_position.y))) * 2 / NM_PER_MM + 4 : 0;
-      const isModule = ["esp32_devkit_v1", "raspberry_pi_pico", "arduino_nano"].includes(kind ?? "");
-      const size: [number, number, number] =
-        isModule
-          ? [moduleWidth, moduleHeight, 2]
-          : kind === "resistor"
-          ? [4.4, 2, 1.8]
-          : kind === "capacitor"
-            ? [3, 2.8, 2.6]
-            : [3.2, 3.2, 3.5];
-      const terminals = board.terminals.filter(
-        (terminal) => terminal.component_id === component.id,
-      );
-      const poweredLed =
-        kind === "led" &&
-        terminals.length === 2 &&
-        terminals.every((terminal) => terminal.net_id);
-      const material = new THREE.MeshStandardMaterial({
-        color: poweredLed ? "#b8ff6b" : isModule ? "#1d7a55" : kind === "led" ? "#ef4444" : kind === "capacitor" ? "#cbd5e1" : "#d69e52",
-        emissive: poweredLed ? "#82e63b" : "#000000",
-        emissiveIntensity: poweredLed ? 2.2 : 0,
-        roughness: 0.55,
-      });
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), material);
+      const bounds = footprintBounds(footprint);
+      const size: [number, number, number] = [(bounds.maxX - bounds.minX) / NM_PER_MM, (bounds.maxY - bounds.minY) / NM_PER_MM, 1];
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), new THREE.MeshStandardMaterial({ color: "#547565", roughness: .75, transparent: true, opacity: .55 }));
+      mesh.position.set((bounds.minX + bounds.maxX) / 2 / NM_PER_MM, (bounds.minY + bounds.maxY) / 2 / NM_PER_MM, .5);
       const root = new THREE.Group();
-      root.position.set(
-        (component.position.x - minX) / NM_PER_MM,
-        (component.position.y - minY) / NM_PER_MM,
-        component.side === "bottom" ? -1.6 : 0,
-      );
-      root.rotation.z = (component.rotation_degrees * Math.PI) / 180;
+      root.rotation.order = "ZYX";
+      root.position.set((component.position.x - minX) / NM_PER_MM, (component.position.y - minY) / NM_PER_MM, component.side === "bottom" ? -thickness : 0);
+      root.rotation.z = component.rotation_degrees * Math.PI / 180;
       if (component.side === "bottom") root.rotation.y = Math.PI;
-      mesh.position.z = size[2] / 2;
-      if (isModule) {
-        const detailMaterial = new THREE.MeshStandardMaterial({ color: "#111827", roughness: 0.72 });
-        const metalMaterial = new THREE.MeshStandardMaterial({ color: "#b7bec5", metalness: 0.8, roughness: 0.38 });
-        const usb = new THREE.Mesh(new THREE.BoxGeometry(Math.min(7, size[0] * .42), 3.8, 2.4), metalMaterial);
-        usb.position.set(0, -size[1] * .39, size[2] / 2 + 1.2);
-        const controller = new THREE.Mesh(new THREE.BoxGeometry(Math.min(8, size[0] * .48), Math.min(8, size[1] * .2), 1.2), detailMaterial);
-        controller.position.set(0, 0, size[2] / 2 + .6);
-        const radio = new THREE.Mesh(new THREE.BoxGeometry(Math.min(12, size[0] * .7), Math.min(10, size[1] * .24), 1), new THREE.MeshStandardMaterial({ color: "#8b9a9b", roughness: .65 }));
-        radio.position.set(0, size[1] * .24, size[2] / 2 + .5);
-        mesh.add(usb, controller, radio);
-        for (const x of [-size[0] * .42, size[0] * .42]) {
-          const header = new THREE.Mesh(new THREE.BoxGeometry(1.4, size[1] * .76, 2.2), detailMaterial);
-          header.position.set(x, 0, size[2] / 2 + 1.1);
-          mesh.add(header);
-        }
-      }
-      root.add(mesh);
-      scene.add(root);
-      root.userData.componentId = component.id;
-      componentObjects.set(component.id, root);
-      const asset = definition?.asset_3d;
-      if (isGlbAsset(asset)) void loadGlbModel(asset.uri).then(
-        (template) => {
+      if (footprint) root.add(packageSurfaces(footprint, copperLayers[0]?.id, copperLayers.at(-1)?.id, thickness, component.reference, component.value));
+      const terminals = board.terminals.filter(terminal => terminal.component_id === component.id);
+      const poweredLed = kind === "led" && terminals.length === 2 && terminals.every(terminal => terminal.net_id);
+      root.add(mesh); scene.add(root); root.userData.componentId = component.id; componentObjects.set(component.id, root);
+      const assets = footprint?.models?.length ? footprint.models : definition?.asset_3d ? [definition.asset_3d] : [];
+      let loaded = 0;
+      if (!assets.length) status.missing++;
+      for (const asset of assets) {
+        if (!approvedModel(asset)) { status.failed++; continue; }
+        status.loading++;
+        const lease = leasePackageModel(asset);
+        releaseModels.push(lease.release);
+        void lease.ready.then(template => {
           if (disposed) return;
           const model = template.clone(true);
-          model.traverse(node => { if (node instanceof THREE.Mesh) { node.geometry = node.geometry.clone(); node.material = Array.isArray(node.material) ? node.material.map(m => m.clone()) : node.material.clone(); } });
-          const [tx, ty, tz] = asset.translation_mm ?? [0, 0, 0];
+          model.position.fromArray(asset.translation_mm ?? [0, 0, 0]);
           const [rx, ry, rz] = asset.rotation_deg ?? [0, 0, 0];
-          const [sx, sy, sz] = asset.scale ?? [1, 1, 1];
-          model.position.set(tx, ty, tz);
-          model.rotation.set((rx * Math.PI) / 180, (ry * Math.PI) / 180, rz * Math.PI / 180);
-          model.scale.set(sx, sy, sz);
-          model.traverse((node) => { if (node instanceof THREE.Mesh) { node.castShadow = true; node.receiveShadow = true; } });
-          mesh.visible = false;
-          root.add(model);
-          selectObject.current(selectionId.current);
-          render();
-        },
-        () => render(),
-      );
+          model.rotation.set(rx * Math.PI / 180, ry * Math.PI / 180, rz * Math.PI / 180);
+          model.scale.fromArray(asset.scale ?? [1, 1, 1]);
+          root.add(model); loaded++; status.loading--;
+          mesh.visible = loaded !== assets.length;
+          publishStatus(); selectObject.current(selectionId.current); render();
+        }, () => { if (!disposed) { status.loading--; status.failed++; publishStatus(); render(); } });
+      }
       if (poweredLed) {
         const halo = new THREE.Mesh(
           new THREE.CircleGeometry(3.6, 32),
@@ -348,6 +286,7 @@ export function PcbThreeView({ board, selectedId, onSelect, onMove, onPlace, onS
     const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
     let drag: { id: string; object: THREE.Object3D; origin: THREE.Vector3; offset: THREE.Vector3; startX: number; startY: number } | null = null;
     const bounds = footprintBounds(placementFootprint);
+    queueMicrotask(publishStatus);
     const ghost = new THREE.Mesh(new THREE.BoxGeometry((bounds.maxX-bounds.minX)/NM_PER_MM, (bounds.maxY-bounds.minY)/NM_PER_MM, 1.6), new THREE.MeshStandardMaterial({ color: 0x009b85, transparent: true, opacity: .4, depthWrite: false }));
     ghost.visible = false;
     scene.add(ghost);
@@ -459,12 +398,25 @@ export function PcbThreeView({ board, selectedId, onSelect, onMove, onPlace, onS
       observer.disconnect();
       controls.removeEventListener("change", render);
       controls.dispose();
-      scene.traverse(node => { if (node instanceof THREE.Mesh || node instanceof THREE.Line) { node.geometry.dispose(); const materials = Array.isArray(node.material) ? node.material : [node.material]; materials.forEach(m => m.dispose()); } });
+      scene.traverse(node => { if ((node instanceof THREE.Mesh || node instanceof THREE.Line) && !node.userData.sharedPackageResource) {
+        node.geometry.dispose();
+        for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
+          for (const value of Object.values(material)) if (value instanceof THREE.Texture) value.dispose();
+          material.dispose();
+        }
+      } });
+      releaseModels.forEach(release => release());
       renderer.dispose();
+      renderer.forceContextLoss();
       element.replaceChildren();
     };
   }, [board, placementFootprint]);
   return (
-    <div aria-label="3D PCB editor: drag components to move, drag empty space to orbit, right-drag to pan, scroll to zoom" tabIndex={0} className="pcb-three-view" ref={host} />
+    <div className="pcb-three-view" style={{ position: "relative" }}>
+      <div aria-label="3D PCB editor: drag components to move, drag empty space to orbit, right-drag to pan, scroll to zoom" tabIndex={0} style={{ width: "100%", height: "100%" }} ref={host} />
+      {(modelStatus.loading > 0 || modelStatus.failed > 0 || modelStatus.missing > 0) && <p role="status" style={{ position: "absolute", left: 12, bottom: 12, margin: 0, padding: "6px 10px", background: "#10231c", color: "#edf7f1", fontSize: 12, pointerEvents: "none" }}>
+        {modelStatus.loading > 0 ? `Loading ${modelStatus.loading} model(s). ` : ""}{modelStatus.failed > 0 ? `${modelStatus.failed} model(s) unavailable. ` : ""}{modelStatus.missing > 0 ? `${modelStatus.missing} component(s) have no model. ` : ""}Footprint geometry remains available.
+      </p>}
+    </div>
   );
 }

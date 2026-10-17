@@ -34,6 +34,13 @@ class PadGeometryTests(unittest.TestCase):
         self.assertFalse(any(self.terminal in island and trace.id in island for island in analysis.islands))
         self.assertFalse(any(item.message_code == "copper_clearance_too_small" for item in DrcRule().evaluate(self.board)))
 
+    def test_flipping_an_smd_component_updates_its_copper_side(self):
+        from server.domain.commands import apply_operation
+        operation = {"type": "flip_component", "payload": {"component_id": str(self.component)}}
+        flipped = apply_operation(self.board, operation)
+        self.assertEqual(flipped.terminals[0].layer_ids, (next(layer.id for layer in self.board.layers if layer.name == "B.Cu"),))
+        self.assertEqual(apply_operation(flipped, operation).terminals[0].layer_ids, (self.layer,))
+
     def test_connects_at_rectangle_corner_outside_old_circle(self):
         footprint = self.board.footprint_definitions[0]
         self.board.footprint_definitions = [replace(footprint, pads=(replace(footprint.pads[0], size_y_nm=4_000_000),))]

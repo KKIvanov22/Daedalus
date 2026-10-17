@@ -1,3 +1,4 @@
+import { packageBounds } from "./package-geometry.ts";
 import type { CanonicalBoard, PointNm, PcbOperation, ProjectComponentDefinitionVersion, ProjectFootprintDefinitionVersion } from "@/lib/contracts";
 import { outlineOperationPayload } from "./outline-operation.ts";
 
@@ -57,13 +58,7 @@ export function inverseOperations(board: CanonicalBoard, operations: PcbOperatio
   return inverse;
 }
 
-export function footprintBounds(footprint: CanonicalBoard["footprint_definitions"][number] | undefined) {
-  const points = [...(footprint?.body_outline?.vertices ?? []), ...(footprint?.pads ?? []).flatMap(p => [
-    { x: p.local_position.x - p.size_x_nm / 2, y: p.local_position.y - p.size_y_nm / 2 },
-    { x: p.local_position.x + p.size_x_nm / 2, y: p.local_position.y + p.size_y_nm / 2 },
-  ])];
-  return points.length ? { minX: Math.min(...points.map(p => p.x)), maxX: Math.max(...points.map(p => p.x)), minY: Math.min(...points.map(p => p.y)), maxY: Math.max(...points.map(p => p.y)) } : { minX: -2_000_000, maxX: 2_000_000, minY: -1_500_000, maxY: 1_500_000 };
-}
+export const footprintBounds = packageBounds;
 
 export function componentContains(board: CanonicalBoard, component: CanonicalBoard["components"][number], point: PointNm) {
   const b = footprintBounds(board.footprint_definitions.find(f => f.id === component.footprint_id));
@@ -87,16 +82,22 @@ export function terminalPosition(local: PointNm, origin: PointNm, rotation: numb
   return { x: origin.x + Math.round(x * Math.cos(angle) - local.y * Math.sin(angle)), y: origin.y + Math.round(x * Math.sin(angle) + local.y * Math.cos(angle)) };
 }
 
+export function componentPadLayers(board: CanonicalBoard, layers: string[], side: string) {
+  const copper = board.layers.filter(layer => layer.enabled && layer.kind.startsWith("copper")).sort((a, b) => a.order - b.order);
+  if (side !== "bottom" || copper.length < 2) return layers;
+  return layers.map(id => id === copper[0].id ? copper.at(-1)!.id : id === copper.at(-1)!.id ? copper[0].id : id);
+}
+
 export function placedBoard(board: CanonicalBoard, component: CanonicalBoard["components"][number], terminalIds: Record<string, string>): CanonicalBoard {
   const definition = board.component_definitions.find(item => item.id === component.definition_id);
   const footprint = board.footprint_definitions.find(item => item.id === component.footprint_id);
   if (!definition || !footprint || !footprint.pads) throw new Error("Component library dependency is missing.");
-  const terminals = footprint.pads.map(pad => {
+  const terminals = footprint.pads.filter(pad => pad.plated !== false).map(pad => {
     const direct = definition.pins?.filter(item => item.number === (pad.terminal_number || pad.number)) ?? [];
     const matches = direct.length ? direct : definition.pins?.filter(item => item.pad_number === pad.number) ?? [];
     if (matches.length !== 1 || !terminalIds[pad.id]) throw new Error("Component pads must map to exactly one terminal in the selected definition.");
     const pin = matches[0];
-    return { id: terminalIds[pad.id], component_id: component.id, pin_id: pin.id, pad_id: pad.id, net_id: null, position: terminalPosition(pad.local_position, component.position, component.rotation_degrees, component.side), radius_nm: Math.floor(Math.max(pad.size_x_nm, pad.size_y_nm) / 2), layer_ids: pad.copper_layer_ids ?? [] };
+    return { id: terminalIds[pad.id], component_id: component.id, pin_id: pin.id, pad_id: pad.id, net_id: null, position: terminalPosition(pad.local_position, component.position, component.rotation_degrees, component.side), radius_nm: Math.floor(Math.max(pad.size_x_nm, pad.size_y_nm) / 2), layer_ids: componentPadLayers(board, pad.copper_layer_ids ?? [], component.side) };
   });
   return { ...board, components: [...board.components, component], terminals: [...board.terminals, ...terminals] };
 }
@@ -133,9 +134,9 @@ export function catalogPlacementBoard(
     footprint_definitions: board.footprint_definitions.some(item => item.id === footprintId)
       ? board.footprint_definitions
       : [...board.footprint_definitions, {
-          id: footprintId, name: catalogFootprint.payload.name, version: 1,
+          ...catalogFootprint.payload, id: footprintId, name: catalogFootprint.payload.name, version: 1,
           pads: catalogFootprint.payload.pads.map(pad => ({
-            id: pad.pad_id, number: pad.number, terminal_number: pad.number,
+            ...pad, id: pad.pad_id, number: pad.number, terminal_number: pad.terminal_number ?? pad.number,
             local_position: { x: pad.x_nm, y: pad.y_nm },
             size_x_nm: pad.size_x_nm, size_y_nm: pad.size_y_nm,
             drill_nm: pad.drill_nm ?? null,
@@ -156,7 +157,7 @@ export function transformedBoard(board: CanonicalBoard, id: string, rotation: nu
     terminals: board.terminals.map(item => {
       if (item.component_id !== id) return item;
       const pad = pads.get(item.pad_id);
-      return pad ? { ...item, position: terminalPosition(pad.local_position, component.position, rotation, side) } : item;
+      return pad ? { ...item, position: terminalPosition(pad.local_position, component.position, rotation, side), layer_ids: componentPadLayers(board, pad.copper_layer_ids ?? item.layer_ids, side) } : item;
     }),
   };
 }

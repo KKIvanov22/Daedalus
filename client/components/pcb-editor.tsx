@@ -13,6 +13,7 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 
 import { clientApi, ClientApiError } from "@/lib/client-api";
 import type {
@@ -30,9 +31,9 @@ import {
   saveBoardDraft,
   type BoardDraft,
 } from "@/lib/pcb-draft";
-import { PcbThreeView } from "@/components/pcb-three-view";
+import { drawFootprint } from "./package-geometry";
 import { ComponentCatalog } from "@/components/component-catalog";
-import { catalogPlacementBoard, componentContains, deletedBoard, footprintBounds, movedBoard, placedBoard, transformedBoard, inverseOperations } from "./placement-geometry";
+import { catalogPlacementBoard, componentContains, deletedBoard, footprintBounds, movedBoard, placedBoard, transformedBoard, inverseOperations, componentPadLayers } from "./placement-geometry";
 import { overlappingDraftChanges } from "./board-conflicts";
 import { airwiresForBoard, type Airwire } from "./connectivity-airwires";
 import { enabledCopperLayers, isRouteJunction, snapRoutePoint, viaAtJunction } from "./route-snapping";
@@ -76,6 +77,7 @@ type ValidationIssue = {
   location?: [number, number] | null;
 };
 type SimulationState = "idle" | "running" | "completed" | "blocked" | "failed";
+const PcbThreeView = dynamic(() => import("@/components/pcb-three-view").then(module => module.PcbThreeView), { ssr: false, loading: () => <p role="status">Loading 3D editor...</p> });
 const NM_PER_MM = 1_000_000;
 const PREVIEW_RATE_LIMIT_MESSAGE = "Live validation is rate-limited; retrying automatically. Your local draft is safe.";
 const MAX_TRACK_SEGMENTS_PER_PATH = 512;
@@ -522,136 +524,42 @@ function draw(
       Math.hypot(Math.max(Math.abs(bodyBounds.minX), Math.abs(bodyBounds.maxX)), Math.max(Math.abs(bodyBounds.minY), Math.abs(bodyBounds.maxY))) * scale + longestLabel * 9 + 24,
     );
     if (!circleInViewport(p, visibleRadius, rect.width, rect.height)) continue;
-    const dimensions = footprint?.pads?.length
-      ? { width: (bodyBounds.maxX-bodyBounds.minX)*scale, height: (bodyBounds.maxY-bodyBounds.minY)*scale, elevation: 10, color: genericType === "led" ? "#ef4444" : "#d69e52" }
-      :
-      genericType === "resistor"
-        ? { width: 24, height: 10, elevation: 8, color: "#d69e52" }
-        : genericType === "capacitor"
-          ? { width: 16, height: 14, elevation: 12, color: "#cbd5e1" }
-          : genericType === "led"
-            ? { width: 16, height: 16, elevation: 15, color: poweredLed ? "#b8ff6b" : "#ef4444" }
-            : { width: 20, height: 14, elevation: 10, color: "#dfe9e4" };
     context.save();
     context.translate(p.x, p.y);
-    context.rotate((component.rotation_degrees * Math.PI) / 180);
-    if (component.side === "bottom") context.scale(-1, 1);
-    for (const pad of footprint?.pads ?? []) {
-      context.fillStyle = "#d69e52";
-      context.fillRect((pad.local_position.x-pad.size_x_nm/2)*scale, (pad.local_position.y-pad.size_y_nm/2)*scale, pad.size_x_nm*scale, pad.size_y_nm*scale);
-    }
-    if (isModule && footprint?.body_outline) {
-      context.beginPath();
-      footprint.body_outline.vertices.forEach((vertex, index) => {
-        const x = vertex.x * scale, y = vertex.y * scale;
-        if (index === 0) context.moveTo(x, y); else context.lineTo(x, y);
-      });
-      context.closePath();
-      context.fillStyle = "rgba(38, 92, 70, .88)";
-      context.fill();
-      context.strokeStyle = "#dff7e9";
-      context.lineWidth = 1.5;
-      context.stroke();
-      for (const pad of footprint.pads ?? []) {
-        context.fillStyle = "#d69e52";
-        context.fillRect((pad.local_position.x-pad.size_x_nm/2)*scale, (pad.local_position.y-pad.size_y_nm/2)*scale, pad.size_x_nm*scale, pad.size_y_nm*scale);
-        if (pad.drill_nm) { context.fillStyle = "#101817"; context.beginPath(); context.arc(pad.local_position.x*scale,pad.local_position.y*scale,pad.drill_nm*scale/2,0,Math.PI*2); context.fill(); }
-      }
-      for (const graphic of footprint.graphics ?? []) {
-        if (graphic.kind === "text" || graphic.points.length < 1) continue;
-        context.save();
-        context.strokeStyle = graphic.layer === "silkscreen" ? "#f8fafc" : "#9ab0a5";
-        context.lineWidth = 1;
-        if (graphic.kind === "circle" && graphic.points[0]) {
-          context.beginPath();
-          context.arc(graphic.points[0].x * scale, graphic.points[0].y * scale, 3, 0, Math.PI * 2);
-          context.stroke();
-        } else if (graphic.kind === "rectangle" && graphic.points.length === 2) {
-          const [start, end] = graphic.points;
-          context.strokeRect(start.x * scale, start.y * scale, (end.x - start.x) * scale, (end.y - start.y) * scale);
-        }
-        context.restore();
-      }
-      const label = footprint.graphics?.find((graphic) => graphic.kind === "text" && graphic.text);
-      if (label?.text && zoom >= .75) {
-        context.fillStyle = "#e9f4ee";
-        context.font = "bold 8px ui-monospace";
-        context.textAlign = "center";
-        context.fillText(label.text, (label.points[0]?.x ?? 0) * scale, (label.points[0]?.y ?? 0) * scale);
-      }
-      if (zoom >= 1.3) {
-        context.fillStyle = "#dff7e9";
-        context.font = "8px ui-monospace";
-        context.textAlign = "center";
-        for (const pin of definition?.pins ?? []) {
-          const pad = footprint.pads?.find((item) => item.number === (pin.pad_number ?? pin.number));
-          if (pad) context.fillText(pin.name, pad.local_position.x * scale, pad.local_position.y * scale - 5);
-        }
-      }
-    }
-    if (viewMode === "2_5d") {
-      const offsetX = dimensions.elevation * 0.55,
-        offsetY = dimensions.elevation * 0.45;
-      context.beginPath();
-      context.moveTo(-dimensions.width / 2, dimensions.height / 2);
-      context.lineTo(dimensions.width / 2, dimensions.height / 2);
-      context.lineTo(
-        dimensions.width / 2 + offsetX,
-        dimensions.height / 2 + offsetY,
-      );
-      context.lineTo(
-        -dimensions.width / 2 + offsetX,
-        dimensions.height / 2 + offsetY,
-      );
-      context.closePath();
-      context.fillStyle = "#39434b";
-      context.fill();
-      context.beginPath();
-      context.moveTo(dimensions.width / 2, -dimensions.height / 2);
-      context.lineTo(dimensions.width / 2, dimensions.height / 2);
-      context.lineTo(
-        dimensions.width / 2 + offsetX,
-        dimensions.height / 2 + offsetY,
-      );
-      context.lineTo(
-        dimensions.width / 2 + offsetX,
-        -dimensions.height / 2 + offsetY,
-      );
-      context.closePath();
-      context.fillStyle = "#4b5563";
-      context.fill();
-      context.translate(offsetX, offsetY);
-    }
-    context.fillStyle = isModule ? "transparent" : dimensions.color;
-    if (poweredLed) {
-      context.shadowColor = "rgba(184, 255, 107, .85)";
-      context.shadowBlur = 18;
-    }
-    if (!isModule) context.fillRect(-dimensions.width / 2, -dimensions.height / 2, dimensions.width, dimensions.height);
-    if (selectedComponentIds.has(component.id)) {
-      context.strokeStyle = "#ffd166";
-      context.lineWidth = 2;
-      context.strokeRect(
-        -dimensions.width / 2 - 3,
-        -dimensions.height / 2 - 3,
-        dimensions.width + 6,
-        dimensions.height + 6,
-      );
-    }
-    if (invalid) {
-      context.strokeStyle = "#ff4d5e";
-      context.lineWidth = 3;
-      context.strokeRect(-dimensions.width / 2 - 4, -dimensions.height / 2 - 4, dimensions.width + 8, dimensions.height + 8);
+    context.rotate(component.rotation_degrees * Math.PI / 180);
+    if (component.side === "bottom") { context.scale(-1, 1); context.globalAlpha = .65; }
+    if (poweredLed) { context.shadowColor = "rgba(184, 255, 107, .85)"; context.shadowBlur = 12; }
+    if (footprint) {
+      const localHiddenLayers = new Set(componentPadLayers(board, [...hiddenLayerIds], component.side));
+      const hiddenGraphicLayers = new Set(board.layers.filter(layer => hiddenLayerIds.has(layer.id) && layer.name.startsWith(component.side === "bottom" ? "B." : "F.")).map(layer => layer.kind));
+      drawFootprint(context, footprint, scale, { reference: component.reference, value: component.value, courtyard: selectedComponentIds.has(component.id), hiddenLayers: localHiddenLayers, hiddenGraphicLayers });
     }
     context.shadowBlur = 0;
-    context.fillStyle = "#10231c";
-    context.font = "9px ui-monospace";
-    context.textAlign = "center";
-    context.fillText(component.reference, 0, 3);
+    if (!footprint?.graphics?.length) {
+      context.strokeStyle = "#9ab5a8";
+      context.lineWidth = 1;
+      context.strokeRect(bodyBounds.minX * scale, bodyBounds.minY * scale, (bodyBounds.maxX - bodyBounds.minX) * scale, (bodyBounds.maxY - bodyBounds.minY) * scale);
+    }
+    if (selectedComponentIds.has(component.id) || invalid) {
+      context.strokeStyle = invalid ? "#ff4d5e" : "#ffd166";
+      context.lineWidth = invalid ? 3 : 2;
+      context.strokeRect(bodyBounds.minX * scale - 3, bodyBounds.minY * scale - 3, (bodyBounds.maxX - bodyBounds.minX) * scale + 6, (bodyBounds.maxY - bodyBounds.minY) * scale + 6);
+    }
+    if (!footprint?.graphics?.some(graphic => graphic.kind === "text" && !graphic.hidden && graphic.text?.includes("REFERENCE"))) {
+      context.fillStyle = "#edf7f1";
+      context.font = "9px ui-monospace"; context.textAlign = "center";
+      context.fillText(component.reference, (bodyBounds.minX + bodyBounds.maxX) * scale / 2, bodyBounds.minY * scale - 5);
+    }
+    if (isModule && zoom >= 1.3) {
+      context.fillStyle = "#e0f2e9"; context.font = "8px ui-monospace"; context.textAlign = "center";
+      for (const pin of definition?.pins ?? []) {
+        const pad = footprint?.pads?.find(item => (item.terminal_number ?? item.number) === pin.number);
+        if (pad) context.fillText(pin.name, pad.local_position.x * scale, pad.local_position.y * scale - 5);
+      }
+    }
     if (branch && zoom >= .85) {
-      context.fillStyle = "#fff7b2";
-      context.font = "bold 8px ui-monospace";
-      context.fillText(`${(branch.current_a * 1000).toFixed(2)} mA`, 0, dimensions.height / 2 + 13);
+      context.fillStyle = "#fff7b2"; context.font = "bold 8px ui-monospace"; context.textAlign = "center";
+      context.fillText(`${(branch.current_a * 1000).toFixed(2)} mA`, (bodyBounds.minX + bodyBounds.maxX) * scale / 2, bodyBounds.maxY * scale + 13);
     }
     context.restore();
   }
@@ -668,9 +576,9 @@ function draw(
     context.fillRect(b.minX * scale, b.minY * scale, (b.maxX - b.minX) * scale, (b.maxY - b.minY) * scale);
     context.strokeRect(b.minX * scale, b.minY * scale, (b.maxX - b.minX) * scale, (b.maxY - b.minY) * scale);
     context.setLineDash([]);
-    for (const pad of preview.footprint.pads ?? []) {
-      context.strokeRect((pad.local_position.x - pad.size_x_nm / 2) * scale, (pad.local_position.y - pad.size_y_nm / 2) * scale, pad.size_x_nm * scale, pad.size_y_nm * scale);
-    }
+    context.globalAlpha = .7;
+    drawFootprint(context, preview.footprint, scale, { reference: "REF", courtyard: true });
+    context.globalAlpha = 1;
     context.fillStyle = "#ffffff";
     context.font = "12px ui-monospace";
     context.fillText(`${((b.maxX-b.minX)/NM_PER_MM).toFixed(1)} × ${((b.maxY-b.minY)/NM_PER_MM).toFixed(1)} mm`, b.minX * scale, b.minY * scale - 9);
@@ -1062,7 +970,7 @@ export function PcbEditor({
   const dragComponent = envelope?.board.components.find(c => c.id === componentDrag.current?.id);
   const catalogPreviewFootprint = useMemo(() => {
     const entry = catalogFootprints.find(f => f.footprint_definition_version_id === catalogFootprintVersionId);
-    return entry ? { id: entry.footprint_definition_version_id, name: entry.name, pads: entry.payload.pads.map(p => ({id:p.pad_id,number:p.number,local_position:{x:p.x_nm,y:p.y_nm},size_x_nm:p.size_x_nm,size_y_nm:p.size_y_nm,drill_nm:p.drill_nm})) } : undefined;
+    return entry ? { ...entry.payload, id: entry.footprint_definition_version_id, name: entry.name, pads: entry.payload.pads.map(p => ({...p,id:p.pad_id,number:p.number,local_position:{x:p.x_nm,y:p.y_nm},size_x_nm:p.size_x_nm,size_y_nm:p.size_y_nm,drill_nm:p.drill_nm})) } : undefined;
   }, [catalogFootprints, catalogFootprintVersionId]);
   const previewFootprint = placeFromCatalog && !dragComponent ? catalogPreviewFootprint : envelope?.board.footprint_definitions.find(f => dragComponent ? f.id === dragComponent.footprint_id : f.name.startsWith(`${componentType}_`));
   const airwires = useMemo(() => envelope ? airwiresForBoard(envelope.board, envelope.connectivity) : [], [envelope]);
@@ -1741,7 +1649,7 @@ export function PcbEditor({
           .toUpperCase() || "U",
       reference = nextReference(envelope.board, prefix),
       componentId = uuid(),
-      terminalIds = Object.fromEntries(footprint.payload.pads.map(pad => [pad.pad_id, uuid()]));
+      terminalIds = Object.fromEntries(footprint.payload.pads.filter(pad => pad.plated !== false).map(pad => [pad.pad_id, uuid()]));
     const operations: PcbOperation[] = [
       ...(alreadyAvailable
         ? []
@@ -2101,7 +2009,7 @@ export function PcbEditor({
       }
       const componentId = uuid(),
         reference = nextReference(envelope.board, definition.reference_prefix ?? "U"),
-        terminalIds = Object.fromEntries((footprint.pads ?? []).map(pad => [pad.id, uuid()]));
+        terminalIds = Object.fromEntries((footprint.pads ?? []).filter(pad => pad.plated !== false).map(pad => [pad.id, uuid()]));
       const operation: PcbOperation = {
         operation_id: uuid(),
         operation_version: 1,
@@ -3097,6 +3005,7 @@ export function PcbEditor({
     const query = pinFilter.trim().toLocaleLowerCase();
     return !query || [pin.number, pin.name, ...(pin.aliases ?? []), ...(pin.capabilities ?? []), pin.electrical_type].filter(Boolean).some((value) => value!.toLocaleLowerCase().includes(query));
   });
+  const selectedFootprint = selectedComponent ? envelope.board.footprint_definitions.find(footprint => footprint.id === selectedComponent.footprint_id) : undefined;
   const importReport = envelope.import_report;
   const fidelityWarnings = importReport?.fidelity_warnings ?? [];
   const boundCommands = editorCommands.map(command => ({
@@ -3773,6 +3682,13 @@ export function PcbEditor({
             onSubmit={updateComponentProperties}
           >
             <p>{selectedComponent.reference}</p>
+            {selectedFootprint && <div aria-label="Package information" style={{ overflowWrap: "anywhere", fontSize: ".75rem" }}>
+              <p>{selectedFootprint.display_name ?? selectedFootprint.name} · v{selectedFootprint.version ?? 1}</p>
+              <p>{selectedFootprint.models?.length || selectedDefinition?.asset_3d ? "3D model available" : "Footprint-derived 3D fallback"}</p>
+              {selectedFootprint.license && <p>{selectedFootprint.license} · {selectedFootprint.attribution}</p>}
+              {selectedFootprint.source_url?.startsWith("https://") && <a href={selectedFootprint.source_url} target="_blank" rel="noreferrer">Footprint source</a>}
+              {selectedFootprint.models?.map(model => <p key={model.id}>{model.license} · {model.attribution}{model.source_url?.startsWith("https://") && <> · <a href={model.source_url} target="_blank" rel="noreferrer">Model source</a></>}</p>)}
+            </div>}
             <div className="pcb-component-actions" role="group" aria-label="Selected component actions">
               <button className="pcb-tool" type="button" onClick={() => applySelectedComponentAction("rotate")}>Rotate 90°</button>
               <button className="pcb-tool" type="button" onClick={() => applySelectedComponentAction("flip")}>Flip side</button>

@@ -1,4 +1,5 @@
 import type { BoardPolygon, CanonicalBoard, PointNm } from "../lib/contracts";
+import { terminalPadPolygons } from "./package-geometry.ts";
 
 type Segment = { start: PointNm; end: PointNm };
 type Bounds = { minX: number; minY: number; maxX: number; maxY: number };
@@ -127,8 +128,15 @@ export function routeClearanceIssue(board: CanonicalBoard, segments: readonly Se
     if (zone.keepout && zone.layer_ids.includes(layerId) && segments.some(segment => segmentOverlapsKeepout(segment, widthNm / 2, zone.outline, zone.holes))) return "Route intersects a copper keepout zone.";
   }
   const requiredClearance = clearanceLookup(board);
+  const padPolygons = terminalPadPolygons(board);
   for (const terminal of board.terminals) {
     if (terminal.net_id === netId || !terminal.layer_ids.includes(layerId)) continue;
+    const polygon = padPolygons.get(terminal.id);
+    if (polygon) {
+      const required = requiredClearance(netId, terminal.net_id) + widthNm / 2;
+      if (segments.some(segment => segmentMayBeNearPolygon(segment, polygon, required) && (polygonContains(polygon, segment.start) || polygonContains(polygon, segment.end) || polygonEdges(polygon).some(edge => segmentDistance(segment, edge) < required)))) return "Route is too close to another net's or an unassigned pad.";
+      continue;
+    }
     const required = requiredClearance(netId, terminal.net_id) + widthNm / 2 + terminal.radius_nm;
     if (segments.some(segment => pointMayBeNearSegment(terminal.position, segment, required) && pointToSegmentDistance(terminal.position, segment) < required)) return "Route is too close to another net's or an unassigned pad.";
   }
@@ -161,8 +169,15 @@ export function viaClearanceIssue(board: CanonicalBoard, position: PointNm, netI
   for (const zone of board.zones ?? []) {
     if (zone.keepout && zone.layer_ids.some(layerId => coveredLayers.has(layerId)) && pointOverlapsKeepout(position, diameterNm / 2, zone.outline, zone.holes)) return "Via intersects a copper keepout zone.";
   }
+  const padPolygons = terminalPadPolygons(board);
   for (const terminal of board.terminals) {
     if (terminal.net_id === netId || !terminal.layer_ids.some(layerId => coveredLayers.has(layerId))) continue;
+    const polygon = padPolygons.get(terminal.id);
+    if (polygon) {
+      const required = requiredClearance(netId, terminal.net_id) + diameterNm / 2;
+      if (pointMayBeNearPolygon(position, polygon, required) && (polygonContains(polygon, position) || polygonEdges(polygon).some(edge => pointToSegmentDistance(position, edge) < required))) return "Via is too close to another net's or an unassigned pad.";
+      continue;
+    }
     const required = requiredClearance(netId, terminal.net_id) + diameterNm / 2 + terminal.radius_nm;
     if (Math.abs(position.x - terminal.position.x) <= required && Math.abs(position.y - terminal.position.y) <= required && pointDistance(position, terminal.position) < required) return "Via is too close to another net's or an unassigned pad.";
   }
