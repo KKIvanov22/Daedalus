@@ -5,6 +5,7 @@ import type {
   CreateProjectComponentDefinition,
   CreateProjectFootprintDefinition,
   PcbOperation,
+  PackageLibrary,
   Project,
   ProjectContents,
   ProjectFile,
@@ -139,6 +140,7 @@ export const clientApi = {
       },
     ),
   board: (boardId: string) => request<BoardEnvelope>(`/api/boards/${boardId}`),
+  packageLibrary: (boardId: string) => request<PackageLibrary>(`/api/boards/${boardId}/package-library`),
   commitBoard: (
     boardId: string,
     baseRevisionId: string,

@@ -130,6 +130,19 @@ def get_revisions(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession)
     if board is None: raise HTTPException(status.HTTP_404_NOT_FOUND, "Board not found")
     return {"board_id": str(board.board_id), "current_revision": board.current_revision, "revisions": [{"revision_id": str(item.revision_id), "revision": item.revision, "parent_revision_id": str(item.parent_revision_id) if item.parent_revision_id else None, "source_format": item.source_format, "created_at": item.created_at.isoformat()} for item in service.revisions_for_board(board)]}
 
+
+@router.get("/boards/{board_id}/package-library")
+def package_library(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
+    service = PcbService(db)
+    board = service.board_for_owner(board_id, current_user.user_id)
+    revision = service.revision_for_board(board) if board else None
+    if revision is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Board not found")
+    from server.domain.templates import built_in_library
+    definitions, footprints = built_in_library(from_payload(revision.canonical_payload).layers)
+    return {"packages": [{"component_definition": to_payload(definition), "footprint_definition": to_payload(footprint)}
+                         for definition, footprint in zip(definitions, footprints, strict=True) if footprint.models]}
+
 @router.get("/boards/{board_id}/editor")
 def load_editor(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
     service = PcbService(db); board = service.board_for_owner(board_id, current_user.user_id)

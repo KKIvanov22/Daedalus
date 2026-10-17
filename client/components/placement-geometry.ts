@@ -39,14 +39,19 @@ export function inverseOperations(board: CanonicalBoard, operations: PcbOperatio
       } break;
       case "set_component_locked": if (component) reversed = [make("set_component_locked", { component_id: component.id, locked: component.locked })]; break;
       case "update_component_properties": if (component) reversed = [make("update_component_properties", { component_id: component.id, value: component.value, properties: component.properties })]; break;
+      case "replace_component_package": if (component) reversed = [make("replace_component_package", {
+        component_id: component.id, source_definition_id: payload.definition_id, source_footprint_id: payload.footprint_id,
+        definition_id: component.definition_id, footprint_id: component.footprint_id,
+        terminal_map: Object.fromEntries(board.terminals.filter(item => item.component_id === component.id).map(item => [item.id, item.pad_id])),
+      })]; break;
       case "edit_board_outline": reversed = [make("edit_board_outline", outlineOperationPayload(board.outline.vertices, board.cutouts))]; break;
       case "add_zone": reversed = [make("delete_zone", { zone_id: payload.zone_id })]; break;
       case "delete_zone": if (zone) reversed = [make("add_zone", { zone_id: zone.id, net_id: zone.net_id, layer_ids: zone.layer_ids, outline: zone.outline.vertices, holes: zone.holes.map(item => item.vertices), clearance_nm: zone.clearance_nm, min_thickness_nm: zone.min_thickness_nm, priority: zone.priority, keepout: zone.keepout })]; break;
       case "add_graphic": reversed = [make("delete_graphic", { graphic_id: payload.graphic_id })]; break;
       case "delete_graphic": if (graphic) reversed = [make("add_graphic", { graphic_id: graphic.id, layer_id: graphic.layer_id, kind: graphic.kind, points: graphic.points, stroke_width_nm: graphic.stroke_width_nm })]; break;
-      case "add_catalog_library_entry": {
-        const definitionId = String(payload.component_definition_version_id ?? (payload.component_definition as { id?: string } | undefined)?.id ?? "");
-        const footprintId = String(payload.footprint_definition_version_id ?? (payload.footprint_definition as { id?: string } | undefined)?.id ?? "");
+      case "add_builtin_library_entry": case "add_catalog_library_entry": {
+        const definitionId = String(payload.component_definition_version_id ?? payload.definition_id ?? (payload.component_definition as { id?: string } | undefined)?.id ?? "");
+        const footprintId = String(payload.footprint_definition_version_id ?? payload.footprint_id ?? (payload.footprint_definition as { id?: string } | undefined)?.id ?? "");
         reversed = [make("remove_board_library_entry", { definition_id: definitionId && !board.component_definitions.some(item => item.id === definitionId) ? definitionId : null, footprint_id: footprintId && !board.footprint_definitions.some(item => item.id === footprintId) ? footprintId : null })];
         if (!reversed[0].payload.definition_id && !reversed[0].payload.footprint_id) reversed = [];
       } break;
@@ -55,7 +60,18 @@ export function inverseOperations(board: CanonicalBoard, operations: PcbOperatio
     if (!reversed) return undefined;
     inverse.unshift(...reversed);
   }
-  return inverse;
+  // Remove newly introduced library versions only after all component inverses.
+  // Several replacements can share one package during recovered/rebased history.
+  const seenDefinitions = new Set<string>(), seenFootprints = new Set<string>();
+  const removals: PcbOperation[] = [];
+  for (const operation of inverse.filter(item => item.type === "remove_board_library_entry")) {
+    const definitionId = typeof operation.payload.definition_id === "string" && !seenDefinitions.has(operation.payload.definition_id) ? operation.payload.definition_id : null;
+    const footprintId = typeof operation.payload.footprint_id === "string" && !seenFootprints.has(operation.payload.footprint_id) ? operation.payload.footprint_id : null;
+    if (definitionId) seenDefinitions.add(definitionId);
+    if (footprintId) seenFootprints.add(footprintId);
+    if (definitionId || footprintId) removals.push({ ...operation, payload: { definition_id: definitionId, footprint_id: footprintId } });
+  }
+  return [...inverse.filter(item => item.type !== "remove_board_library_entry"), ...removals];
 }
 
 export const footprintBounds = packageBounds;

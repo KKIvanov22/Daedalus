@@ -178,7 +178,13 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
     kind, payload = operation.get("type"), operation.get("payload")
     if not isinstance(payload, dict): raise CommandError("Operation payload must be an object")
     result = replace(board, revision=board.revision + 1)
-    if kind == "edit_board_outline":
+    if kind == "replace_component_package":
+        from .package_upgrade import replace_component_package
+        result = replace_component_package(result, payload)
+    elif kind == "add_builtin_library_entry":
+        from .package_upgrade import add_builtin_package
+        result = add_builtin_package(result, payload)
+    elif kind == "edit_board_outline":
         outline = _polygon(payload.get("vertices"), "vertices")
         if "cutouts" not in payload: cutouts = result.cutouts
         else:

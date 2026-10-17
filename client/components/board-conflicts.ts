@@ -24,6 +24,13 @@ export function overlappingDraftChanges(base: CanonicalBoard | null, latest: Can
       if (typeof value === "string") touched.add(value);
     }
     if (operation.type === "edit_board_outline") touched.add("board:outline");
+    if (operation.type === "replace_component_package") {
+      for (const id of Object.keys(operation.payload.terminal_map as Record<string, string> ?? {})) touched.add(id);
+      for (const field of ["source_definition_id", "source_footprint_id"]) {
+        const value = operation.payload[field];
+        if (typeof value === "string") touched.add(value);
+      }
+    }
     if (operation.type === "add_catalog_library_entry") {
       for (const field of ["component_definition_version_id", "footprint_definition_version_id"]) {
         const value = operation.payload[field];

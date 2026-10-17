@@ -308,11 +308,18 @@ export type CreateProjectFootprintDefinition = {
     }>;
   };
 };
+export type PackageLibrary = { packages: Array<{
+  component_definition: CanonicalBoard["component_definitions"][number];
+  footprint_definition: PackageFootprint;
+}> };
+
 export type PcbOperation = {
   operation_id: string;
   operation_version: 1;
   type:
     | "create_net"
+    | "replace_component_package"
+    | "add_builtin_library_entry"
     | "delete_net"
     | "rename_net"
     | "create_net_class"

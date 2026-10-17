@@ -33,6 +33,7 @@ import {
 } from "@/lib/pcb-draft";
 import { drawFootprint } from "./package-geometry";
 import { ComponentCatalog } from "@/components/component-catalog";
+import { PackageUpgradeReview } from "./package-upgrade-review";
 import { catalogPlacementBoard, componentContains, deletedBoard, footprintBounds, movedBoard, placedBoard, transformedBoard, inverseOperations, componentPadLayers } from "./placement-geometry";
 import { overlappingDraftChanges } from "./board-conflicts";
 import { airwiresForBoard, type Airwire } from "./connectivity-airwires";
@@ -897,6 +898,8 @@ export function PcbEditor({
   const [gridMm, setGridMm] = useState("0.1");
   const [showMobileProperties, setShowMobileProperties] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [packageUpgradeOpen, setPackageUpgradeOpen] = useState(false);
+  const loadUpgradePackages = useCallback(() => clientApi.packageLibrary(boardId), [boardId]);
   const gridNm = Math.round(Number(gridMm) * NM_PER_MM);
   const activeGridNm = Number.isSafeInteger(gridNm) && gridNm >= 1_000 && gridNm <= 10_000_000 ? gridNm : 100_000;
   const [activeNetId, setActiveNetId] = useState<string | null>(null);
@@ -3689,6 +3692,19 @@ export function PcbEditor({
               {selectedFootprint.source_url?.startsWith("https://") && <a href={selectedFootprint.source_url} target="_blank" rel="noreferrer">Footprint source</a>}
               {selectedFootprint.models?.map(model => <p key={model.id}>{model.license} · {model.attribution}{model.source_url?.startsWith("https://") && <> · <a href={model.source_url} target="_blank" rel="noreferrer">Model source</a></>}</p>)}
             </div>}
+            <button className="pcb-tool" type="button" disabled={saving || Boolean(conflict) || selectedComponent.locked} onClick={() => setPackageUpgradeOpen(true)}>Review package upgrade</button>
+            {packageUpgradeOpen && <PackageUpgradeReview
+              key={`${selectedComponent.id}:${draftKey(envelope.revision_id, pending.map(item => item.operation_id))}`}
+              board={envelope.board} componentId={selectedComponent.id}
+              signature={draftKey(envelope.revision_id, pending.map(item => item.operation_id))}
+              loadPackages={loadUpgradePackages}
+              onPreview={operations => clientApi.previewBoard(boardId, envelope.revision_id, [...pending, ...operations])}
+              onApply={(operations, board, signature) => {
+                if (saving || conflict || signature !== draftKey(envelope.revision_id, pending.map(item => item.operation_id))) { setError("The draft changed or is saving. Review the package again before applying."); return; }
+                enqueue(operations, board); setPackageUpgradeOpen(false);
+              }}
+              onClose={() => setPackageUpgradeOpen(false)}
+            />}
             <div className="pcb-component-actions" role="group" aria-label="Selected component actions">
               <button className="pcb-tool" type="button" onClick={() => applySelectedComponentAction("rotate")}>Rotate 90°</button>
               <button className="pcb-tool" type="button" onClick={() => applySelectedComponentAction("flip")}>Flip side</button>

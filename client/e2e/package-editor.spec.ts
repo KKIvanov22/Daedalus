@@ -112,3 +112,63 @@ test("unavailable WebGL keeps the editor usable in 2D", async ({ page }) => {
   await expect(page.getByRole("application", { name: "PCB editor canvas" })).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test("a routed saved package upgrades only after review and remains undoable after saving", async ({ page }) => {
+  const { path, boardId } = await packageBoard(page);
+  const projectId = path.split("/")[2], origin = new URL(test.info().project.use.baseURL as string).origin;
+  const headers = { Origin: origin }, pinIds = [randomUUID(), randomUUID()], padIds = [randomUUID(), randomUUID()], terminalIds = [randomUUID(), randomUUID()];
+  const definition = await page.request.post(`/api/projects/${projectId}/component-definitions`, { headers, data: { name: "Legacy resistor", payload: { generic_type: "resistor", pins: pinIds.map((pin_id, i) => ({ pin_id, number: String(i + 1), name: String(i + 1) })) } } });
+  expect(definition.status()).toBe(201);
+  const footprint = await page.request.post(`/api/projects/${projectId}/footprint-definitions`, { headers, data: { name: "Legacy 2.54 mm resistor", payload: { name: "Legacy resistor", pads: padIds.map((pad_id, i) => ({ pad_id, number: String(i + 1), x_nm: i ? 1_270_000 : -1_270_000, y_nm: 0, size_x_nm: 1_900_000, size_y_nm: 1_900_000, drill_nm: 900_000, copper_sides: ["top", "bottom"] })) } } });
+  expect(footprint.status()).toBe(201);
+  const definitionId = (await definition.json()).component_definition_version_id, footprintId = (await footprint.json()).footprint_definition_version_id;
+  const baseline: BoardEnvelope = await (await page.request.get(`/api/boards/${boardId}`)).json();
+  const componentId = randomUUID(), netId = randomUUID();
+  const operation = (type: PcbOperation["type"], payload: Record<string, unknown>): PcbOperation => ({ operation_id: randomUUID(), operation_version: 1, type, payload });
+  const operations = [
+    operation("add_catalog_library_entry", { component_definition_version_id: definitionId, footprint_definition_version_id: footprintId }),
+    operation("place_component", { component_id: componentId, definition_id: definitionId, footprint_id: footprintId, reference: "R99", value: "47k", properties: { note: "keep me" }, position: { x: 95_000_000, y: 60_000_000 }, terminal_ids: Object.fromEntries(padIds.map((id, i) => [id, terminalIds[i]])) }),
+    operation("create_net", { net_id: netId, name: "UPGRADE_SIGNAL" }),
+    ...terminalIds.map(terminal_id => operation("assign_pad_to_net", { terminal_id, net_id: netId })),
+    operation("add_track_segment", { track_id: randomUUID(), net_id: netId, layer_id: baseline.board.layers.find(layer => layer.name === "F.Cu")!.id, width_nm: 250_000, start: { x: 93_730_000, y: 60_000_000 }, end: { x: 96_270_000, y: 60_000_000 } }),
+  ];
+  expect((await page.request.post(`/api/boards/${boardId}/commits`, { headers, data: { base_revision_id: baseline.revision_id, client_commit_id: randomUUID(), operations } })).status()).toBe(201);
+  const old: BoardEnvelope = await (await page.request.get(`/api/boards/${boardId}`)).json();
+  await page.goto(path);
+  await page.getByLabel("Selected component", { exact: true }).selectOption(componentId);
+  expect((await (await page.request.get(`/api/boards/${boardId}`)).json()).revision_id).toBe(old.revision_id);
+  await page.getByRole("button", { name: "Review package upgrade", exact: true }).click();
+  const review = page.getByRole("region", { name: "Package upgrade review" });
+  const first = review.getByLabel("Target pad for terminal 1", { exact: true }), second = review.getByLabel("Target pad for terminal 2", { exact: true });
+  await expect(review.getByRole("button", { name: "Preview package upgrade", exact: true })).toBeEnabled();
+  const originalSecond = await second.inputValue();
+  await second.selectOption(await first.inputValue());
+  await expect(review.getByRole("button", { name: "Preview package upgrade", exact: true })).toBeDisabled();
+  await second.selectOption(originalSecond);
+  await review.getByRole("button", { name: "Preview package upgrade", exact: true }).click();
+  await expect(review.getByText(/2 pad position\(s\) change/)).toBeVisible();
+  await expect(review.getByText(/Expected net is physically open/)).toBeVisible();
+  expect((await (await page.request.get(`/api/boards/${boardId}`)).json()).revision_id).toBe(old.revision_id);
+  await page.screenshot({ path: test.info().outputPath("package-upgrade-review.png") });
+  await review.getByRole("button", { name: "Apply reviewed package upgrade", exact: true }).click();
+  await expect(page.getByLabel("Package information")).toContainText("Resistor_THT:");
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.getByLabel("Package information")).toContainText("Legacy resistor");
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await expect(page.getByLabel("Package information")).toContainText("Resistor_THT:");
+  await page.getByRole("button", { name: /^Save [1-9]/ }).click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+  const upgraded: BoardEnvelope = await (await page.request.get(`/api/boards/${boardId}`)).json();
+  expect(upgraded.board.components.find(item => item.id === componentId)).toMatchObject({ id: componentId, value: "47k", reference: "R99", properties: { note: "keep me" } });
+  expect(upgraded.board.traces).toEqual(old.board.traces);
+  expect(upgraded.board.nets).toEqual(old.board.nets);
+  expect(upgraded.board.terminals.filter(item => item.component_id === componentId).map(item => item.id)).toEqual(terminalIds);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await page.getByRole("button", { name: /^Save [1-9]/ }).click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+  await page.reload();
+  const restored: BoardEnvelope = await (await page.request.get(`/api/boards/${boardId}`)).json();
+  expect(restored.board.components.find(item => item.id === componentId)?.footprint_id).toBe(footprintId);
+  expect(restored.board.terminals.filter(item => item.component_id === componentId)).toEqual(old.board.terminals.filter(item => item.component_id === componentId));
+  expect(restored.board.traces).toEqual(old.board.traces);
+});
