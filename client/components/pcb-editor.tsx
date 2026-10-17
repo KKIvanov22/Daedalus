@@ -41,7 +41,7 @@ import { enabledCopperLayers, isRouteJunction, snapRoutePoint, viaAtJunction } f
 import { routeSegments, type RouteAngle } from "./route-geometry";
 import { hitBoardObject, isViaVisible, type BoardObjectSelection } from "./board-hit-testing";
 import { searchBoardObjects, type BoardObjectSearchResult } from "./board-object-search";
-import { routeClearanceIssue, viaClearanceIssue } from "./routing-clearance";
+import { hasPlatedLayerTransition, routeClearanceIssue, viaClearanceIssue } from "./routing-clearance";
 import { netHasBoardReferences } from "./net-references.ts";
 import { outlineOperationPayload } from "./outline-operation.ts";
 import { buildIssueTargets, resolveIssueTarget, type IssueTarget } from "./issue-navigation";
@@ -2074,13 +2074,14 @@ export function PcbEditor({
     const layer = enabledCopperLayers(envelope.board).find(item => item.id === layerId);
     if (!layer || layer.id === activeCopperLayerId) return;
     const waypoint = tool === "route" ? routeStart.current : null;
-    if (waypoint && !placeVia(waypoint, layer.id)) return;
+    const existingTransition = waypoint && activeNetId && hasPlatedLayerTransition(envelope.board, waypoint, activeNetId, activeCopperLayerId ?? "", layer.id);
+    if (waypoint && !existingTransition && !placeVia(waypoint, layer.id)) return;
     routePreviewRef.current = null;
     schedulePreviewRender();
     setActiveCopperLayerId(layer.id);
     setHiddenLayerIds(current => new Set([...current].filter(id => id !== layer.id)));
-    setError(waypoint ? `Via connected at the last waypoint. Continue routing on ${layer.name}; Esc finishes.` : `Active routing layer: ${layer.name}.`);
-  }, [envelope, conflict, activeCopperLayerId, tool, placeVia]);
+    setError(waypoint ? `${existingTransition ? "Existing plated pad or via connects the layers" : "Via connected at the last waypoint"}. Continue routing on ${layer.name}; Esc finishes.` : `Active routing layer: ${layer.name}.`);
+  }, [envelope, conflict, activeCopperLayerId, activeNetId, tool, placeVia]);
 
   function continuePointerTool(point: PointNm) {
     if (!envelope || conflict) return;

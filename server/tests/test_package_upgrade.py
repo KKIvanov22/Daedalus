@@ -84,6 +84,20 @@ class PackageUpgradeTests(unittest.TestCase):
         self.assertEqual(hydrated.footprint_definitions[-1], footprint)
         self.assertEqual(add_builtin_package(hydrated, payload), hydrated)
 
+    def test_model_only_revision_keeps_old_assets_and_other_package_versions_immutable(self):
+        from server.domain.templates import built_in_library
+        old_definitions, old_footprints = built_in_library(self.board.layers, package_version=3)
+        definitions, footprints = built_in_library(self.board.layers)
+        for old_definition, old_footprint, definition, footprint in zip(old_definitions, old_footprints, definitions, footprints, strict=True):
+            if definition.generic_type != "screw_terminal_2":
+                self.assertEqual((old_definition, old_footprint), (definition, footprint))
+                continue
+            self.assertEqual((old_footprint.version, footprint.version), (3, 4))
+            self.assertNotEqual(old_footprint.models[0].uri, footprint.models[0].uri)
+            self.assertEqual([pad.drill_nm for pad in old_footprint.pads], [pad.drill_nm for pad in footprint.pads])
+            payload = {"generic_type": definition.generic_type, "definition_id": str(old_definition.id), "footprint_id": str(old_footprint.id)}
+            self.assertEqual(add_builtin_package(self.board, payload).footprint_definitions[-1], old_footprint)
+
     def test_package_library_requires_board_ownership_and_uses_saved_layers(self):
         from server.api.routers.pcb import package_library
         user, board_id = SimpleNamespace(user_id=uuid.uuid4()), uuid.uuid4()

@@ -126,6 +126,9 @@ class KicadImporterTests(unittest.TestCase):
         self.assertEqual(footprint.models[0].translation_mm, (1, -2, 3))
         self.assertTrue(footprint.models[0].uri.startswith("/models/packages/"))
         self.assertTrue(footprint.models[0].license)
+        rotated, _ = import_kicad_pcb(source.replace(b'(scale (xyz 1 1 1))', b'(scale (xyz 0.5 1.5 2)) (rotate (xyz 25 -35 47))'))
+        self.assertEqual(rotated.footprint_definitions[0].models[0].rotation_deg, (25, 35, 47))
+        self.assertEqual(rotated.footprint_definitions[0].models[0].scale, (.5, 1.5, 2))
         for forbidden in (b"../../private/model.wrl", b"https://example.com/" + path.split(b"/", 1)[1], b"${PRIVATE_MODELS}/" + path.split(b"/", 1)[1]):
             imported, report = import_kicad_pcb(source.replace(path, forbidden))
             self.assertFalse(imported.footprint_definitions[0].models)

@@ -75,10 +75,11 @@ uv run --no-project --python 3.11 --with cadquery-ocp==7.8.1.1 python client/scr
 
 Then run the ordinary Python and JavaScript normalization commands above.
 
-New native boards receive immutable version 3 definitions. Version 3 corrects
+New native boards receive immutable package definitions. Most currently use
+version 3; the Phoenix terminal block uses version 4. Version 3 corrects
 KiCad's counterclockwise pad/text angles into the editor's coordinate convention;
 version 2 boards retain their saved geometry and can use the explicit package
-upgrade review. An archived version 2 manifest keeps already-created upgrade
+upgrade review. Archived version 2 and 3 manifests keep already-created upgrade
 operations replayable across deployment updates. Deserializing a saved
 board never substitutes its definitions. Standard packages use the KiCad origin,
 which is often pad 1. LED logical pin 1 remains anode and maps explicitly to
@@ -87,15 +88,50 @@ the earlier placeholder pin numbering must be reviewed when upgrading a board.
 The TO-92 and TO-220 packages are generic mechanical packages: users must verify
 the selected device's pinout before fabrication.
 
+Build validation intersects every current model's leads with both faces of a
+nominal 1.6 mm host board and checks their centers and envelopes against every
+plated footprint drill. The pinned Phoenix visualization used 0.9 by 1.0 mm
+pin sections. Version 4 normalizes those sections to the manufacturer's
+[published 0.9 by 0.9 mm dimensions](https://www.phoenixcontact.com/en-us/products/printed-circuit-board-terminal-mkds-15-2-508-1715721),
+retaining the specified 1.3 mm footprint drills. This is an explicitly modified
+CC BY-SA model with a new immutable GLB URL. Historical GLBs remain bundled,
+hash-approved and reproducible; saved boards retain their original models until
+their package version is explicitly upgraded.
+
 KiCad board imports use the same bounded footprint parser and retain embedded
 geometry rather than replacing it by library name. Pad and text angles are
 converted from KiCad's absolute board orientation; bottom geometry is unmirrored
 before the canonical component transform. Declared 3D references resolve only
-against actual bundled source paths. Unknown models and nonzero model rotations
+against actual bundled source paths, with offsets, rotations and nonuniform
+scales retained in the editor's coordinate convention. Unknown models
 produce import warnings and a footprint fallback; paths never trigger filesystem
 reads or network requests. Unsupported copper shapes and slotted/offset drills
 are rejected. Explicit board thickness is retained for 3D mounting alignment.
 
+Package drills participate in minimum drill, annular ring, hole spacing and
+board-edge/cutout validation. Non-plated package holes block copper pours on
+every copper layer and receive copper clearance checks using net-class rules.
+Routing preflight applies the same mechanical-hole constraints; changing layers
+inside a connected plated pad or via reuses that connection instead of creating
+another drill. The 3D view cuts through-via holes and renders their annuli and
+barrels. Repeated physical pads count as one logical driver in ERC and DC
+simulation, and conflicting assignments to an internal pin block simulation.
+
 The source distributions include the original editable footprint and WRL/X3D
 files. Converted GLBs are modified distributions of those assets; preserving
 them separately from application code does not remove their license obligations.
+
+Verification covers 215 backend tests, 117 client tests, lint, TypeScript, asset
+validation and the production Docker build. All 41 Chrome workflows pass against
+the rebuilt stack, including placement, routing, save/reload, undo/redo,
+explicit package upgrades, historical model loading, embedded KiCad imports,
+corrupt/unavailable model fallbacks and all 19 physical packages together.
+The full-gallery 2D/3D and top/bottom DOIT screenshots were visually reviewed.
+Offline regeneration reproduces all 23 generated artifacts byte for byte.
+
+To repeat browser verification, build and start the local Compose stack, then
+run `npx playwright test --workers=1` from `client`. Run
+`npm run benchmark:canvas` separately, after browser tests finish. The final
+local benchmark with 13,000 copper objects and 500 components measured a
+15.1 ms median overview draw and 2.5 ms zoomed draw; these are measurements
+from this machine rather than portable performance guarantees.

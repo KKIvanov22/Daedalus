@@ -1,5 +1,5 @@
 import type { BoardPolygon, CanonicalBoard, PointNm } from "../lib/contracts";
-import { terminalPadPolygons } from "./package-geometry.ts";
+import { packageDrills, terminalPadPolygons } from "./package-geometry.ts";
 
 type Segment = { start: PointNm; end: PointNm };
 type Bounds = { minX: number; minY: number; maxX: number; maxY: number };
@@ -120,6 +120,23 @@ function clearanceLookup(board: CanonicalBoard): (leftNetId: string, rightNetId:
 }
 
 /** Fast editor preflight. Canonical preview and save validation remain authoritative. */
+export function hasPlatedLayerTransition(board: CanonicalBoard, position: PointNm, netId: string, fromLayerId: string, toLayerId: string): boolean {
+  const drilledPads = new Set(packageDrills(board).filter(drill => drill.plated).map(drill => `${drill.component_id}:${drill.pad_id}`));
+  const polygons = terminalPadPolygons(board);
+  for (const terminal of board.terminals) {
+    if (terminal.net_id !== netId || !terminal.layer_ids.includes(fromLayerId) || !terminal.layer_ids.includes(toLayerId) || !drilledPads.has(`${terminal.component_id}:${terminal.pad_id}`)) continue;
+    const polygon = polygons.get(terminal.id);
+    if (polygon ? polygonContains(polygon, position) : pointDistance(position, terminal.position) <= terminal.radius_nm) return true;
+  }
+  const orders = new Map(board.layers.map(layer => [layer.id, layer.order]));
+  const from = orders.get(fromLayerId), to = orders.get(toLayerId);
+  if (from === undefined || to === undefined) return false;
+  return board.vias.some(via => {
+    const start = orders.get(via.start_layer_id ?? ""), end = orders.get(via.end_layer_id ?? "");
+    return via.plated !== false && via.net_id === netId && start !== undefined && end !== undefined && Math.min(start, end) <= Math.min(from, to) && Math.max(start, end) >= Math.max(from, to) && pointDistance(position, via.position) <= via.diameter_nm / 2;
+  });
+}
+
 export function routeClearanceIssue(board: CanonicalBoard, segments: readonly Segment[], netId: string, layerId: string, widthNm: number): string | null {
   for (const keepout of board.keepouts ?? []) {
     if (keepout.layer_ids.includes(layerId) && segments.some(segment => segmentOverlapsKeepout(segment, widthNm / 2, keepout.geometry, []))) return "Route intersects a copper keepout.";
@@ -128,6 +145,11 @@ export function routeClearanceIssue(board: CanonicalBoard, segments: readonly Se
     if (zone.keepout && zone.layer_ids.includes(layerId) && segments.some(segment => segmentOverlapsKeepout(segment, widthNm / 2, zone.outline, zone.holes))) return "Route intersects a copper keepout zone.";
   }
   const requiredClearance = clearanceLookup(board);
+  for (const drill of packageDrills(board)) {
+    if (drill.plated) continue;
+    const required = requiredClearance(netId, null) + (widthNm + drill.diameter_nm) / 2;
+    if (segments.some(segment => pointMayBeNearSegment(drill.position, segment, required) && pointToSegmentDistance(drill.position, segment) < required)) return "Route is too close to a non-plated package hole.";
+  }
   const padPolygons = terminalPadPolygons(board);
   for (const terminal of board.terminals) {
     if (terminal.net_id === netId || !terminal.layer_ids.includes(layerId)) continue;
@@ -163,6 +185,16 @@ export function viaClearanceIssue(board: CanonicalBoard, position: PointNm, netI
   const start = layerOrder.get(startLayerId), end = layerOrder.get(endLayerId);
   if (start === undefined || end === undefined) return "Via layers are unavailable.";
   const coveredLayers = new Set(board.layers.filter(layer => layer.kind.startsWith("copper") && layer.order >= Math.min(start, end) && layer.order <= Math.max(start, end)).map(layer => layer.id));
+  for (const drill of packageDrills(board)) {
+    const holeRequired = board.constraints.hole_to_hole_clearance_nm + (drillNm + drill.diameter_nm) / 2;
+    const copperRequired = drill.plated ? 0 : requiredClearance(netId, null) + (diameterNm + drill.diameter_nm) / 2;
+    const broad = Math.max(holeRequired, copperRequired);
+    if (Math.abs(position.x - drill.position.x) > broad || Math.abs(position.y - drill.position.y) > broad) continue;
+    const distance = pointDistance(position, drill.position);
+    const sameHole = distance === 0 && drillNm === drill.diameter_nm && drill.plated;
+    if (!sameHole && distance < holeRequired) return "Via violates hole-to-hole clearance to a package drill.";
+    if (distance < copperRequired) return "Via is too close to a non-plated package hole.";
+  }
   for (const keepout of board.keepouts ?? []) {
     if (keepout.layer_ids.some(layerId => coveredLayers.has(layerId)) && pointOverlapsKeepout(position, diameterNm / 2, keepout.geometry, [])) return "Via intersects a copper keepout.";
   }

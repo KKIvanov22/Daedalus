@@ -62,6 +62,8 @@ export function PackageUpgradeReview({ board, componentId, signature, loadPackag
     {alreadyCurrent && <p>This component already uses the current verified package.</p>}
     {target && !alreadyCurrent && <>
       <p>{target.footprint_definition.display_name ?? target.footprint_definition.name}</p>
+      <p>Package version: {footprint?.version ?? 1} → {target.footprint_definition.version ?? 1}</p>
+      {target.footprint_definition.models?.map(model => <p key={model.id}>Replacement model: {model.attribution}</p>)}
       <p>Definition: {definition?.name || definition?.generic_type} → {target.component_definition.name || target.component_definition.generic_type}</p>
       {(definition?.manufacturer !== target.component_definition.manufacturer || definition?.mpn !== target.component_definition.mpn) && <p>
         Manufacturer / part number: {definition?.manufacturer || "Unspecified"} {definition?.mpn} → {target.component_definition.manufacturer || "Unspecified"} {target.component_definition.mpn}

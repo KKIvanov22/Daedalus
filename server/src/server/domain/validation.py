@@ -7,10 +7,11 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from math import cos, radians, sin
 from typing import Protocol
-from shapely.geometry import Polygon as ShapePolygon
+from shapely.geometry import Point as ShapePoint, Polygon as ShapePolygon
 
 from .pad_geometry import terminal_shapes, shape_bounds
 from .zone_fill import copper_shape
+from .drill_geometry import board_drills, pad_annular_ring_nm, via_drill_layers
 
 from .board import Board, GraphicKind, LayerKind, PadTerminal, PinElectricalType, Trace, ViaType
 from .connectivity import ConnectivityResult, analyze_connectivity, connectivity_payload, copper_bounds
@@ -332,9 +333,6 @@ class DrcRule:
                     required_clearance = max(net_clearance.get(first.net_id, board.constraints.min_clearance_nm), net_clearance.get(second.net_id, board.constraints.min_clearance_nm))
                     if clearance < required_clearance:
                         items.append(Violation(self.rule_id, self.category, Severity.ERROR, "copper_clearance_too_small", "Via-to-via copper clearance is below the configured minimum", (first.id, second.id), max(0, int(clearance)), required_clearance))
-                distance = int(((first.position.x - second.position.x) ** 2 + (first.position.y - second.position.y) ** 2) ** .5 - (first.drill_nm + second.drill_nm) / 2)
-                if distance < board.constraints.hole_to_hole_clearance_nm:
-                    items.append(Violation(self.rule_id, self.category, Severity.ERROR, "hole_to_hole_clearance_too_small", "Via drills are too close", (first.id, second.id), max(0, distance), board.constraints.hole_to_hole_clearance_nm))
         keepout_index = SpatialIndex()
         for keepout in board.keepouts:
             keepout_index.insert(keepout.geometry.bounding_box, (keepout.id, set(keepout.layer_ids), keepout.geometry, ()))
@@ -372,15 +370,25 @@ class ErcRule:
     def evaluate(self, board: Board) -> list[Violation]:
         result: list[Violation] = []
         terminals_by_net: dict[uuid.UUID, list[PadTerminal]] = {}
+        terminals_by_pin: dict[tuple[uuid.UUID, uuid.UUID], list[PadTerminal]] = {}
+        components = {component.id: component.definition_id for component in board.components}
+        pins = {(definition.id, pin.id): pin for definition in board.component_definitions for pin in definition.pins}
+        def pin_for(terminal: PadTerminal):
+            return pins.get((components.get(terminal.component_id), terminal.pin_id))
         for terminal in board.terminals:
             if terminal.net_id: terminals_by_net.setdefault(terminal.net_id, []).append(terminal)
-            pin = board.pin_for_terminal(terminal)
-            if pin and pin.required and terminal.net_id is None:
-                result.append(Violation(self.rule_id, self.category, Severity.ERROR, "mandatory_pin_unconnected", "Required component pin has no assigned net", (terminal.id,)))
-            if pin and pin.electrical_type == PinElectricalType.NO_CONNECT and terminal.net_id is not None:
-                result.append(Violation(self.rule_id, self.category, Severity.ERROR, "no_connect_contradicted", "No-connect pin is assigned to a net", (terminal.id,)))
+            terminals_by_pin.setdefault((terminal.component_id, terminal.pin_id), []).append(terminal)
+        for terminals in terminals_by_pin.values():
+            pin = pin_for(terminals[0])
+            connected = [terminal for terminal in terminals if terminal.net_id is not None]
+            if pin and pin.required and not connected:
+                result.append(Violation(self.rule_id, self.category, Severity.ERROR, "mandatory_pin_unconnected", "Required component pin has no assigned net", tuple(terminal.id for terminal in terminals)))
+            if pin and pin.electrical_type == PinElectricalType.NO_CONNECT and connected:
+                result.append(Violation(self.rule_id, self.category, Severity.ERROR, "no_connect_contradicted", "No-connect pin is assigned to a net", tuple(terminal.id for terminal in connected)))
         for net_id, terminals in terminals_by_net.items():
-            pin_types = [board.pin_for_terminal(item).electrical_type for item in terminals if board.pin_for_terminal(item)]
+            # Repeated physical pads do not create extra output drivers.
+            unique = {(terminal.component_id, terminal.pin_id): terminal for terminal in terminals}
+            pin_types = [pin.electrical_type for terminal in unique.values() if (pin := pin_for(terminal))]
             if PinElectricalType.POWER_IN in pin_types and PinElectricalType.POWER_OUT not in pin_types:
                 result.append(Violation(self.rule_id, self.category, Severity.ERROR, "power_input_without_source", "Power input has no power-output source on its net", tuple(item.id for item in terminals)))
             if pin_types.count(PinElectricalType.POWER_OUT) > 1:
@@ -390,7 +398,68 @@ class ErcRule:
         return result
 
 
-DEFAULT_RULES: tuple[ValidationRule, ...] = (StructuralRule(), ConnectivityRule(), DrcRule(), ErcRule())
+class DrillRule:
+    rule_id = "DRC.DRILLS"; category = ValidationCategory.DRC
+
+    def evaluate(self, board: Board) -> list[Violation]:
+        drills = board_drills(board)
+        if not drills:
+            return []
+        items: list[Violation] = []
+        area = ShapePolygon([(point.x / 1e6, point.y / 1e6) for point in board.outline.vertices], [[(point.x / 1e6, point.y / 1e6) for point in cutout.vertices] for cutout in board.cutouts])
+        index = SpatialIndex()
+        for ordinal, drill in enumerate(drills):
+            index.insert(drill.bounds, (ordinal, drill))
+            if drill.pad is not None:
+                if drill.diameter_nm < board.constraints.min_drill_nm:
+                    items.append(Violation(self.rule_id, self.category, Severity.ERROR, "drill_too_small", "Package drill is below the configured minimum", (drill.owner_id,), drill.diameter_nm, board.constraints.min_drill_nm, (drill.position.x, drill.position.y)))
+                if drill.plated:
+                    ring = pad_annular_ring_nm(drill.pad)
+                    if ring < board.constraints.min_annular_ring_nm:
+                        items.append(Violation(self.rule_id, self.category, Severity.ERROR, "annular_ring_too_small", "Package pad annular ring is below the configured minimum", (drill.owner_id,), ring, board.constraints.min_annular_ring_nm, (drill.position.x, drill.position.y)))
+                point = ShapePoint(drill.position.x / 1e6, drill.position.y / 1e6)
+                if not area.covers(point) or point.distance(area.boundary) * 1e6 + .001 < drill.diameter_nm / 2:
+                    items.append(Violation(self.rule_id, self.category, Severity.ERROR, "drill_outside_board", "Package drill extends outside the board or into a cutout", (drill.owner_id,), location=(drill.position.x, drill.position.y)))
+        for ordinal, first in enumerate(drills):
+            for other_ordinal, second in index.query(first.bounds, board.constraints.hole_to_hole_clearance_nm):
+                if other_ordinal <= ordinal or not set(first.layer_ids).intersection(second.layer_ids):
+                    continue
+                # Coincident identical drills describe one physical hole, e.g.
+                # a repeated pad stack or an alternative component footprint.
+                if first.position == second.position and first.diameter_nm == second.diameter_nm and first.plated == second.plated and set(first.layer_ids) == set(second.layer_ids):
+                    continue
+                clearance = ((first.position.x - second.position.x) ** 2 + (first.position.y - second.position.y) ** 2) ** .5 - (first.diameter_nm + second.diameter_nm) / 2
+                if clearance < board.constraints.hole_to_hole_clearance_nm:
+                    ids = tuple(dict.fromkeys((first.owner_id, second.owner_id)))
+                    items.append(Violation(self.rule_id, self.category, Severity.ERROR, "hole_to_hole_clearance_too_small", "Board drills are too close", ids, max(0, round(clearance)), board.constraints.hole_to_hole_clearance_nm, (first.position.x, first.position.y)))
+        mechanical = [drill for drill in drills if drill.pad is not None and not drill.plated and drill.diameter_nm > 0]
+        if not mechanical:
+            return items
+        net_classes = {item.id: item for item in board.net_classes}
+        clearances = {net.id: max(board.constraints.min_clearance_nm, net_classes[net.class_id].clearance_nm if net.class_id in net_classes else 0) for net in board.nets}
+        maximum_clearance = max((board.constraints.min_clearance_nm, *clearances.values()))
+        pad_shapes, copper_index = terminal_shapes(board), SpatialIndex()
+        for copper in (*board.terminals, *board.traces, *board.vias):
+            if isinstance(copper, Trace) and not copper.segments:
+                continue
+            shape = pad_shapes.get(copper.id)
+            if shape is None:
+                shape = copper_shape(copper)
+            layers = (copper.layer_id,) if isinstance(copper, Trace) else copper.layer_ids if isinstance(copper, PadTerminal) else via_drill_layers(board, copper)
+            copper_index.insert(shape_bounds(shape), (copper, shape, set(layers)))
+        for drill in mechanical:
+            point = ShapePoint(drill.position.x / 1e6, drill.position.y / 1e6)
+            for copper, shape, layers in copper_index.query(drill.bounds, maximum_clearance):
+                if not layers.intersection(drill.layer_ids):
+                    continue
+                clearance = shape.distance(point) * 1e6 - drill.diameter_nm / 2
+                required = clearances.get(copper.net_id, board.constraints.min_clearance_nm)
+                if clearance < required:
+                    items.append(Violation(self.rule_id, self.category, Severity.ERROR, "copper_to_hole_clearance_too_small", "Copper is too close to a non-plated package hole", (copper.id, drill.owner_id), max(0, round(clearance)), required, (drill.position.x, drill.position.y)))
+        return items
+
+
+DEFAULT_RULES: tuple[ValidationRule, ...] = (StructuralRule(), ConnectivityRule(), DrcRule(), DrillRule(), ErcRule())
 
 
 def validate_board(board: Board, rules: tuple[ValidationRule, ...] = DEFAULT_RULES, *, connectivity: ConnectivityResult | None = None) -> ValidationReport:

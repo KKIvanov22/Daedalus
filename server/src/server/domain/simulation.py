@@ -11,7 +11,7 @@ from math import isfinite
 import re
 import uuid
 
-from .board import Board, ComponentInstance
+from .board import Board, ComponentDefinition, ComponentInstance
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,12 +66,12 @@ def _model(instance: ComponentInstance, generic_type: str) -> str:
     return instance.properties.get("simulation_model", generic_type).strip().lower()
 
 
-def _terminal_nets(board: Board, component: ComponentInstance) -> list[uuid.UUID | None]:
-    definition = next((item for item in board.component_definitions if item.id == component.definition_id), None)
-    if definition is None:
-        return []
-    by_pin = {terminal.pin_id: terminal.net_id for terminal in board.terminals if terminal.component_id == component.id}
-    return [by_pin.get(pin.id) for pin in definition.pins]
+def _terminal_nets(definition: ComponentDefinition, component_id: uuid.UUID, assignments: dict[tuple[uuid.UUID, uuid.UUID], set[uuid.UUID]]) -> list[uuid.UUID | None]:
+    result = []
+    for pin in definition.pins:
+        nets = assignments.get((component_id, pin.id), set())
+        result.append(next(iter(nets)) if len(nets) == 1 else None)
+    return result
 
 
 def _solve(matrix: list[list[float]], rhs: list[float]) -> list[float] | None:
@@ -102,6 +102,10 @@ def _solve(matrix: list[list[float]], rhs: list[float]) -> list[float] | None:
 def simulate_dc(board: Board) -> SimulationResult:
     diagnostics: list[SimulationDiagnostic] = []
     definitions = {item.id: item for item in board.component_definitions}
+    assignments: dict[tuple[uuid.UUID, uuid.UUID], set[uuid.UUID]] = {}
+    for terminal in board.terminals:
+        if terminal.net_id is not None:
+            assignments.setdefault((terminal.component_id, terminal.pin_id), set()).add(terminal.net_id)
     components: list[tuple[ComponentInstance, str, list[uuid.UUID | None]]] = []
     ground_nets: set[uuid.UUID] = set()
     for component in board.components:
@@ -109,7 +113,9 @@ def simulate_dc(board: Board) -> SimulationResult:
         if definition is None or not component.fitted:
             continue
         model = _model(component, definition.generic_type)
-        nets = _terminal_nets(board, component)
+        nets = _terminal_nets(definition, component.id, assignments)
+        if any(len(assignments.get((component.id, pin.id), ())) > 1 for pin in definition.pins):
+            diagnostics.append(SimulationDiagnostic("error", "conflicting_pin_nets", f"{component.reference} has internally connected pads assigned to different nets.", (component.id,)))
         components.append((component, model, nets))
         if model in {"ground", "gnd", "reference"}:
             if len(nets) != 1 or nets[0] is None:

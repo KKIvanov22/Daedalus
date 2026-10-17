@@ -203,6 +203,30 @@ test("embedded KiCad packages retain their geometry and models through import an
     expect(footprint.models).toHaveLength(1);
     expect(footprint.graphics).toHaveLength(1);
   }
+  const headers = { Origin: new URL(test.info().project.use.baseURL as string).origin };
+  const copper = before.board.layers.filter(layer => layer.kind.startsWith("copper"));
+  const signal = before.board.nets.find(net => net.name === "SIGNAL")!;
+  const preview = await page.request.post(`/api/boards/${boardId}/preview`, { headers, data: { base_revision_id: before.revision_id, operations: [{ operation_id: randomUUID(), operation_version: 1, type: "add_track_segment", payload: {
+    track_id: randomUUID(), net_id: signal.id, layer_id: copper[0].id, width_nm: 200_000,
+    start: { x: 21_000_000, y: 20_000_000 }, end: { x: 25_000_000, y: 20_000_000 },
+  } }] } });
+  expect(preview.status()).toBe(200);
+  expect((await preview.json()).issues.some((issue: { message_code: string }) => issue.message_code === "copper_to_hole_clearance_too_small")).toBe(true);
+  expect((await (await page.request.get(`/api/boards/${boardId}`)).json()).revision_id).toBe(before.revision_id);
+  const pour = await page.request.post(`/api/boards/${boardId}/commits`, { headers, data: { base_revision_id: before.revision_id, client_commit_id: randomUUID(), operations: [{ operation_id: randomUUID(), operation_version: 1, type: "add_zone", payload: {
+    zone_id: randomUUID(), net_id: signal.id, layer_ids: copper.map(layer => layer.id), clearance_nm: 300_000, min_thickness_nm: 150_000,
+    outline: [{ x: 5_000_000, y: 5_000_000 }, { x: 55_000_000, y: 5_000_000 }, { x: 55_000_000, y: 45_000_000 }, { x: 5_000_000, y: 45_000_000 }],
+  } }] } });
+  expect(pour.status()).toBe(201);
+  const poured: BoardEnvelope = await (await page.request.get(`/api/boards/${boardId}`)).json();
+  expect(poured.connectivity?.zone_fills).toHaveLength(2);
+  for (const fill of poured.connectivity?.zone_fills ?? []) {
+    for (const x of [23_000_000, 43_000_000]) expect((fill.holes ?? []).some(hole => hole.length > 16 && hole.every(point => {
+      const distance = Math.hypot(point.x - x, point.y - 20_000_000);
+      return distance > 790_000 && distance < 810_000;
+    }))).toBe(true);
+  }
+  await page.reload();
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.getByRole("button", { name: "3D view", exact: true }).click();
@@ -274,5 +298,91 @@ test("DOIT 30-pin Micro-USB packages load once and preserve their physical pins 
   expect(saved.board.footprint_definitions).toEqual(before.board.footprint_definitions);
   expect(saved.board.components.find(item => item.id === bottom.id)).toMatchObject({ side: "bottom", rotation_degrees: 90 });
   expect(saved.board.terminals.map(item => item.id)).toEqual(before.board.terminals.map(item => item.id));
+  expect(errors).toEqual([]);
+});
+
+test("historical models remain renderable and a model-only package upgrade preserves every connection", async ({ page }) => {
+  const { path } = await packageBoard(page), projectId = path.split("/")[2];
+  const headers = { Origin: new URL(test.info().project.use.baseURL as string).origin };
+  const created = await page.request.post(`/api/projects/${projectId}/boards`, { headers, data: { name: "Historical model QA", width_nm: 40_000_000, height_nm: 30_000_000 } });
+  expect(created.status()).toBe(201);
+  const boardId = (await created.json()).board_id;
+  let board: BoardEnvelope = await (await page.request.get(`/api/boards/${boardId}`)).json();
+  const definitionId = "cd550380-18a0-5bf1-bf5b-dd05c3bdd759", footprintId = "bf5dd47f-4e9e-57a0-a3e9-ea5fa0f1512c";
+  const commit = (operations: PcbOperation[]) => page.request.post(`/api/boards/${boardId}/commits`, { headers, data: { base_revision_id: board.revision_id, client_commit_id: randomUUID(), operations } });
+  expect((await commit([{ operation_id: randomUUID(), operation_version: 1, type: "add_builtin_library_entry", payload: { generic_type: "screw_terminal_2", definition_id: definitionId, footprint_id: footprintId } }])).status()).toBe(201);
+  board = await (await page.request.get(`/api/boards/${boardId}`)).json();
+  const footprint = board.board.footprint_definitions.find(item => item.id === footprintId)!;
+  expect(footprint.version).toBe(3);
+  const componentId = randomUUID();
+  expect((await commit([{ operation_id: randomUUID(), operation_version: 1, type: "place_component", payload: { component_id: componentId, definition_id: definitionId, footprint_id: footprintId, reference: "J1", value: "Power", position: { x: 15_000_000, y: 15_000_000 }, terminal_ids: Object.fromEntries(footprint.pads!.map(pad => [pad.id, randomUUID()])) } }])).status()).toBe(201);
+  const before: BoardEnvelope = await (await page.request.get(`/api/boards/${boardId}`)).json();
+  const requests: string[] = [];
+  page.on("request", request => { if (request.url().includes("/models/packages/screw-terminal-2-")) requests.push(request.url()); });
+  await page.goto(`/projects/${projectId}/boards/${boardId}`);
+  await page.getByRole("button", { name: "3D view", exact: true }).click();
+  await expect.poll(() => requests.length).toBe(1);
+  await expect(page.getByText(/Loading \d+ model/)).toHaveCount(0);
+  await expect(page.getByText(/model\(s\) unavailable/)).toHaveCount(0);
+  expect(requests[0]).toContain("screw-terminal-2-kicad9-v1-0.glb");
+  await page.getByRole("button", { name: "2D view", exact: true }).click();
+  await page.getByLabel("Selected component", { exact: true }).selectOption(componentId);
+  await page.getByRole("button", { name: "Review package upgrade", exact: true }).click();
+  const review = page.getByRole("region", { name: "Package upgrade review" });
+  await expect(review).toContainText("Package version: 3 → 4");
+  await expect(review).toContainText("pin section normalized");
+  await review.getByRole("button", { name: "Preview package upgrade", exact: true }).click();
+  await expect(review.getByText(/0 pad position\(s\) change/)).toBeVisible();
+  await review.getByRole("button", { name: "Apply reviewed package upgrade", exact: true }).click();
+  await page.getByRole("button", { name: /^Save [1-9]/ }).click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+  const after: BoardEnvelope = await (await page.request.get(`/api/boards/${boardId}`)).json();
+  const connections = (terminal: BoardEnvelope["board"]["terminals"][number]) => Object.fromEntries(Object.entries(terminal).filter(([key]) => !["pin_id", "pad_id"].includes(key)));
+  expect(after.board.terminals.map(connections)).toEqual(before.board.terminals.map(connections));
+  expect(after.board.nets).toEqual(before.board.nets);
+  expect(after.board.traces).toEqual(before.board.traces);
+  await page.getByRole("button", { name: "3D view", exact: true }).click();
+  await expect.poll(() => requests.length).toBe(2);
+  await expect(page.getByText(/Loading \d+ model/)).toHaveCount(0);
+  await expect(page.getByText(/model\(s\) unavailable/)).toHaveCount(0);
+  expect(requests[1]).toContain("model-v2");
+});
+
+test("all nineteen physical starter packages render together from the production asset bundle", async ({ page }) => {
+  const { path } = await packageBoard(page), projectId = path.split("/")[2];
+  const headers = { Origin: new URL(test.info().project.use.baseURL as string).origin };
+  const created = await page.request.post(`/api/projects/${projectId}/boards`, { headers, data: { name: "Complete physical package gallery", width_nm: 200_000_000, height_nm: 150_000_000 } });
+  expect(created.status()).toBe(201);
+  const boardId = (await created.json()).board_id;
+  const initial: BoardEnvelope = await (await page.request.get(`/api/boards/${boardId}`)).json();
+  const positions = new Map<string, [number, number]>([
+    ["resistor", [15, 15]], ["capacitor", [35, 15]], ["led", [55, 15]], ["diode", [75, 15]], ["transistor_to92", [95, 15]], ["pushbutton", [115, 15]], ["potentiometer", [140, 15]],
+    ["header_2", [15, 40]], ["header_3", [35, 40]], ["header_4", [55, 40]], ["header_5", [75, 40]], ["header_6", [95, 40]], ["header_8", [115, 40]], ["screw_terminal_2", [150, 40]],
+    ["dip8", [15, 75]], ["regulator_to220", [40, 75]], ["raspberry_pi_pico", [65, 75]], ["arduino_nano", [100, 75]], ["esp32_devkit_v1", [150, 75]],
+  ]);
+  const physical = initial.board.footprint_definitions.filter(footprint => footprint.models?.length);
+  expect(physical).toHaveLength(19);
+  const operations: PcbOperation[] = physical.map((footprint, index) => {
+    const definition = initial.board.component_definitions.find(item => `${item.generic_type}_through_hole` === footprint.name)!;
+    const [x, y] = positions.get(definition.generic_type!)!;
+    return { operation_id: randomUUID(), operation_version: 1, type: "place_component", payload: {
+      component_id: randomUUID(), definition_id: definition.id, footprint_id: footprint.id, reference: `${definition.reference_prefix}${index + 1}`, value: definition.default_value,
+      position: { x: x * 1_000_000, y: y * 1_000_000 }, terminal_ids: Object.fromEntries(footprint.pads!.filter(pad => pad.plated !== false).map(pad => [pad.id, randomUUID()])),
+    } };
+  });
+  expect((await page.request.post(`/api/boards/${boardId}/commits`, { headers, data: { base_revision_id: initial.revision_id, client_commit_id: randomUUID(), operations } })).status()).toBe(201);
+  await page.setViewportSize({ width: 1800, height: 1200 });
+  const errors: string[] = [], requests: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("request", request => { if (/\/models\/packages\/.*\.glb$/.test(request.url())) requests.push(request.url()); });
+  await page.goto(`/projects/${projectId}/boards/${boardId}`);
+  await expect(page.getByRole("application", { name: "PCB editor canvas" })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("all-19-packages-2d.png") });
+  await page.getByRole("button", { name: "3D view", exact: true }).click();
+  await expect(page.locator(".pcb-three-view canvas")).toBeVisible();
+  await expect.poll(() => requests.length).toBe(19);
+  await expect(page.getByText(/Loading \d+ model/)).toHaveCount(0);
+  await expect(page.getByText(/model\(s\) unavailable/)).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath("all-19-packages-3d.png") });
   expect(errors).toEqual([]);
 });

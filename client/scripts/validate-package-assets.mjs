@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { createHash } from "node:crypto";
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { modelContacts, verifyModelContacts } from "./validate-model-contacts.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const bytes = await readFile(resolve(root, "public/models/packages/manifest.json"));
@@ -17,6 +18,7 @@ if (manifest.version !== 1 || required.some(kind => !manifest.packages.some(pkg 
 for (const pkg of manifest.packages) {
   if (seen.has(pkg.id) || !pkg.footprint_source.sha256 || !licenses.has(pkg.license)) throw new Error(`${pkg.id}: invalid provenance`);
   seen.add(pkg.id);
+  const contacts = new Set();
   if (!pkg.footprint.models?.length || !pkg.footprint.graphics.length) throw new Error(`${pkg.id}: missing geometry`);
   for (const model of pkg.models) {
     const asset = model.runtime;
@@ -57,8 +59,16 @@ for (const pkg of manifest.packages) {
         }
       }
     }
+    modelContacts(pkg.footprint, gltf.scene, asset, contacts, pkg.id);
     expectedIndex.push({ uri: asset.uri, sha256: asset.sha256, bytes: model.bytes });
   }
+  verifyModelContacts(pkg.footprint, contacts, pkg.id);
+}
+for (const asset of manifest.historical_assets ?? []) {
+  if (!/^\/models\/packages\/[a-z0-9-]+\.glb$/.test(asset.uri) || !licenses.has(asset.license)) throw new Error("Invalid historical asset metadata");
+  const data = await readFile(resolve(root, "public", asset.uri.slice(1)));
+  if (data.byteLength !== asset.bytes || hash(data) !== asset.sha256) throw new Error("Historical asset integrity mismatch");
+  expectedIndex.push({ uri: asset.uri, sha256: asset.sha256, bytes: asset.bytes });
 }
 if (JSON.stringify(expectedIndex) !== JSON.stringify(index.assets)) throw new Error("Runtime asset index is stale");
 for (const notice of manifest.license_notices) {

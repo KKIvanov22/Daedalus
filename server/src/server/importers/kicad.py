@@ -247,7 +247,7 @@ def import_kicad_pcb(payload: bytes, *, source_name: str = "board.kicad_pcb") ->
             ImportFeature("layers", "supported", "Layer stack and copper layer mapping"),
             ImportFeature("components_and_pads", "supported", "Footprints, component instances, pads, and terminal mapping"),
             ImportFeature("package_geometry", "partially_supported", "Embedded drills, NPTH holes, circle/rectangle/oval/rounded/custom pads and package graphics; unsupported copper shapes are rejected"),
-            ImportFeature("package_models", "partially_supported", "Declared references resolve only to pinned bundled models; external paths and unsupported 3D rotations are reported without fetching"),
+            ImportFeature("package_models", "partially_supported", "Declared references and transforms resolve only to pinned bundled models; unavailable models are reported without fetching external paths"),
             ImportFeature("nets_and_tracks", "supported", "Named nets and straight track segments"),
             ImportFeature("through_vias", "supported", "Through vias spanning imported layers"),
             ImportFeature("blind_buried_microvias", "unsupported", "Non-through vias are reported and excluded from the editable board"),

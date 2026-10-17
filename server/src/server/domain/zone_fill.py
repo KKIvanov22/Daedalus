@@ -16,6 +16,7 @@ from shapely.geometry.base import BaseGeometry
 from .board import Board, LayerKind, PadTerminal, Trace, Via, Zone
 from .geometry import Polygon
 from .pad_geometry import terminal_shapes
+from .drill_geometry import board_drills
 
 
 NM_PER_MM = 1_000_000
@@ -110,6 +111,11 @@ def filled_zones(board: Board) -> tuple[FilledZonePiece, ...]:
         shape = _copper(via)
         for layer_id in _via_layers(board, via):
             copper.setdefault(layer_id, []).append((via.net_id, shape))
+    for drill in board_drills(board, include_vias=False):
+        if not drill.plated and drill.diameter_nm > 0:
+            shape = Point(drill.position.x / NM_PER_MM, drill.position.y / NM_PER_MM).buffer(drill.diameter_nm / (2 * NM_PER_MM), quad_segs=64)
+            for layer_id in drill.layer_ids:
+                copper.setdefault(layer_id, []).append((None, shape))
     copper_index = {
         layer_id: STRtree([shape for _, shape in items])
         for layer_id, items in copper.items()

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { routeClearanceIssue, viaClearanceIssue } from "./routing-clearance.ts";
+import { hasPlatedLayerTransition, routeClearanceIssue, viaClearanceIssue } from "./routing-clearance.ts";
 import type { CanonicalBoard } from "../lib/contracts";
 
 const board: CanonicalBoard = {
@@ -16,6 +16,34 @@ const board: CanonicalBoard = {
 };
 
 const line = (x: number, y: number) => [{ start: { x, y }, end: { x: x + 1_000_000, y } }];
+
+test("package holes follow bottom-side transforms and protect routes and via drills", () => {
+  const drilled: CanonicalBoard = { ...board, terminals: [], traces: [], vias: [],
+    components: [{ id: "mechanical", definition_id: "definition", footprint_id: "footprint", reference: "H1", position: { x: 10_000_000, y: 10_000_000 }, side: "bottom", rotation_degrees: 90, locked: false, value: "", properties: {} }],
+    footprint_definitions: [{ id: "footprint", name: "mount", pads: [{ id: "hole", number: "", local_position: { x: 2_000_000, y: 1_000_000 }, size_x_nm: 2_000_000, size_y_nm: 2_000_000, drill_nm: 2_000_000, plated: false, copper_layer_ids: [] }] }],
+  };
+  // Mirror then rotate puts the physical hole at (9, 8) mm.
+  for (const layer of ["front", "back"]) {
+    assert.match(routeClearanceIssue(drilled, line(8_000_000, 8_000_000), "signal", layer, 200_000) ?? "", /non-plated/);
+    assert.equal(routeClearanceIssue(drilled, line(8_000_000, 9_250_000), "signal", layer, 200_000), null);
+    assert.match(routeClearanceIssue(drilled, line(8_000_000, 9_249_999), "signal", layer, 200_000) ?? "", /non-plated/);
+  }
+  assert.match(viaClearanceIssue(drilled, { x: 10_000_000, y: 8_000_000 }, "signal", 600_000, 300_000, "front", "back") ?? "", /hole-to-hole/);
+  const plated = { ...drilled, footprint_definitions: [{ ...drilled.footprint_definitions[0], pads: [{ ...drilled.footprint_definitions[0].pads![0], plated: true, copper_layer_ids: ["front", "back"] }] }] };
+  assert.match(viaClearanceIssue(plated, { x: 10_000_000, y: 8_000_000 }, "signal", 600_000, 300_000, "front", "back") ?? "", /hole-to-hole/);
+});
+
+test("routing can reuse a same-net plated pad or via without adding a duplicate drill", () => {
+  const through: CanonicalBoard = { ...board, vias: [], terminals: [{ ...board.terminals[0], net_id: "signal", layer_ids: ["front", "back"] }],
+    components: [{ id: "component", definition_id: "definition", footprint_id: "footprint", reference: "J1", position: board.terminals[0].position, side: "top", rotation_degrees: 0, locked: false, value: "", properties: {} }],
+    footprint_definitions: [{ id: "footprint", name: "header", pads: [{ id: "footprint-pad", number: "1", local_position: { x: 0, y: 0 }, size_x_nm: 300_000, size_y_nm: 300_000, drill_nm: 100_000, copper_layer_ids: ["front", "back"] }] }],
+  };
+  assert.equal(hasPlatedLayerTransition(through, board.terminals[0].position, "signal", "front", "back"), true);
+  assert.equal(hasPlatedLayerTransition(through, board.terminals[0].position, "other", "front", "back"), false);
+  const smd = { ...through, footprint_definitions: [{ ...through.footprint_definitions[0], pads: [{ ...through.footprint_definitions[0].pads![0], drill_nm: null }] }] };
+  assert.equal(hasPlatedLayerTransition(smd, board.terminals[0].position, "signal", "front", "back"), false);
+  assert.equal(hasPlatedLayerTransition(board, board.vias[0].position, "other", "front", "back"), true);
+});
 
 test("route preflight checks foreign pads, tracks, vias, and net-class clearance", () => {
   assert.match(routeClearanceIssue(board, line(2_000_000, 1_500_000), "signal", "front", 200_000) ?? "", /pad/);

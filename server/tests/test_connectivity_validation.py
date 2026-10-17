@@ -4,11 +4,11 @@ from dataclasses import replace
 from unittest.mock import patch
 from shapely.geometry import Point
 
-from server.domain.board import Board, Keepout, Layer, LayerKind, Net, NetClass, PadTerminal, Trace, Via, ViaType, Zone
+from server.domain.board import Board, ComponentDefinition, ComponentInstance, Keepout, Layer, LayerKind, Net, NetClass, PadTerminal, PinDefinition, PinElectricalType, Trace, Via, ViaType, Zone
 from server.domain.connectivity import analyze_connectivity, connectivity_payload
 from server.domain.geometry import LineSegment, Point2D, Polygon
 from server.domain.serialization import from_payload, to_payload
-from server.domain.validation import evaluate_editor_board, validate_board
+from server.domain.validation import ErcRule, evaluate_editor_board, validate_board
 from server.domain.zone_fill import filled_zones
 
 
@@ -51,6 +51,23 @@ class ConnectivityValidationTests(unittest.TestCase):
         self.assertEqual(len(issues), 1)
         self.assertEqual(issues[0].code, "short_nets")
         self.assertEqual(set(issues[0].net_ids), {ground.id, power.id})
+
+    def test_repeated_pad_output_is_one_driver_and_one_required_logical_pin(self):
+        board = self.board()
+        net = Net(uuid.uuid4(), "POWER")
+        pin = PinDefinition(uuid.uuid4(), "1", electrical_type=PinElectricalType.POWER_OUT, required=True)
+        definition = ComponentDefinition(uuid.uuid4(), "power-output", (pin,))
+        component = ComponentInstance(uuid.uuid4(), definition.id, uuid.uuid4(), "U1", Point2D(1_000_000, 1_000_000))
+        left = replace(self.terminal(net.id, 1_000_000), component_id=component.id, pin_id=pin.id)
+        right = replace(self.terminal(net.id, 5_000_000), component_id=component.id, pin_id=pin.id)
+        board.component_definitions, board.components = [definition], [component]
+        board.nets, board.terminals = [replace(net, terminal_ids=(left.id, right.id))], [left, right]
+        self.assertEqual(ErcRule().evaluate(board), [])
+        board.terminals[1] = replace(right, net_id=None)
+        self.assertEqual(ErcRule().evaluate(board), [])
+        board.components.append(replace(component, id=uuid.uuid4(), reference="U2"))
+        board.terminals.append(replace(right, id=uuid.uuid4(), component_id=board.components[1].id))
+        self.assertIn("conflicting_power_outputs", [issue.message_code for issue in ErcRule().evaluate(board)])
 
     def test_copper_width_connects_pad_and_trace_without_centerline_overlap(self):
         board = self.board(); net = Net(uuid.uuid4(), "LED")

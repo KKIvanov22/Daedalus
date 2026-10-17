@@ -92,9 +92,10 @@ def main() -> None:
         library, name = package.split("/")
         package_id = kind.replace("_", "-") + "-kicad9-v1"
         footprint_source = acquire("kicad-footprints", FOOTPRINT_REV, f"{library}.pretty/{name}.kicad_mod", SOURCES / f"{package_id}.kicad_mod", args.download)
-        parsed = parse_footprint((SOURCES / f"{package_id}.kicad_mod").read_bytes(), uuid.uuid5(NAMESPACE, package_id + ":geometry-v3"), layers)
+        package_version = 4 if kind == "screw_terminal_2" else 3
+        parsed = parse_footprint((SOURCES / f"{package_id}.kicad_mod").read_bytes(), uuid.uuid5(NAMESPACE, package_id + f":geometry-v{package_version}"), layers)
         payload = to_payload(parsed.footprint)
-        payload["version"] = 3
+        payload["version"] = package_version
         for pad in payload["pads"]:
             copper_ids = pad.pop("copper_layer_ids")
             pad["copper_sides"] = [side for side, layer in (("top", layers["F.Cu"]), ("bottom", layers["B.Cu"])) if str(layer) in copper_ids]
@@ -130,6 +131,10 @@ def main() -> None:
             models.append({"id": f"{package_id}-{index}", "source": model_source,
                            "translation_mm": model.translation_mm, "rotation_deg": model.rotation_deg, "scale": model.scale,
                            "license": model_license, "attribution": attribution})
+            if kind == "screw_terminal_2":
+                models[-1].update(id=f"{package_id}-model-v2-{index}", version=2, normalization="phoenix-mkds-pin-section",
+                    attribution="KiCad library contributors; pin section normalized to Phoenix Contact 1715721 published dimensions",
+                    dimension_reference={"url": "https://www.phoenixcontact.com/en-us/products/printed-circuit-board-terminal-mkds-15-2-508-1715721", "pin_mm": [0.9, 0.9], "drill_mm": 1.3, "verified_on": "2026-10-17"})
         if not models:
             raise ValueError(f"{kind}: no visible upstream model")
         packages.append({"id": package_id, "generic_type": kind, "library_id": f"{library}:{name}", "footprint": payload,
@@ -141,7 +146,7 @@ def main() -> None:
         model_revision=MODEL_REV, download=args.download, acquire_url=acquire_url)
     packages.append(esp32)
     notices.append(esp32_notice)
-    (ASSETS / "manifest.json").write_text(json.dumps({"version": 1, "license_notices": notices, "packages": packages}, indent=2) + "\n", encoding="utf-8")
+    (ASSETS / "manifest.json").write_text(json.dumps({"version": 1, "catalog_version": 4, "license_notices": notices, "packages": packages}, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

@@ -41,9 +41,8 @@ def resolve_models(references: tuple[ModelReference, ...]) -> tuple[tuple[Asset3
         asset = _bundled_models().get(_library_path(reference.path) or "")
         if asset is None:
             warnings.append(f"Model {index + 1} is unavailable in the bundled library; footprint geometry is retained.")
-        elif any(reference.rotation_deg):
-            warnings.append(f"Model {index + 1} has an unsupported 3D rotation; footprint geometry is retained.")
         else:
             x, y, z = reference.translation_mm
-            models.append(replace(asset, id=f"{asset.id}-import-{index}", translation_mm=(x, -y, z), rotation_deg=(0, 0, 0), scale=reference.scale))
+            rx, ry, rz = reference.rotation_deg
+            models.append(replace(asset, id=f"{asset.id}-import-{index}", translation_mm=(x, -y, z), rotation_deg=(rx, -ry, rz), scale=reference.scale))
     return tuple(models), tuple(warnings)

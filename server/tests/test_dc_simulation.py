@@ -1,5 +1,6 @@
 import unittest
 import uuid
+from dataclasses import replace
 
 from server.domain.board import ComponentInstance, Net, PadTerminal
 from server.domain.geometry import Point2D
@@ -48,6 +49,19 @@ class DcSimulationTests(unittest.TestCase):
         resistor = next(item for item in result.branches if item.model == "resistor")
         self.assertAlmostEqual(resistor.current_a, 0.005)
         self.assertAlmostEqual(resistor.power_w, 0.025)
+
+    def test_repeated_pin_uses_its_assigned_net_and_blocks_conflicting_assignments(self):
+        supply, ground = uuid.uuid4(), uuid.uuid4()
+        board = self._board_with(("voltage_source", "5V", [supply, ground]), ("ground", "0V", [ground]), ("resistor", "1k", [supply, ground]))
+        duplicate = replace(board.terminals[-2], id=uuid.uuid4(), pad_id=uuid.uuid4(), net_id=None)
+        board.terminals.append(duplicate)
+        result = simulate_dc(board)
+        self.assertEqual(result.status, "completed")
+        self.assertAlmostEqual(next(branch for branch in result.branches if branch.model == "resistor").current_a, .005)
+        board.terminals[-1] = replace(duplicate, net_id=ground)
+        result = simulate_dc(board)
+        self.assertEqual(result.status, "blocked")
+        self.assertIn("conflicting_pin_nets", {issue.code for issue in result.diagnostics})
 
     def test_blocks_missing_reference_and_source_with_actionable_codes(self):
         supply, ground = uuid.uuid4(), uuid.uuid4()

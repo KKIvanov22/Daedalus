@@ -11,14 +11,14 @@ from .board import ComponentDefinition, FootprintDefinition, Layer, LayerKind, P
 from .serialization import footprint_from_payload
 
 
-PACKAGE_VERSIONS = (3, 2)
+PACKAGE_VERSIONS = (4, 3, 2)
 
 
 @lru_cache(maxsize=4)
 def package_manifest(version: int | None = None) -> dict:
     if version is not None and version not in PACKAGE_VERSIONS:
         raise ValueError("Unknown package library version")
-    name = "archive/v2.json" if version == 2 else "manifest.json"
+    name = f"archive/v{version}.json" if version in {2, 3} else "manifest.json"
     return json.loads((Path(__file__).resolve().parents[1] / "assets/packages" / name).read_text(encoding="utf-8"))
 
 
@@ -36,7 +36,7 @@ def verified_library(definitions: list[ComponentDefinition], footprints: list[Fo
             updated_footprints.append(original)
             continue
         payload = package["footprint"]
-        footprint = footprint_from_payload({**payload, "name": original.name, "version": version or 3,
+        footprint = footprint_from_payload({**payload, "name": original.name, "version": 2 if version == 2 else payload["version"],
             "pads": [{**pad, "copper_layer_ids": [side_ids[side] for side in pad["copper_sides"]]} for pad in payload["pads"]]})
         definition_id = uuid.uuid5(definition.id, f"verified-package-v{footprint.version}")
         pin_names = package.get("pin_names", {})

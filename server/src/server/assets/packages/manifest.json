@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "catalog_version": 4,
   "license_notices": [
     {
       "url": "https://gitlab.com/kicad/libraries/kicad-footprints/-/raw/e515f1c3213317d436e492c8c06620ef4caca84e/LICENSE.md",
@@ -10297,11 +10298,11 @@
       "generic_type": "screw_terminal_2",
       "library_id": "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal",
       "footprint": {
-        "id": "bf5dd47f-4e9e-57a0-a3e9-ea5fa0f1512c",
+        "id": "ce4264f8-b7d6-522e-a243-34cef78cb62d",
         "name": "TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal",
         "pads": [
           {
-            "id": "22cfa1f5-49f7-5333-9017-2e9aafddc040",
+            "id": "ec54c5ac-1b57-5da6-966b-5402a3401c97",
             "number": "1",
             "local_position": {
               "x": 0,
@@ -10324,7 +10325,7 @@
             ]
           },
           {
-            "id": "41f5344b-688a-59b3-87f7-b2178a2ae823",
+            "id": "cf9fc4dc-7176-52a8-8d82-27861ecc0c0b",
             "number": "2",
             "local_position": {
               "x": 5080000,
@@ -10367,7 +10368,7 @@
             }
           ]
         },
-        "version": 3,
+        "version": 4,
         "display_name": "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal",
         "graphics": [
           {
@@ -11382,11 +11383,11 @@
         "attribution": "KiCad library contributors",
         "models": [
           {
-            "id": "screw-terminal-2-kicad9-v1-0",
-            "version": 1,
+            "id": "screw-terminal-2-kicad9-v1-model-v2-0",
+            "version": 2,
             "format": "glb",
-            "uri": "/models/packages/screw-terminal-2-kicad9-v1-0.glb",
-            "sha256": "0141eee470488fe08b9014406c254dfb3fd1ac9bd9a0da766447018cc7c60e6f",
+            "uri": "/models/packages/screw-terminal-2-kicad9-v1-model-v2-0.glb",
+            "sha256": "c8ede57e557d2f2fc01430b382d28c8642ecc893200c9d54cf41ea967a8b210d",
             "translation_mm": [
               0,
               0,
@@ -11405,7 +11406,7 @@
             "source_url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/d5db5cea003fe2b4b1c9b145f5fcbd5fdb48f8ca/TerminalBlock_Phoenix.3dshapes/TerminalBlock_Phoenix_MKDS-1%2C5-2-5.08_1x02_P5.08mm_Horizontal.wrl",
             "source_type": "third_party",
             "license": "CC-BY-SA-4.0 WITH KiCad-libraries-exception",
-            "attribution": "KiCad library contributors"
+            "attribution": "KiCad library contributors; pin section normalized to Phoenix Contact 1715721 published dimensions"
           }
         ]
       },
@@ -11417,7 +11418,7 @@
       },
       "models": [
         {
-          "id": "screw-terminal-2-kicad9-v1-0",
+          "id": "screw-terminal-2-kicad9-v1-model-v2-0",
           "source": {
             "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/d5db5cea003fe2b4b1c9b145f5fcbd5fdb48f8ca/TerminalBlock_Phoenix.3dshapes/TerminalBlock_Phoenix_MKDS-1%2C5-2-5.08_1x02_P5.08mm_Horizontal.wrl",
             "revision": "d5db5cea003fe2b4b1c9b145f5fcbd5fdb48f8ca",
@@ -11440,13 +11441,24 @@
             1
           ],
           "license": "CC-BY-SA-4.0 WITH KiCad-libraries-exception",
-          "attribution": "KiCad library contributors",
+          "attribution": "KiCad library contributors; pin section normalized to Phoenix Contact 1715721 published dimensions",
+          "version": 2,
+          "normalization": "phoenix-mkds-pin-section",
+          "dimension_reference": {
+            "url": "https://www.phoenixcontact.com/en-us/products/printed-circuit-board-terminal-mkds-15-2-508-1715721",
+            "pin_mm": [
+              0.9,
+              0.9
+            ],
+            "drill_mm": 1.3,
+            "verified_on": "2026-10-17"
+          },
           "runtime": {
-            "id": "screw-terminal-2-kicad9-v1-0",
-            "version": 1,
+            "id": "screw-terminal-2-kicad9-v1-model-v2-0",
+            "version": 2,
             "format": "glb",
-            "uri": "/models/packages/screw-terminal-2-kicad9-v1-0.glb",
-            "sha256": "0141eee470488fe08b9014406c254dfb3fd1ac9bd9a0da766447018cc7c60e6f",
+            "uri": "/models/packages/screw-terminal-2-kicad9-v1-model-v2-0.glb",
+            "sha256": "c8ede57e557d2f2fc01430b382d28c8642ecc893200c9d54cf41ea967a8b210d",
             "translation_mm": [
               0,
               0,
@@ -11465,7 +11477,7 @@
             "source_url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/d5db5cea003fe2b4b1c9b145f5fcbd5fdb48f8ca/TerminalBlock_Phoenix.3dshapes/TerminalBlock_Phoenix_MKDS-1%2C5-2-5.08_1x02_P5.08mm_Horizontal.wrl",
             "source_type": "third_party",
             "license": "CC-BY-SA-4.0 WITH KiCad-libraries-exception",
-            "attribution": "KiCad library contributors"
+            "attribution": "KiCad library contributors; pin section normalized to Phoenix Contact 1715721 published dimensions"
           },
           "bounds_mm": [
             [
@@ -28817,6 +28829,35 @@
         "model": "ESP32 DOIT DevKit V1 (30-pin Micro-USB)",
         "default_value": "ESP32 DevKit V1 (30-pin Micro-USB)"
       }
+    }
+  ],
+  "historical_assets": [
+    {
+      "id": "screw-terminal-2-kicad9-v1-0",
+      "version": 1,
+      "format": "glb",
+      "uri": "/models/packages/screw-terminal-2-kicad9-v1-0.glb",
+      "sha256": "0141eee470488fe08b9014406c254dfb3fd1ac9bd9a0da766447018cc7c60e6f",
+      "translation_mm": [
+        0,
+        0,
+        0
+      ],
+      "rotation_deg": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "source_url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/d5db5cea003fe2b4b1c9b145f5fcbd5fdb48f8ca/TerminalBlock_Phoenix.3dshapes/TerminalBlock_Phoenix_MKDS-1%2C5-2-5.08_1x02_P5.08mm_Horizontal.wrl",
+      "source_type": "third_party",
+      "license": "CC-BY-SA-4.0 WITH KiCad-libraries-exception",
+      "attribution": "KiCad library contributors",
+      "bytes": 125564
     }
   ]
 }

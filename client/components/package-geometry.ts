@@ -1,6 +1,24 @@
 import type { BoardPolygon, CanonicalBoard, FootprintPad, PackageFootprint, PointNm } from "../lib/contracts";
 
 const padPolygonsCache = new WeakMap<CanonicalBoard, Map<string, BoardPolygon>>();
+export type PackageDrill = { component_id: string; pad_id: string; position: PointNm; diameter_nm: number; plated: boolean };
+const drillsCache = new WeakMap<CanonicalBoard, PackageDrill[]>();
+export function packageDrills(board: CanonicalBoard): readonly PackageDrill[] {
+  const cached = drillsCache.get(board);
+  if (cached) return cached;
+  const footprints = new Map(board.footprint_definitions.map(footprint => [footprint.id, footprint]));
+  const drills: PackageDrill[] = [];
+  for (const component of board.components) {
+    const angle = component.rotation_degrees * Math.PI / 180, c = Math.cos(angle), s = Math.sin(angle);
+    for (const pad of footprints.get(component.footprint_id)?.pads ?? []) {
+      if (!pad.drill_nm) continue;
+      const x = component.side === "bottom" ? -pad.local_position.x : pad.local_position.x, y = pad.local_position.y;
+      drills.push({ component_id: component.id, pad_id: pad.id, position: { x: component.position.x + Math.round(x * c - y * s), y: component.position.y + Math.round(x * s + y * c) }, diameter_nm: pad.drill_nm, plated: pad.plated !== false });
+    }
+  }
+  drillsCache.set(board, drills);
+  return drills;
+}
 export function terminalPadPolygons(board: CanonicalBoard) {
   const cached = padPolygonsCache.get(board);
   if (cached) return cached;

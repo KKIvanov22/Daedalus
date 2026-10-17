@@ -5,7 +5,9 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { leasePackageModel, approvedModel } from "./package-model-cache";
 import { packageSurfaces } from "./package-three-geometry";
-import { terminalPosition } from "./placement-geometry";
+import { packageDrills } from "./package-geometry";
+import { updateBoardDepthRange } from "./pcb-three-camera";
+import { applyPackageModelTransform } from "./package-model-transform";
 import type { CanonicalBoard, PointNm } from "@/lib/contracts";
 import { footprintBounds } from "./placement-geometry";
 
@@ -20,7 +22,7 @@ function solderMaskShaderMaterial() {
 }
 
 function copperShaderMaterial() {
-  return new THREE.MeshStandardMaterial({ color: "#d69e52", metalness: .65, roughness: .3 });
+  return new THREE.MeshStandardMaterial({ color: "#d69e52", metalness: .65, roughness: .3, side: THREE.DoubleSide });
 }
 
 function lineGeometry(
@@ -56,15 +58,15 @@ function boardShape(board: CanonicalBoard, minX: number, minY: number) {
     path.closePath();
   };
   drawPolygon(shape, board.outline.vertices);
-  for (const component of board.components) {
-    const footprint = board.footprint_definitions.find(item => item.id === component.footprint_id);
-    for (const pad of footprint?.pads ?? []) {
-      if (!pad.drill_nm) continue;
-      const p = terminalPosition(pad.local_position, component.position, component.rotation_degrees, component.side);
-      const hole = new THREE.Path();
-      hole.absarc((p.x - minX) / NM_PER_MM, (p.y - minY) / NM_PER_MM, pad.drill_nm / NM_PER_MM / 2, 0, Math.PI * 2, true);
-      shape.holes.push(hole);
-    }
+  const drills = [...packageDrills(board), ...board.vias.filter(via => !via.via_type || via.via_type === "through").map(via => ({ position: via.position, diameter_nm: via.drill_nm ?? 0 }))];
+  const seen = new Set<string>();
+  for (const drill of drills) {
+    const key = `${drill.position.x}:${drill.position.y}:${drill.diameter_nm}`;
+    if (!drill.diameter_nm || seen.has(key)) continue;
+    seen.add(key);
+    const hole = new THREE.Path();
+    hole.absarc((drill.position.x - minX) / NM_PER_MM, (drill.position.y - minY) / NM_PER_MM, drill.diameter_nm / NM_PER_MM / 2, 0, Math.PI * 2, true);
+    shape.holes.push(hole);
   }
   for (const cutout of board.cutouts ?? []) {
     const hole = new THREE.Path();
@@ -87,7 +89,8 @@ export function PcbThreeView({ board, selectedId, onSelect, onMove, onPlace, onS
   useEffect(() => {
     const element = host.current;
     if (!element || board.outline.vertices.length < 3) return;
-    const thickness = (board.thickness_nm ?? board.layers.reduce((sum, layer) => sum + (layer.thickness_nm ?? 0), 0)) / NM_PER_MM || 1.6;
+    const stackupThickness = board.layers.reduce((sum, layer) => sum + (layer.thickness_nm ?? 0), 0);
+    const thickness = (stackupThickness || board.thickness_nm || 1_600_000) / NM_PER_MM;
     const releaseModels: Array<() => void> = [];
     const status = { loading: 0, failed: 0, missing: 0 };
     let renderer: THREE.WebGLRenderer;
@@ -137,8 +140,7 @@ export function PcbThreeView({ board, selectedId, onSelect, onMove, onPlace, onS
       // Keep useful depth precision as board size and orbit distance change.
       // A fixed 0.1 mm near plane causes copper/board surfaces to fight on
       // larger boards viewed from several hundred millimetres away.
-      const near = Math.max(.01, camera.position.distanceTo(controls.target) / 100);
-      if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); }
+      updateBoardDepthRange(camera, controls.target, width, height);
       renderer.render(scene, camera);
     };
     controls.addEventListener("change", render);
@@ -187,9 +189,11 @@ export function PcbThreeView({ board, selectedId, onSelect, onMove, onPlace, onS
           ),
         );
     for (const via of board.vias) {
-      const radius = via.diameter_nm / NM_PER_MM / 2;
+      if (via.plated === false) continue;
+      const radius = (via.drill_nm ?? 0) / NM_PER_MM / 2;
+      const outer = via.diameter_nm / NM_PER_MM / 2;
       const barrel = new THREE.Mesh(
-        new THREE.CylinderGeometry(radius, radius, thickness + .18, 20),
+        new THREE.CylinderGeometry(radius, radius, thickness, 24, 1, true),
         copperSurfaceMaterial,
       );
       barrel.position.set(
@@ -199,6 +203,12 @@ export function PcbThreeView({ board, selectedId, onSelect, onMove, onPlace, onS
       );
       barrel.rotation.x = Math.PI / 2;
       scene.add(barrel);
+      for (const z of [.055, -thickness - .055]) {
+        const annulus = new THREE.Mesh(new THREE.RingGeometry(radius, outer, 24), copperSurfaceMaterial);
+        annulus.position.set(barrel.position.x, barrel.position.y, z);
+        if (z < 0) annulus.rotation.x = Math.PI;
+        scene.add(annulus);
+      }
     }
     for (const graphic of board.graphics ?? []) {
       const layer = board.layers.find((item) => item.id === graphic.layer_id);
@@ -255,10 +265,7 @@ export function PcbThreeView({ board, selectedId, onSelect, onMove, onPlace, onS
         void lease.ready.then(template => {
           if (disposed) return;
           const model = template.clone(true);
-          model.position.fromArray(asset.translation_mm ?? [0, 0, 0]);
-          const [rx, ry, rz] = asset.rotation_deg ?? [0, 0, 0];
-          model.rotation.set(rx * Math.PI / 180, ry * Math.PI / 180, rz * Math.PI / 180);
-          model.scale.fromArray(asset.scale ?? [1, 1, 1]);
+          applyPackageModelTransform(model, asset);
           root.add(model); loaded++; status.loading--;
           mesh.visible = loaded !== assets.length;
           publishStatus(); selectObject.current(selectionId.current); render();

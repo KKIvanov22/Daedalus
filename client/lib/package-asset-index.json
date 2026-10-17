@@ -66,8 +66,8 @@
       "bytes": 181088
     },
     {
-      "uri": "/models/packages/screw-terminal-2-kicad9-v1-0.glb",
-      "sha256": "0141eee470488fe08b9014406c254dfb3fd1ac9bd9a0da766447018cc7c60e6f",
+      "uri": "/models/packages/screw-terminal-2-kicad9-v1-model-v2-0.glb",
+      "sha256": "c8ede57e557d2f2fc01430b382d28c8642ecc893200c9d54cf41ea967a8b210d",
       "bytes": 125564
     },
     {
@@ -94,6 +94,11 @@
       "uri": "/models/packages/esp32-doit-30pin-micro-usb-v1-0.glb",
       "sha256": "80b1429c436f7948adcc5c788e3b3a91b9993c81ddb2e29e18cfe6d6a3307b72",
       "bytes": 5353700
+    },
+    {
+      "uri": "/models/packages/screw-terminal-2-kicad9-v1-0.glb",
+      "sha256": "0141eee470488fe08b9014406c254dfb3fd1ac9bd9a0da766447018cc7c60e6f",
+      "bytes": 125564
     }
   ]
 }
