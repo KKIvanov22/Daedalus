@@ -92,8 +92,9 @@ def main() -> None:
         library, name = package.split("/")
         package_id = kind.replace("_", "-") + "-kicad9-v1"
         footprint_source = acquire("kicad-footprints", FOOTPRINT_REV, f"{library}.pretty/{name}.kicad_mod", SOURCES / f"{package_id}.kicad_mod", args.download)
-        parsed = parse_footprint((SOURCES / f"{package_id}.kicad_mod").read_bytes(), uuid.uuid5(NAMESPACE, package_id), layers)
+        parsed = parse_footprint((SOURCES / f"{package_id}.kicad_mod").read_bytes(), uuid.uuid5(NAMESPACE, package_id + ":geometry-v3"), layers)
         payload = to_payload(parsed.footprint)
+        payload["version"] = 3
         for pad in payload["pads"]:
             copper_ids = pad.pop("copper_layer_ids")
             pad["copper_sides"] = [side for side, layer in (("top", layers["F.Cu"]), ("bottom", layers["B.Cu"])) if str(layer) in copper_ids]

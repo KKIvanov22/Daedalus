@@ -115,6 +115,7 @@ export type BoardDesignConstraints = {
 };
 export type CanonicalBoard = {
   id: string;
+  thickness_nm?: number | null;
   name: string;
   schema_version: number;
   revision: number;

@@ -1,4 +1,7 @@
 import unittest
+from shapely.geometry import Point
+from server.domain.geometry import Point2D
+from server.domain.pad_geometry import terminal_shapes
 
 from server.domain.validation import validate_board
 from server.domain.serialization import from_payload, to_payload
@@ -67,9 +70,81 @@ class KicadImporterTests(unittest.TestCase):
     def test_imports_footprint_rotation_into_component_and_pad_positions(self):
         rotated = PCB.replace(b'(at 5 5)', b'(at 5 5 90)')
         board, _ = import_kicad_pcb(rotated)
-        self.assertEqual(board.components[0].rotation_degrees, 90)
+        self.assertEqual(board.components[0].rotation_degrees, 270)
         self.assertEqual(board.terminals[0].position.x, 5_000_000)
-        self.assertEqual(board.terminals[0].position.y, 4_000_000)
+        self.assertEqual(board.terminals[0].position.y, 6_000_000)
+
+    def test_embedded_packages_preserve_drills_shapes_graphics_duplicate_pins_and_value(self):
+        source = PCB.replace(b'(property "Reference" "R1")', b'''(property "Reference" "R1") (property "Value" "47k") (property "Manufacturer" "Fixture")
+ (fp_rect (start -2 -1) (end 2 1) (stroke (width 0.1)) (layer "F.SilkS"))
+ (pad "" np_thru_hole circle (at 0 2) (size 1 1) (drill 1) (layers "*.Cu" "*.Mask"))
+ (pad "1" thru_hole oval (at -1 2) (size 2 3) (drill 0.8) (layers "*.Cu") (net 1 "VCC"))''')
+        board, _ = import_kicad_pcb(source)
+        footprint = board.footprint_definitions[0]
+        self.assertEqual(len(footprint.pads), 4)
+        self.assertEqual(len(footprint.graphics), 1)
+        self.assertEqual([pad.shape for pad in footprint.pads], ["circle", "oval", "rect", "rect"])
+        self.assertFalse(footprint.pads[0].plated)
+        self.assertEqual(footprint.pads[1].drill_nm, 800_000)
+        self.assertEqual(len(board.terminals), 3)
+        self.assertEqual(len({pad.id for pad in footprint.pads}), 4)
+        self.assertEqual(len(board.component_definitions[0].pins), 2)
+        self.assertEqual(board.terminals[0].pin_id, board.terminals[1].pin_id)
+        self.assertEqual(board.components[0].value, "47k")
+        self.assertEqual(board.components[0].properties, {"Manufacturer": "Fixture"})
+        self.assertEqual(from_payload(to_payload(board)), board)
+
+    def test_absolute_pad_angles_and_bottom_local_geometry_convert_exactly_once(self):
+        for bottom in (False, True):
+            with self.subTest(bottom=bottom):
+                source = PCB.replace(b'(at 5 5)', b'(at 5 5 90) (layer "B.Cu")' if bottom else b'(at 5 5 90) (layer "F.Cu")')
+                source = source.replace(b'(at -1 0) (size 1 1) (layers "F.Cu")', b'(at -1 0 30) (size 2 1) (layers "B.Cu")' if bottom else b'(at -1 0 30) (size 2 1) (layers "F.Cu")')
+                board, _ = import_kicad_pcb(source)
+                terminal = board.terminals[0]
+                self.assertEqual(terminal.position, Point2D(5_000_000, 6_000_000))
+                layer = next(layer for layer in board.layers if layer.name == ("B.Cu" if bottom else "F.Cu"))
+                self.assertEqual(terminal.layer_ids, (layer.id,))
+                # Absolute pad angle 30 degrees in KiCad is -30 in canonical
+                # board space, regardless of the parent orientation or side.
+                shape = terminal_shapes(board)[terminal.id]
+                self.assertTrue(shape.covers(Point(5.7, 5.6)))
+                self.assertFalse(shape.covers(Point(5.7, 6.6)))
+                # Regenerating terminals after an edit retains the imported layer.
+                from server.domain.commands import _component_terminals
+                generated = _component_terminals(board, board.components[0])
+                self.assertEqual(generated[0].position, terminal.position)
+                self.assertEqual(generated[0].layer_ids, terminal.layer_ids)
+
+    def test_model_resolution_is_allowlisted_and_never_replaces_embedded_geometry(self):
+        path = b'${KICAD9_3DMODEL_DIR}/Resistor_THT.3dshapes/R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal.wrl'
+        source = PCB.replace(b'(property "Reference" "R1")', b'(property "Reference" "R1") (model "' + path + b'" (offset (xyz 1 2 3)) (scale (xyz 1 1 1)))')
+        board, _ = import_kicad_pcb(source)
+        footprint = board.footprint_definitions[0]
+        self.assertEqual(footprint.pads[0].local_position, Point2D(-1_000_000, 0))
+        self.assertEqual(footprint.pads[0].size_x_nm, 1_000_000)
+        self.assertEqual(len(footprint.models), 1)
+        self.assertEqual(footprint.models[0].translation_mm, (1, -2, 3))
+        self.assertTrue(footprint.models[0].uri.startswith("/models/packages/"))
+        self.assertTrue(footprint.models[0].license)
+        for forbidden in (b"../../private/model.wrl", b"https://example.com/" + path.split(b"/", 1)[1], b"${PRIVATE_MODELS}/" + path.split(b"/", 1)[1]):
+            imported, report = import_kicad_pcb(source.replace(path, forbidden))
+            self.assertFalse(imported.footprint_definitions[0].models)
+            self.assertTrue(any("unavailable" in warning for warning in report.fidelity_warnings))
+
+    def test_fractional_component_rotation_and_unsupported_copper_are_rejected(self):
+        for source in (PCB.replace(b'(at 5 5)', b'(at 5 5 22.5)'), PCB.replace(b'smd rect', b'smd trapezoid')):
+            with self.assertRaises(KicadImportError):
+                import_kicad_pcb(source)
+
+    def test_explicit_imported_board_thickness_round_trips(self):
+        board, _ = import_kicad_pcb(PCB.replace(b'(thickness 1.6)', b'(thickness 1.0)'))
+        self.assertEqual(board.thickness_nm, 1_000_000)
+        self.assertEqual(from_payload(to_payload(board)).thickness_nm, 1_000_000)
+        old = to_payload(board)
+        old.pop("thickness_nm")
+        self.assertIsNone(from_payload(old).thickness_nm)
+        with self.assertRaisesRegex(KicadImportError, "thickness"):
+            import_kicad_pcb(PCB.replace(b'(thickness 1.6)', b'(thickness -1)'))
 
     def test_imports_rectangular_edge_cutouts(self):
         board, _ = import_kicad_pcb(PCB.replace(b'(gr_rect (start 0 0)', b'(gr_rect (start 3 3) (end 4 4) (stroke (width 0.05) (type default)) (fill none) (layer "Edge.Cuts"))\n (gr_rect (start 0 0)'))

@@ -72,6 +72,18 @@ class PackageUpgradeTests(unittest.TestCase):
         with self.assertRaisesRegex(CommandError, "version"):
             add_builtin_package(stripped, {**payload, "definition_id": str(uuid.uuid4())})
 
+    def test_archived_builtin_version_remains_replayable_after_a_library_update(self):
+        from server.domain.templates import built_in_library
+        definitions, footprints = built_in_library(self.board.layers, package_version=2)
+        definition, footprint = definitions[0], footprints[0]
+        self.assertEqual(footprint.version, 2)
+        self.assertNotEqual(footprint.id, self.target_footprint.id)
+        self.assertEqual(self.target_footprint.version, 3)
+        payload = {"generic_type": "resistor", "definition_id": str(definition.id), "footprint_id": str(footprint.id)}
+        hydrated = add_builtin_package(self.board, payload)
+        self.assertEqual(hydrated.footprint_definitions[-1], footprint)
+        self.assertEqual(add_builtin_package(hydrated, payload), hydrated)
+
     def test_package_library_requires_board_ownership_and_uses_saved_layers(self):
         from server.api.routers.pcb import package_library
         user, board_id = SimpleNamespace(user_id=uuid.uuid4()), uuid.uuid4()

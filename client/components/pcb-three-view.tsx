@@ -87,7 +87,7 @@ export function PcbThreeView({ board, selectedId, onSelect, onMove, onPlace, onS
   useEffect(() => {
     const element = host.current;
     if (!element || board.outline.vertices.length < 3) return;
-    const thickness = board.layers.reduce((sum, layer) => sum + (layer.thickness_nm ?? 0), 0) / NM_PER_MM || 1.6;
+    const thickness = (board.thickness_nm ?? board.layers.reduce((sum, layer) => sum + (layer.thickness_nm ?? 0), 0)) / NM_PER_MM || 1.6;
     const releaseModels: Array<() => void> = [];
     const status = { loading: 0, failed: 0, missing: 0 };
     let renderer: THREE.WebGLRenderer;

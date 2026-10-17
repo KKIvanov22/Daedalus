@@ -46,13 +46,18 @@ def add_builtin_package(board: Board, payload: dict[str, Any]) -> Board:
     if set(payload) != {"generic_type", "definition_id", "footprint_id"}:
         raise CommandError("Built-in package requires its type and immutable version IDs")
     from .templates import built_in_library
-    definitions, footprints = built_in_library(board.layers)
-    index = next((index for index, item in enumerate(definitions) if item.generic_type == payload["generic_type"]), None)
-    if index is None:
-        raise CommandError("Built-in package is unavailable")
-    definition, footprint = definitions[index], footprints[index]
-    if definition.id != _id(payload["definition_id"], "definition_id") or footprint.id != _id(payload["footprint_id"], "footprint_id"):
+    from .package_library import PACKAGE_VERSIONS
+    requested = (_id(payload["definition_id"], "definition_id"), _id(payload["footprint_id"], "footprint_id"))
+    match = None
+    for version in PACKAGE_VERSIONS:
+        definitions, footprints = built_in_library(board.layers, package_version=version)
+        match = next(((definition, footprint) for definition, footprint in zip(definitions, footprints, strict=True)
+                      if definition.generic_type == payload["generic_type"] and (definition.id, footprint.id) == requested), None)
+        if match:
+            break
+    if match is None:
         raise CommandError("Built-in package version is unavailable")
+    definition, footprint = match
     existing_definition = next((item for item in board.component_definitions if item.id == definition.id), None)
     existing_footprint = next((item for item in board.footprint_definitions if item.id == footprint.id), None)
     if existing_definition is not None and existing_definition != definition or existing_footprint is not None and existing_footprint != footprint:

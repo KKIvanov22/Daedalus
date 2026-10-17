@@ -11,7 +11,7 @@ MIN_BOARD_DIMENSION_NM = 1_000_000
 MAX_BOARD_DIMENSION_NM = 1_000_000_000
 _LIBRARY_NAMESPACE = uuid.UUID("d5d69d96-8b34-43ae-b3d4-9bcefb381004")
 
-def built_in_library(layers: list[Layer]) -> tuple[list[ComponentDefinition], list[FootprintDefinition]]:
+def built_in_library(layers: list[Layer], *, package_version: int | None = None) -> tuple[list[ComponentDefinition], list[FootprintDefinition]]:
     """Trusted through-hole starter library for small prototype boards."""
     copper_ids = tuple(layer.id for layer in layers if layer.kind == LayerKind.COPPER_SIGNAL)
     definitions: list[ComponentDefinition] = []; footprints: list[FootprintDefinition] = []
@@ -60,7 +60,7 @@ def built_in_library(layers: list[Layer]) -> tuple[list[ComponentDefinition], li
     add_module("raspberry_pi_pico", "Raspberry Pi Pico", "Raspberry Pi", "Raspberry Pi Pico", ("GP0", "GP1", "GND", "GP2", "GP3", "GP4", "GP5", "GND", "GP6", "GP7", "GP8", "GP9", "GND", "GP10", "GP11", "GP12", "GP13", "GND", "GP14", "GP15", "GP16", "GP17", "GND", "GP18", "GP19", "GP20", "GP21", "GND", "GP22", "RUN", "GP26/ADC0", "GP27/ADC1", "AGND", "GP28/ADC2", "ADC_VREF", "3V3_EN", "3V3", "VSYS", "VBUS", "GND"), 20_320_000, capabilities={**{f"GP{i}": ("gpio", "pwm", "uart", "spi", "i2c") for i in range(23)}, "GP26/ADC0": ("gpio", "adc", "pwm"), "GP27/ADC1": ("gpio", "adc", "pwm"), "GP28/ADC2": ("gpio", "adc", "pwm"), "RUN": ("reset",)}, power={"3V3", "VSYS", "VBUS", "3V3_EN", "ADC_VREF"}, ground={"GND", "AGND"})
     add_module("arduino_nano", "Arduino Nano", "Arduino", "Arduino Nano (classic ATmega328P)", ("D13/SCK", "3V3", "AREF", "A0", "A1", "A2", "A3", "A4/SDA", "A5/SCL", "A6", "A7", "5V", "RST", "GND", "VIN", "D12/MISO", "D11/MOSI/PWM", "D10/SS/PWM", "D9/PWM", "D8", "D7", "D6/PWM", "D5/PWM", "D4", "D3/INT1/PWM", "D2/INT0", "GND", "RST", "D0/RX", "D1/TX"), 17_780_000, capabilities={"D13/SCK": ("gpio", "spi"), "D12/MISO": ("gpio", "spi"), "D11/MOSI/PWM": ("gpio", "spi", "pwm"), "A4/SDA": ("gpio", "adc", "i2c"), "A5/SCL": ("gpio", "adc", "i2c"), "D0/RX": ("gpio", "uart", "programming"), "D1/TX": ("gpio", "uart", "programming"), "RST": ("reset",)}, power={"3V3", "5V", "VIN", "AREF"}, ground={"GND"})
     from .package_library import verified_library
-    return verified_library(definitions, footprints, layers)
+    return verified_library(definitions, footprints, layers, version=package_version)
 
 def rectangular_two_layer_board(name: str, width_nm: int, height_nm: int) -> Board:
     if not isinstance(width_nm, int) or not isinstance(height_nm, int) or isinstance(width_nm, bool) or isinstance(height_nm, bool) or not MIN_BOARD_DIMENSION_NM <= width_nm <= MAX_BOARD_DIMENSION_NM or not MIN_BOARD_DIMENSION_NM <= height_nm <= MAX_BOARD_DIMENSION_NM:

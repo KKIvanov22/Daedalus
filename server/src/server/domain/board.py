@@ -128,6 +128,8 @@ class DesignConstraints:
 class Board:
     id: uuid.UUID; name: str; outline: Polygon; layers: list[Layer]; nets: list[Net] = field(default_factory=list); terminals: list[PadTerminal] = field(default_factory=list); traces: list[Trace] = field(default_factory=list); vias: list[Via] = field(default_factory=list); keepouts: list[Keepout] = field(default_factory=list); components: list[ComponentInstance] = field(default_factory=list); component_definitions: list[ComponentDefinition] = field(default_factory=list); footprint_definitions: list[FootprintDefinition] = field(default_factory=list); constraints: DesignConstraints = field(default_factory=DesignConstraints); schema_version: int = 1; revision: int = 1; cutouts: list[Polygon] = field(default_factory=list); zones: list[Zone] = field(default_factory=list); graphics: list[Graphic] = field(default_factory=list); net_classes: list[NetClass] = field(default_factory=list)
 
+    thickness_nm: int | None = None
+
     def layer(self, layer_id: uuid.UUID) -> Layer | None:
         return next((layer for layer in self.layers if layer.id == layer_id), None)
 

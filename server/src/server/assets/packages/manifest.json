@@ -50,11 +50,11 @@
       "generic_type": "resistor",
       "library_id": "Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal",
       "footprint": {
-        "id": "68630c75-aa76-54f5-a133-a00be71e46f0",
+        "id": "c9108c1c-7866-5fd9-accb-be6eb1a75a39",
         "name": "R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal",
         "pads": [
           {
-            "id": "9bfcca2f-8073-52da-887e-78d6c2ee9bc7",
+            "id": "8cf50bf2-e737-5c05-974d-0e2c529e8fcb",
             "number": "1",
             "local_position": {
               "x": 0,
@@ -77,7 +77,7 @@
             ]
           },
           {
-            "id": "d51d151c-2287-5d60-9a1a-0b502fb3441c",
+            "id": "fca1c941-7490-51ac-b64c-0f32b53304e1",
             "number": "2",
             "local_position": {
               "x": 7620000,
@@ -120,7 +120,7 @@
             }
           ]
         },
-        "version": 1,
+        "version": 3,
         "display_name": "Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal",
         "graphics": [
           {
@@ -642,11 +642,11 @@
       "generic_type": "capacitor",
       "library_id": "Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm",
       "footprint": {
-        "id": "cdbbe791-5dcc-57ab-a54b-f0ad067d7cc8",
+        "id": "1a695481-b440-5527-9b5f-0c7427cc815a",
         "name": "C_Disc_D5.0mm_W2.5mm_P5.00mm",
         "pads": [
           {
-            "id": "eb36aa64-4937-5b9b-a490-083c18653a46",
+            "id": "000b08af-85b5-5c09-8d84-72c27d00f333",
             "number": "1",
             "local_position": {
               "x": 0,
@@ -669,7 +669,7 @@
             ]
           },
           {
-            "id": "fc7c4876-72ff-5c87-8ad2-bcc774161b78",
+            "id": "83eea3d4-b99b-5e96-8822-10e6df972122",
             "number": "2",
             "local_position": {
               "x": 5000000,
@@ -712,7 +712,7 @@
             }
           ]
         },
-        "version": 1,
+        "version": 3,
         "display_name": "Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm",
         "graphics": [
           {
@@ -1194,11 +1194,11 @@
       "generic_type": "led",
       "library_id": "LED_THT:LED_D5.0mm",
       "footprint": {
-        "id": "fd190878-17a2-53a9-b5d3-77bdf1f460c0",
+        "id": "77df91c1-a0b5-5126-a8b9-e9b55a25a34a",
         "name": "LED_D5.0mm",
         "pads": [
           {
-            "id": "dff81907-78b7-5228-91ea-5bce9243c208",
+            "id": "15c0041c-18c2-5316-b0d5-b33c965cc067",
             "number": "1",
             "local_position": {
               "x": 0,
@@ -1221,7 +1221,7 @@
             ]
           },
           {
-            "id": "4fe67146-3880-52fc-9958-1efdd1cd89f1",
+            "id": "0fc5f5c4-a5fb-5d4a-96dd-7b5d9b42689e",
             "number": "2",
             "local_position": {
               "x": 2540000,
@@ -1264,7 +1264,7 @@
             }
           ]
         },
-        "version": 1,
+        "version": 3,
         "display_name": "LED_THT:LED_D5.0mm",
         "graphics": [
           {
@@ -2866,11 +2866,11 @@
       "generic_type": "diode",
       "library_id": "Diode_THT:D_DO-35_SOD27_P10.16mm_Horizontal",
       "footprint": {
-        "id": "1c7ed1ab-7a8c-569d-8c7b-9aa0c7fb9b1b",
+        "id": "5ca3798b-e0bc-52cd-8150-187063af198e",
         "name": "D_DO-35_SOD27_P10.16mm_Horizontal",
         "pads": [
           {
-            "id": "ff900b3f-a6d9-5b4a-82d2-eb24898da7f7",
+            "id": "54c89598-b7b4-5afa-bac2-68b713fe925b",
             "number": "1",
             "local_position": {
               "x": 0,
@@ -2893,7 +2893,7 @@
             ]
           },
           {
-            "id": "8b9865c6-276a-5e99-9f07-efa805cccc3c",
+            "id": "f74a88b6-3871-5463-a4fa-84d49f5916a0",
             "number": "2",
             "local_position": {
               "x": 10160000,
@@ -2936,7 +2936,7 @@
             }
           ]
         },
-        "version": 1,
+        "version": 3,
         "display_name": "Diode_THT:D_DO-35_SOD27_P10.16mm_Horizontal",
         "graphics": [
           {
@@ -3610,11 +3610,11 @@
       "generic_type": "transistor_to92",
       "library_id": "Package_TO_SOT_THT:TO-92_Inline",
       "footprint": {
-        "id": "9873b6b7-cb08-558e-aa1d-85dbf6002a3f",
+        "id": "f25b8ee5-b92c-53ba-b67a-e7a640f9db0e",
         "name": "TO-92_Inline",
         "pads": [
           {
-            "id": "92076749-0d04-533a-bc69-9666ab0c97fe",
+            "id": "e4caf761-8cfc-5c41-9726-6c179a1cb51b",
             "number": "1",
             "local_position": {
               "x": 0,
@@ -3637,7 +3637,7 @@
             ]
           },
           {
-            "id": "c3ddcc14-1f07-59ba-b74d-6dd3cf029976",
+            "id": "fbd7d578-27d8-582c-b9b5-dd738571f975",
             "number": "2",
             "local_position": {
               "x": 1270000,
@@ -3660,7 +3660,7 @@
             ]
           },
           {
-            "id": "24107043-b58c-507d-82a8-177a29a10ee6",
+            "id": "19df47f8-3a55-52c1-a44b-53777005640c",
             "number": "3",
             "local_position": {
               "x": 2540000,
@@ -3703,7 +3703,7 @@
             }
           ]
         },
-        "version": 1,
+        "version": 3,
         "display_name": "Package_TO_SOT_THT:TO-92_Inline",
         "graphics": [
           {
@@ -5145,11 +5145,11 @@
       "generic_type": "pushbutton",
       "library_id": "Button_Switch_THT:SW_PUSH_6mm",
       "footprint": {
-        "id": "a5b4af15-c257-5074-81b4-3eaed214dc9c",
+        "id": "a198362b-8088-5c79-9dd1-dc8c4712bf02",
         "name": "SW_PUSH_6mm",
         "pads": [
           {
-            "id": "91195fd1-0347-5b93-98a5-d2f7e7e195af",
+            "id": "edf82a18-003e-5b2b-affe-a68ae7c2f2b2",
             "number": "1",
             "local_position": {
               "x": 0,
@@ -5160,7 +5160,7 @@
             "drill_nm": 1100000,
             "terminal_number": "1",
             "shape": "circle",
-            "rotation_degrees": 90,
+            "rotation_degrees": 270,
             "plated": true,
             "mask_expansion_nm": null,
             "paste_enabled": false,
@@ -5172,7 +5172,7 @@
             ]
           },
           {
-            "id": "268e9a6c-7d6d-5f28-af68-58d1dc5180fe",
+            "id": "a7b71094-1445-5d33-8c73-1847997c09f2",
             "number": "1",
             "local_position": {
               "x": 6500000,
@@ -5183,7 +5183,7 @@
             "drill_nm": 1100000,
             "terminal_number": "1",
             "shape": "circle",
-            "rotation_degrees": 90,
+            "rotation_degrees": 270,
             "plated": true,
             "mask_expansion_nm": null,
             "paste_enabled": false,
@@ -5195,7 +5195,7 @@
             ]
           },
           {
-            "id": "b1c1edf0-52e0-5601-b896-93139d1e1f29",
+            "id": "5d9d6d43-b9f7-51e9-baf4-8ded6f26f525",
             "number": "2",
             "local_position": {
               "x": 0,
@@ -5206,7 +5206,7 @@
             "drill_nm": 1100000,
             "terminal_number": "2",
             "shape": "circle",
-            "rotation_degrees": 90,
+            "rotation_degrees": 270,
             "plated": true,
             "mask_expansion_nm": null,
             "paste_enabled": false,
@@ -5218,7 +5218,7 @@
             ]
           },
           {
-            "id": "77ed34ce-58ab-5128-b76f-3179ea53b75f",
+            "id": "d4b8bd96-6cc6-51a3-939a-d113ddd8aafb",
             "number": "2",
             "local_position": {
               "x": 6500000,
@@ -5229,7 +5229,7 @@
             "drill_nm": 1100000,
             "terminal_number": "2",
             "shape": "circle",
-            "rotation_degrees": 90,
+            "rotation_degrees": 270,
             "plated": true,
             "mask_expansion_nm": null,
             "paste_enabled": false,
@@ -5261,7 +5261,7 @@
             }
           ]
         },
-        "version": 1,
+        "version": 3,
         "display_name": "Button_Switch_THT:SW_PUSH_6mm",
         "graphics": [
           {
@@ -5899,11 +5899,11 @@
       "generic_type": "potentiometer",
       "library_id": "Potentiometer_THT:Potentiometer_Bourns_3296W_Vertical",
       "footprint": {
-        "id": "27a04b6e-3eb6-5e83-bc1e-7c837d7e9a1f",
+        "id": "a5b7aaa9-43a2-528b-925c-579f1d42157e",
         "name": "Potentiometer_Bourns_3296W_Vertical",
         "pads": [
           {
-            "id": "48e8ac36-8d79-589e-8c36-a7e5677af69c",
+            "id": "92f2eea8-fa25-5acc-a3e7-142cefe77cf2",
             "number": "1",
             "local_position": {
               "x": 0,
@@ -5926,7 +5926,7 @@
             ]
           },
           {
-            "id": "2a4b3949-17f5-5c5c-9b40-c16d7fc8c154",
+            "id": "6a597586-1022-5938-ae68-5f21c04cfe4a",
             "number": "2",
             "local_position": {
               "x": -2540000,
@@ -5949,7 +5949,7 @@
             ]
           },
           {
-            "id": "a8fd94db-a786-5e82-a645-a8c8315fe804",
+            "id": "73898563-5d4d-5358-b53f-934cc4543ce5",
             "number": "3",
             "local_position": {
               "x": -5080000,
@@ -5992,7 +5992,7 @@
             }
           ]
         },
-        "version": 1,
+        "version": 3,
         "display_name": "Potentiometer_THT:Potentiometer_Bourns_3296W_Vertical",
         "graphics": [
           {
@@ -6490,11 +6490,11 @@
       "generic_type": "header_2",
       "library_id": "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
       "footprint": {
-        "id": "370bc63a-04a9-50ab-8f1b-f7098294c9f6",
+        "id": "fd2ea860-52a3-58ac-87ef-b2510a3bdeb7",
         "name": "PinHeader_1x02_P2.54mm_Vertical",
         "pads": [
           {
-            "id": "e8244556-47d9-520b-92da-6065e72f36b2",
+            "id": "8df17067-514a-5bc9-96be-ce892dd76290",
             "number": "1",
             "local_position": {
               "x": 0,
@@ -6517,7 +6517,7 @@
             ]
           },
           {
-            "id": "fbc829f0-f3d5-55bb-b891-4320f7a39b38",
+            "id": "78b5b7e5-3b68-5277-87b9-c290bf3e5613",
             "number": "2",
             "local_position": {
               "x": 0,
@@ -6560,7 +6560,7 @@
             }
           ]
         },
-        "version": 1,
+        "version": 3,
         "display_name": "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
         "graphics": [
           {
@@ -6939,7 +6939,7 @@
             "stroke_width_nm": 150000,
             "text": "${REFERENCE}",
             "radius_nm": null,
-            "rotation_degrees": 90,
+            "rotation_degrees": 270,
             "text_size_nm": 1000000,
             "hidden": false
           }
@@ -7062,11 +7062,11 @@
       "generic_type": "header_3",
       "library_id": "Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical",
       "footprint": {
-        "id": "43aef85d-b47d-50d2-84a0-7fc03e787ee1",
+        "id": "3cbebd6c-ac44-5365-8e68-bf51e591c0ed",
         "name": "PinHeader_1x03_P2.54mm_Vertical",
         "pads": [
           {
-            "id": "9ed21ad8-6cf4-51b5-a6e6-d3852b1b8812",
+            "id": "1f4c0057-74af-5236-a4f2-e54eb83b2626",
             "number": "1",
             "local_position": {
               "x": 0,
@@ -7089,7 +7089,7 @@
             ]
           },
           {
-            "id": "d45d152c-c084-5dc6-8a7c-9c6ff8a7e803",
+            "id": "9020e461-22e0-563d-a78f-468902af7a5b",
             "number": "2",
             "local_position": {
               "x": 0,
@@ -7112,7 +7112,7 @@
             ]
           },
           {
-            "id": "2109d766-d208-5055-bb59-dc6376331db3",
+            "id": "a8124c2a-5447-580c-bd76-6d395ba2c1a4",
             "number": "3",
             "local_position": {
               "x": 0,
@@ -7155,7 +7155,7 @@
             }
           ]
         },
-        "version": 1,
+        "version": 3,
         "display_name": "Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical",
         "graphics": [
           {
@@ -7534,7 +7534,7 @@
             "stroke_width_nm": 150000,
             "text": "${REFERENCE}",
             "radius_nm": null,
-            "rotation_degrees": 90,
+            "rotation_degrees": 270,
             "text_size_nm": 1000000,
             "hidden": false
           }
@@ -7657,11 +7657,11 @@
       "generic_type": "header_4",
       "library_id": "Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical",
       "footprint": {
-        "id": "91ef85b3-2522-54c5-bf67-b8999e767dc8",
+        "id": "dfd3574a-13a9-5d63-9631-92f9907faaa4",
         "name": "PinHeader_1x04_P2.54mm_Vertical",
         "pads": [
           {
-            "id": "8e2ff70b-4fd0-5402-a3bc-5c16f13d343e",
+            "id": "f5d6236a-f8d0-5fe5-be8f-321da5400891",
             "number": "1",
             "local_position": {
               "x": 0,
@@ -7684,7 +7684,7 @@
             ]
           },
           {
-            "id": "767dd283-f07e-5dc5-a99e-0fe6062e8693",
+            "id": "161a4ce1-bdaf-5f46-8ec2-31d9d7d4a8bc",
             "number": "2",
             "local_position": {
               "x": 0,
@@ -7707,7 +7707,7 @@
             ]
           },
           {
-            "id": "87c60f23-24c5-507d-95dd-10913e6f8a64",
+            "id": "d086f764-0daa-5895-aa8d-88cd625a6fd7",
             "number": "3",
             "local_position": {
               "x": 0,
@@ -7730,7 +7730,7 @@
             ]
           },
           {
-            "id": "c90efdb9-b2bb-5bbc-aeb7-887c48795eb9",
+            "id": "97a2fb95-bed0-54b4-b9da-5bc40292472f",
             "number": "4",
             "local_position": {
               "x": 0,
@@ -7773,7 +7773,7 @@
             }
           ]
         },
-        "version": 1,
+        "version": 3,
         "display_name": "Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical",
         "graphics": [
           {
@@ -8152,7 +8152,7 @@
             "stroke_width_nm": 150000,
             "text": "${REFERENCE}",
             "radius_nm": null,
-            "rotation_degrees": 90,
+            "rotation_degrees": 270,
             "text_size_nm": 1000000,
             "hidden": false
           }
@@ -8275,11 +8275,11 @@
       "generic_type": "header_5",
       "library_id": "Connector_PinHeader_2.54mm:PinHeader_1x05_P2.54mm_Vertical",
       "footprint": {
-        "id": "6fb74cac-cf97-5e99-b9ce-dc73793ef4ff",
+        "id": "75fa8683-3b79-5835-bd79-f3b14979d007",
         "name": "PinHeader_1x05_P2.54mm_Vertical",
         "pads": [
           {
-            "id": "6d9b78ae-f6e5-59d6-87e7-1181a83bcea1",
+            "id": "38eb6805-2a11-5a79-9529-992845ab1e5d",
             "number": "1",
             "local_position": {
               "x": 0,
@@ -8302,7 +8302,7 @@
             ]
           },
           {
-            "id": "64ca7cee-220c-5f90-a4fe-78abc3d06286",
+            "id": "ad11d328-a2d3-5114-91d6-b1f006ff3a90",
             "number": "2",
             "local_position": {
               "x": 0,
@@ -8325,7 +8325,7 @@
             ]
           },
           {
-            "id": "5037a597-1360-5aac-bb36-f95e654d39a8",
+            "id": "5728b514-d84e-5fa2-831e-73e74a8e7ef3",
             "number": "3",
             "local_position": {
               "x": 0,
@@ -8348,7 +8348,7 @@
             ]
           },
           {
-            "id": "d8da3d06-868f-5fdd-a224-0750ea56eabe",
+            "id": "c54bae94-d890-58ff-a3d5-bdade75c8a3c",
             "number": "4",
             "local_position": {
               "x": 0,
@@ -8371,7 +8371,7 @@
             ]
           },
           {
-            "id": "e986f031-24fa-511c-bb13-50ff427bd584",
+            "id": "29869c31-465b-5a31-a87f-8147f749ae24",
             "number": "5",
             "local_position": {
               "x": 0,
@@ -8414,7 +8414,7 @@
             }
           ]
         },
-        "version": 1,
+        "version": 3,
         "display_name": "Connector_PinHeader_2.54mm:PinHeader_1x05_P2.54mm_Vertical",
         "graphics": [
           {
@@ -8793,7 +8793,7 @@
             "stroke_width_nm": 150000,
             "text": "${REFERENCE}",
             "radius_nm": null,
-            "rotation_degrees": 90,
+            "rotation_degrees": 270,
             "text_size_nm": 1000000,
             "hidden": false
           }
@@ -8916,11 +8916,11 @@
       "generic_type": "header_6",
       "library_id": "Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Vertical",
       "footprint": {
-        "id": "cfb93c73-af0f-53aa-b364-d5ceb4a66ca5",
+        "id": "6f406d06-4be8-5d4a-b5cb-a30e2af35f13",
         "name": "PinHeader_1x06_P2.54mm_Vertical",
         "pads": [
           {
-            "id": "b3d59e56-da0d-5d38-bd46-211e3d236862",
+            "id": "aa005abc-656d-503f-ae42-b4853a108973",
             "number": "1",
             "local_position": {
               "x": 0,
@@ -8943,7 +8943,7 @@
             ]
           },
           {
-            "id": "8e7a03aa-c47c-5eff-8246-cf2d7c683eac",
+            "id": "a8f83deb-eeaf-570f-9635-d37cdd960e9a",
             "number": "2",
             "local_position": {
               "x": 0,
@@ -8966,7 +8966,7 @@
             ]
           },
           {
-            "id": "91f5b09d-174e-57ff-83dd-911f41ade8ee",
+            "id": "04e00ba1-700b-53f5-b0bf-8cbbce93696f",
             "number": "3",
             "local_position": {
               "x": 0,
@@ -8989,7 +8989,7 @@
             ]
           },
           {
-            "id": "4209433b-513d-5e8a-b14c-e4831583c1af",
+            "id": "7075055f-e9fd-56f0-8753-6897be0038dc",
             "number": "4",
             "local_position": {
               "x": 0,
@@ -9012,7 +9012,7 @@
             ]
           },
           {
-            "id": "87c0b5de-638f-5130-a3ff-c03e5102988a",
+            "id": "8e5c2700-1243-5e12-8868-16459ad5e962",
             "number": "5",
             "local_position": {
               "x": 0,
@@ -9035,7 +9035,7 @@
             ]
           },
           {
-            "id": "f18fae33-3895-5495-8d7a-864f1a563072",
+            "id": "12e11d53-e57e-5e8c-b9ac-ae000b29de17",
             "number": "6",
             "local_position": {
               "x": 0,
@@ -9078,7 +9078,7 @@
             }
           ]
         },
-        "version": 1,
+        "version": 3,
         "display_name": "Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Vertical",
         "graphics": [
           {
@@ -9457,7 +9457,7 @@
             "stroke_width_nm": 150000,
             "text": "${REFERENCE}",
             "radius_nm": null,
-            "rotation_degrees": 90,
+            "rotation_degrees": 270,
             "text_size_nm": 1000000,
             "hidden": false
           }
@@ -9580,11 +9580,11 @@
       "generic_type": "header_8",
       "library_id": "Connector_PinHeader_2.54mm:PinHeader_1x08_P2.54mm_Vertical",
       "footprint": {
-        "id": "50357313-e336-5510-9d1a-91dde2c37780",
+        "id": "4f44bdfc-a55e-5e99-a947-03e4da275d07",
         "name": "PinHeader_1x08_P2.54mm_Vertical",
         "pads": [
           {
-            "id": "0b3a5148-82da-503f-bce0-4073faaa81bb",
+            "id": "0fc7d189-3fa9-5004-a898-ebad07151f15",
             "number": "1",
             "local_position": {
               "x": 0,
@@ -9607,7 +9607,7 @@
             ]
           },
           {
-            "id": "83cca760-7962-5fc4-8c41-fecdfc827afb",
+            "id": "3d0578c6-5c0f-5527-9bb8-f1e251ef9702",
             "number": "2",
             "local_position": {
               "x": 0,
@@ -9630,7 +9630,7 @@
             ]
           },
           {
-            "id": "7c755df6-f520-58ca-afa2-c2832b9fbff0",
+            "id": "f8f47bbe-c88c-5026-acb2-d568a2284588",
             "number": "3",
             "local_position": {
               "x": 0,
@@ -9653,7 +9653,7 @@
             ]
           },
           {
-            "id": "2bfd20d9-2b88-56c0-8b6b-dd37e5582d21",
+            "id": "0038b70a-c32d-5633-9910-6cda51927c84",
             "number": "4",
             "local_position": {
               "x": 0,
@@ -9676,7 +9676,7 @@
             ]
           },
           {
-            "id": "404e7d5a-70c0-5dda-99fb-cf5b8975d20f",
+            "id": "4cfdfbcc-9779-5401-a606-52a8ecc9422a",
             "number": "5",
             "local_position": {
               "x": 0,
@@ -9699,7 +9699,7 @@
             ]
           },
           {
-            "id": "d259d338-8432-54aa-9dbf-2a9be25b6a0b",
+            "id": "782c3c9d-a572-5a2d-a0af-e8cdaeb2dbfd",
             "number": "6",
             "local_position": {
               "x": 0,
@@ -9722,7 +9722,7 @@
             ]
           },
           {
-            "id": "184f019b-470a-548a-a02f-335a8ec8228c",
+            "id": "e48d5b81-c9ec-5d48-b739-7868a74aaa09",
             "number": "7",
             "local_position": {
               "x": 0,
@@ -9745,7 +9745,7 @@
             ]
           },
           {
-            "id": "48b1dcd1-88a8-511f-9341-d3d1e97c75ae",
+            "id": "2d2235af-492f-5674-a82b-1acf3f2a2ef8",
             "number": "8",
             "local_position": {
               "x": 0,
@@ -9788,7 +9788,7 @@
             }
           ]
         },
-        "version": 1,
+        "version": 3,
         "display_name": "Connector_PinHeader_2.54mm:PinHeader_1x08_P2.54mm_Vertical",
         "graphics": [
           {
@@ -10167,7 +10167,7 @@
             "stroke_width_nm": 150000,
             "text": "${REFERENCE}",
             "radius_nm": null,
-            "rotation_degrees": 90,
+            "rotation_degrees": 270,
             "text_size_nm": 1000000,
             "hidden": false
           }
@@ -10290,11 +10290,11 @@
       "generic_type": "screw_terminal_2",
       "library_id": "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal",
       "footprint": {
-        "id": "248f6712-b9e2-5ff2-9162-ccb6d5b63456",
+        "id": "bf5dd47f-4e9e-57a0-a3e9-ea5fa0f1512c",
         "name": "TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal",
         "pads": [
           {
-            "id": "058f9077-3ffd-527d-96b6-16f588cbb05a",
+            "id": "22cfa1f5-49f7-5333-9017-2e9aafddc040",
             "number": "1",
             "local_position": {
               "x": 0,
@@ -10317,7 +10317,7 @@
             ]
           },
           {
-            "id": "0b5b1fec-c7d1-5227-a3ea-89cc778835bb",
+            "id": "41f5344b-688a-59b3-87f7-b2178a2ae823",
             "number": "2",
             "local_position": {
               "x": 5080000,
@@ -10360,7 +10360,7 @@
             }
           ]
         },
-        "version": 1,
+        "version": 3,
         "display_name": "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal",
         "graphics": [
           {
@@ -11486,11 +11486,11 @@
       "generic_type": "dip8",
       "library_id": "Package_DIP:DIP-8_W7.62mm",
       "footprint": {
-        "id": "f9ed3714-0557-5619-bafa-7e10cd5f484c",
+        "id": "62d011ad-134e-535e-8f07-3a73cfc8035d",
         "name": "DIP-8_W7.62mm",
         "pads": [
           {
-            "id": "cf97a2ad-231f-5408-94a7-05e40c78d653",
+            "id": "551f1ccc-a8d5-53b8-95f7-85a2f126f85d",
             "number": "1",
             "local_position": {
               "x": 0,
@@ -11513,7 +11513,7 @@
             ]
           },
           {
-            "id": "2d664ba9-c643-5063-ac89-da80977183e4",
+            "id": "b5e498e1-7916-55c9-b7cf-e628a5ead0c8",
             "number": "2",
             "local_position": {
               "x": 0,
@@ -11536,7 +11536,7 @@
             ]
           },
           {
-            "id": "1820e47d-19c3-52f0-99a7-7e8aa953ba43",
+            "id": "908f7b9b-a3c3-5d1a-aa15-33188d20a654",
             "number": "3",
             "local_position": {
               "x": 0,
@@ -11559,7 +11559,7 @@
             ]
           },
           {
-            "id": "35fcd67d-6066-5d3d-bdc0-d8c80ca6bebc",
+            "id": "ecfae271-2d97-55d9-ae9e-6034e82e1779",
             "number": "4",
             "local_position": {
               "x": 0,
@@ -11582,7 +11582,7 @@
             ]
           },
           {
-            "id": "94e862d0-2a86-5997-9fcd-5951a4bbcc83",
+            "id": "badf4735-12e2-538c-9f00-0dd4aa874d6b",
             "number": "5",
             "local_position": {
               "x": 7620000,
@@ -11605,7 +11605,7 @@
             ]
           },
           {
-            "id": "44c729d9-0ecc-51c4-8bfd-648aa4f0861b",
+            "id": "89e7c43c-12b8-5f4a-b256-5fbf3b0a7537",
             "number": "6",
             "local_position": {
               "x": 7620000,
@@ -11628,7 +11628,7 @@
             ]
           },
           {
-            "id": "2238d723-cf0d-5ecf-8ef7-d0f48c100c1d",
+            "id": "a1d49f1b-c1ab-575b-8790-e7b9cff93824",
             "number": "7",
             "local_position": {
               "x": 7620000,
@@ -11651,7 +11651,7 @@
             ]
           },
           {
-            "id": "9e0ae133-2025-5f48-9ba3-40bec71a9210",
+            "id": "4cb9b4ad-d8c4-5086-a420-3ec0dd7af3e2",
             "number": "8",
             "local_position": {
               "x": 7620000,
@@ -11694,7 +11694,7 @@
             }
           ]
         },
-        "version": 1,
+        "version": 3,
         "display_name": "Package_DIP:DIP-8_W7.62mm",
         "graphics": [
           {
@@ -12201,7 +12201,7 @@
             "stroke_width_nm": 150000,
             "text": "${REFERENCE}",
             "radius_nm": null,
-            "rotation_degrees": 90,
+            "rotation_degrees": 270,
             "text_size_nm": 1000000,
             "hidden": false
           }
@@ -12324,11 +12324,11 @@
       "generic_type": "regulator_to220",
       "library_id": "Package_TO_SOT_THT:TO-220-3_Vertical",
       "footprint": {
-        "id": "ad1c983e-8d15-57b6-bf82-a7d99d5d1b66",
+        "id": "36627a35-dc56-5fb4-be48-8535d8c547de",
         "name": "TO-220-3_Vertical",
         "pads": [
           {
-            "id": "51dbd86e-712a-5958-9ed2-080fcd19fbdc",
+            "id": "d419b1ff-24fd-51c1-a54b-4a726439e14c",
             "number": "1",
             "local_position": {
               "x": 0,
@@ -12351,7 +12351,7 @@
             ]
           },
           {
-            "id": "324fd473-93ce-531b-80b1-a9ed4ecd2fbe",
+            "id": "099e50a8-6024-582b-a278-074e59776857",
             "number": "2",
             "local_position": {
               "x": 2540000,
@@ -12374,7 +12374,7 @@
             ]
           },
           {
-            "id": "c45fab1a-bbcc-54d3-9475-70f7ef22be2f",
+            "id": "71631529-acb8-5bb4-9d3c-56f68072f28b",
             "number": "3",
             "local_position": {
               "x": 5080000,
@@ -12417,7 +12417,7 @@
             }
           ]
         },
-        "version": 1,
+        "version": 3,
         "display_name": "Package_TO_SOT_THT:TO-220-3_Vertical",
         "graphics": [
           {
@@ -12947,11 +12947,11 @@
       "generic_type": "raspberry_pi_pico",
       "library_id": "Module:RaspberryPi_Pico_Common_THT",
       "footprint": {
-        "id": "fa3102d0-86ec-521c-8f92-ff02349c5996",
+        "id": "7f84ccf4-e92c-5155-a765-547a603bfcf1",
         "name": "RaspberryPi_Pico_Common_THT",
         "pads": [
           {
-            "id": "c7b685ed-8f8e-50c1-b3a3-5afdb98ea52a",
+            "id": "54d9e711-2863-5150-a207-6e6ce251b561",
             "number": "1",
             "local_position": {
               "x": 0,
@@ -12974,7 +12974,7 @@
             ]
           },
           {
-            "id": "11649ccf-1ae7-57e7-95cf-a742b4c7686e",
+            "id": "dc4dc26f-7ebb-5e84-b1ad-2f9d4a44ee80",
             "number": "2",
             "local_position": {
               "x": 0,
@@ -12997,7 +12997,7 @@
             ]
           },
           {
-            "id": "3c9d7e46-9187-5c1d-956d-18558b2512cd",
+            "id": "1d5347ef-0cfd-5e04-82ec-2ebc9c4ed371",
             "number": "3",
             "local_position": {
               "x": 0,
@@ -14061,7 +14061,7 @@
             ]
           },
           {
-            "id": "a419cf84-a3c4-587d-a7a8-d82989c315b1",
+            "id": "e1df9fd1-86fb-5e82-9482-0c9b0484acff",
             "number": "4",
             "local_position": {
               "x": 0,
@@ -14084,7 +14084,7 @@
             ]
           },
           {
-            "id": "8e2ad95d-ccf0-5b6e-a9e4-9c4e736a3049",
+            "id": "fde8c4cf-ba8a-54c4-9eb4-89aaf2066d87",
             "number": "5",
             "local_position": {
               "x": 0,
@@ -14107,7 +14107,7 @@
             ]
           },
           {
-            "id": "d1cb46b3-a120-5dbd-867f-e55729146bcd",
+            "id": "f10064c1-24f4-5ac6-8bf3-decf9d2866d3",
             "number": "6",
             "local_position": {
               "x": 0,
@@ -14130,7 +14130,7 @@
             ]
           },
           {
-            "id": "019fe6fe-199c-58c0-a04a-0a3115d2e2d9",
+            "id": "b3ca5e57-0306-5473-b51f-654b3fe6cd99",
             "number": "7",
             "local_position": {
               "x": 0,
@@ -14153,7 +14153,7 @@
             ]
           },
           {
-            "id": "94d9b910-6179-5359-a036-c9ad335db3de",
+            "id": "81646688-a7ec-557e-9d34-96899acb6930",
             "number": "8",
             "local_position": {
               "x": 0,
@@ -15217,7 +15217,7 @@
             ]
           },
           {
-            "id": "3ce75349-9354-51b1-9096-4a1756299b39",
+            "id": "0096f106-6a22-5413-a861-4f948885663a",
             "number": "9",
             "local_position": {
               "x": 0,
@@ -15240,7 +15240,7 @@
             ]
           },
           {
-            "id": "de278970-f15d-59f8-b5c1-48a4e9088cf3",
+            "id": "3310f41d-819f-5e9e-81b7-16f4c84685e5",
             "number": "10",
             "local_position": {
               "x": 0,
@@ -15263,7 +15263,7 @@
             ]
           },
           {
-            "id": "7e341784-bffe-57ea-8c43-52f2dad6783d",
+            "id": "1b28faee-89a8-5fe7-8e4e-6578f80617ec",
             "number": "11",
             "local_position": {
               "x": 0,
@@ -15286,7 +15286,7 @@
             ]
           },
           {
-            "id": "bba1d101-da4b-57e3-981f-0c68c5966aa3",
+            "id": "98f1f219-06fc-55fb-966b-7eaa89f66c1c",
             "number": "12",
             "local_position": {
               "x": 0,
@@ -15309,7 +15309,7 @@
             ]
           },
           {
-            "id": "85997f89-a068-5273-a0ec-3241c960c2d1",
+            "id": "e97b585c-de82-5a15-b835-3574bdbdd070",
             "number": "13",
             "local_position": {
               "x": 0,
@@ -16373,7 +16373,7 @@
             ]
           },
           {
-            "id": "def91482-d5c9-518a-a9ca-a2916ee77b8b",
+            "id": "358ed50c-ee93-593a-bb14-69c4277c6780",
             "number": "14",
             "local_position": {
               "x": 0,
@@ -16396,7 +16396,7 @@
             ]
           },
           {
-            "id": "d3b9e035-2bd6-5a7f-a8b8-efd32266060b",
+            "id": "f67e62c0-c607-51db-8365-feb63cc07945",
             "number": "15",
             "local_position": {
               "x": 0,
@@ -16419,7 +16419,7 @@
             ]
           },
           {
-            "id": "55b8edf8-9a3c-5321-a315-2992b62c257a",
+            "id": "a48c3596-87f8-5c1d-a255-9b8357f0fede",
             "number": "16",
             "local_position": {
               "x": 0,
@@ -16442,7 +16442,7 @@
             ]
           },
           {
-            "id": "15de40a4-f00f-5fda-b447-b049df35b6fb",
+            "id": "44d0a143-cc74-5d6a-9028-d40356e6825b",
             "number": "17",
             "local_position": {
               "x": 0,
@@ -16465,7 +16465,7 @@
             ]
           },
           {
-            "id": "88b2d348-489b-5a5a-93d0-6cbf0e09e0b4",
+            "id": "5d3aa230-3b1d-57cd-9490-ae32a0f68213",
             "number": "18",
             "local_position": {
               "x": 0,
@@ -17529,7 +17529,7 @@
             ]
           },
           {
-            "id": "c2330e3c-e869-5545-9bb6-c0f63fe01451",
+            "id": "86facef3-e505-5455-b9e9-e823fa3e4fa0",
             "number": "19",
             "local_position": {
               "x": 0,
@@ -17552,7 +17552,7 @@
             ]
           },
           {
-            "id": "c9d66502-a598-54f5-a6d4-4d9622d4e272",
+            "id": "f9b3d9cc-5506-5cfe-93f1-079bc750ad12",
             "number": "20",
             "local_position": {
               "x": 0,
@@ -17575,7 +17575,7 @@
             ]
           },
           {
-            "id": "8cc2ae99-e357-5791-a089-d33d7cc5107c",
+            "id": "d5f5026e-6b1c-5b66-a2d9-2b27df8cb5ab",
             "number": "21",
             "local_position": {
               "x": 17780000,
@@ -17598,7 +17598,7 @@
             ]
           },
           {
-            "id": "9a9efcb2-7e36-5f91-919d-e66170e749ed",
+            "id": "e7937a6d-ffa8-509d-b6da-8fe8284615c2",
             "number": "22",
             "local_position": {
               "x": 17780000,
@@ -17621,7 +17621,7 @@
             ]
           },
           {
-            "id": "b0df6bfb-deba-5cf5-8639-3f683e55d7e5",
+            "id": "0053c3ed-0b01-52f2-9b46-421f0a77befa",
             "number": "23",
             "local_position": {
               "x": 17780000,
@@ -18685,7 +18685,7 @@
             ]
           },
           {
-            "id": "14fcb0df-1d81-5154-b7e5-37e1c7f4adb7",
+            "id": "116fdb95-3b95-51e4-8cdc-4b830bfb5c3d",
             "number": "24",
             "local_position": {
               "x": 17780000,
@@ -18708,7 +18708,7 @@
             ]
           },
           {
-            "id": "3cc4d963-16f4-5a4a-bc6e-918bc3dd13c3",
+            "id": "c94795bb-0b67-5eb2-9e08-923d2dd87c4a",
             "number": "25",
             "local_position": {
               "x": 17780000,
@@ -18731,7 +18731,7 @@
             ]
           },
           {
-            "id": "837002ef-ce3f-5374-96f0-74331d8d0df1",
+            "id": "b61d9aca-eb29-5110-9c39-e2018c6cd111",
             "number": "26",
             "local_position": {
               "x": 17780000,
@@ -18754,7 +18754,7 @@
             ]
           },
           {
-            "id": "22e19d55-2397-59a0-80a0-327218496172",
+            "id": "6cb7e802-d23d-54e6-8e9d-6c6409cebe95",
             "number": "27",
             "local_position": {
               "x": 17780000,
@@ -18777,7 +18777,7 @@
             ]
           },
           {
-            "id": "eee44ed5-f2ad-5cdc-b1b9-4057260e443c",
+            "id": "2c888548-9057-54c6-88d6-ae9004a1b354",
             "number": "28",
             "local_position": {
               "x": 17780000,
@@ -19841,7 +19841,7 @@
             ]
           },
           {
-            "id": "483ab6ef-41e3-5d53-8aad-225f103b8c13",
+            "id": "4b6d5be7-3688-5dae-a814-3b56cd31b5f5",
             "number": "29",
             "local_position": {
               "x": 17780000,
@@ -19864,7 +19864,7 @@
             ]
           },
           {
-            "id": "8c4a7fae-b49a-5ed5-8469-9d17ae9dade3",
+            "id": "9396206b-7944-5e55-a6ec-14decedbdc9c",
             "number": "30",
             "local_position": {
               "x": 17780000,
@@ -19887,7 +19887,7 @@
             ]
           },
           {
-            "id": "6f5c95d9-f0a9-552d-9428-2091b9aeae28",
+            "id": "993f9050-3763-5346-8d5e-43b7a5242c4f",
             "number": "31",
             "local_position": {
               "x": 17780000,
@@ -19910,7 +19910,7 @@
             ]
           },
           {
-            "id": "982ece09-47ba-59da-8bef-a932bced6015",
+            "id": "2ab02210-59ba-5b40-88b2-04246ad454a7",
             "number": "32",
             "local_position": {
               "x": 17780000,
@@ -19933,7 +19933,7 @@
             ]
           },
           {
-            "id": "897f240f-2fac-517f-aa72-b2a7aecd8252",
+            "id": "183010a3-f58c-5d2e-84b1-e5a71c46094e",
             "number": "33",
             "local_position": {
               "x": 17780000,
@@ -20997,7 +20997,7 @@
             ]
           },
           {
-            "id": "3e490d18-0276-5b6b-a76e-1f18a8451761",
+            "id": "cbd243a0-0d13-570a-9dfe-c36a7f3b0005",
             "number": "34",
             "local_position": {
               "x": 17780000,
@@ -21020,7 +21020,7 @@
             ]
           },
           {
-            "id": "c2548336-1802-552e-93c9-e8c083ce6b2d",
+            "id": "7795ddc9-2b59-511c-acb3-584ae597ff08",
             "number": "35",
             "local_position": {
               "x": 17780000,
@@ -21043,7 +21043,7 @@
             ]
           },
           {
-            "id": "42974c4a-2611-5f4b-9efa-d9ab8f8e0e96",
+            "id": "8cf83b1d-3ed4-5dab-8bb9-83b2b268c214",
             "number": "36",
             "local_position": {
               "x": 17780000,
@@ -21066,7 +21066,7 @@
             ]
           },
           {
-            "id": "0b6dfa3e-d101-58a3-b6f9-833988ec691f",
+            "id": "9f908c6e-b451-51ef-acb0-8b7b3ff3a0ed",
             "number": "37",
             "local_position": {
               "x": 17780000,
@@ -21089,7 +21089,7 @@
             ]
           },
           {
-            "id": "eb240908-f6a7-50cf-b590-c751511a351b",
+            "id": "ca088c74-64e3-53dd-874c-fd18628bd250",
             "number": "38",
             "local_position": {
               "x": 17780000,
@@ -22153,7 +22153,7 @@
             ]
           },
           {
-            "id": "3f8be46c-359f-5046-b5c6-d388c00fbcb6",
+            "id": "2327f737-af30-5f05-9e3f-65f638dfc27e",
             "number": "39",
             "local_position": {
               "x": 17780000,
@@ -22176,7 +22176,7 @@
             ]
           },
           {
-            "id": "d42b2169-6a18-5270-a32b-7df1b065727a",
+            "id": "41d797cb-7e1c-5abf-9c35-35f6fd468ff3",
             "number": "40",
             "local_position": {
               "x": 17780000,
@@ -22219,7 +22219,7 @@
             }
           ]
         },
-        "version": 1,
+        "version": 3,
         "display_name": "Module:RaspberryPi_Pico_Common_THT",
         "graphics": [
           {
@@ -24446,7 +24446,7 @@
             "stroke_width_nm": 150000,
             "text": "${REFERENCE}",
             "radius_nm": null,
-            "rotation_degrees": 90,
+            "rotation_degrees": 270,
             "text_size_nm": 1000000,
             "hidden": false
           }
@@ -24656,11 +24656,11 @@
       "generic_type": "arduino_nano",
       "library_id": "Module:Arduino_Nano",
       "footprint": {
-        "id": "514cf45b-2c2c-54e5-98f2-fd821a6a6854",
+        "id": "00fb28fe-e8ad-579c-8176-dbc7bf708b3c",
         "name": "Arduino_Nano",
         "pads": [
           {
-            "id": "e3e89b6c-aec3-5dce-8d0d-c79745d0b435",
+            "id": "ba62187b-1c47-53ee-b031-31ca0e9630f8",
             "number": "1",
             "local_position": {
               "x": 0,
@@ -24683,7 +24683,7 @@
             ]
           },
           {
-            "id": "d28bd7b7-221f-5568-8df8-80fdfa9c912c",
+            "id": "98d3689e-4ea1-5ee5-9b6c-54e6f32b4dc1",
             "number": "2",
             "local_position": {
               "x": 0,
@@ -24706,7 +24706,7 @@
             ]
           },
           {
-            "id": "8d561f44-fec5-5126-bbab-b5f8962ed8ee",
+            "id": "3257d07e-efb4-5325-b32c-fe21abe495bf",
             "number": "3",
             "local_position": {
               "x": 0,
@@ -24729,7 +24729,7 @@
             ]
           },
           {
-            "id": "056c1072-a78d-5ad6-97e1-3aede1eb2984",
+            "id": "4cf3dc01-8c7d-574e-b407-2cebbc9d5487",
             "number": "4",
             "local_position": {
               "x": 0,
@@ -24752,7 +24752,7 @@
             ]
           },
           {
-            "id": "9ff7273f-7e6a-5664-ae44-d42ba12b2134",
+            "id": "0354f3ce-66ae-58a5-b980-434270aa3670",
             "number": "5",
             "local_position": {
               "x": 0,
@@ -24775,7 +24775,7 @@
             ]
           },
           {
-            "id": "3991525c-2dcf-5d6a-b3c1-766148245189",
+            "id": "02ab1eb0-3612-561c-b5f1-5035ae54c465",
             "number": "6",
             "local_position": {
               "x": 0,
@@ -24798,7 +24798,7 @@
             ]
           },
           {
-            "id": "804fcc2e-c45a-5952-a546-b8900cd55dc9",
+            "id": "4f0cc5a0-d0ff-51ee-a111-63b8ab104d91",
             "number": "7",
             "local_position": {
               "x": 0,
@@ -24821,7 +24821,7 @@
             ]
           },
           {
-            "id": "c363dce8-c4fc-58a4-8704-a4512fc8b64f",
+            "id": "0f393ad4-1858-5128-a547-fd5274437d67",
             "number": "8",
             "local_position": {
               "x": 0,
@@ -24844,7 +24844,7 @@
             ]
           },
           {
-            "id": "15828c9d-f63a-531a-9e9f-cef75775f443",
+            "id": "d11cb299-d9d9-5bbe-83d8-8504ce2e0b0d",
             "number": "9",
             "local_position": {
               "x": 0,
@@ -24867,7 +24867,7 @@
             ]
           },
           {
-            "id": "2888ff0e-23ad-5723-a7ed-1f09cd3de891",
+            "id": "9f3c2b7a-def2-5573-91d9-00639fb68cb3",
             "number": "10",
             "local_position": {
               "x": 0,
@@ -24890,7 +24890,7 @@
             ]
           },
           {
-            "id": "16eebbd1-692b-5d4e-8b84-4690fcd314c7",
+            "id": "180a07ea-3127-5b85-8a39-0f1c217edd79",
             "number": "11",
             "local_position": {
               "x": 0,
@@ -24913,7 +24913,7 @@
             ]
           },
           {
-            "id": "c75b05fe-a98c-546b-aeaf-bb0e87952d2d",
+            "id": "83ffd9ab-8c91-573a-a687-9b518d6f2217",
             "number": "12",
             "local_position": {
               "x": 0,
@@ -24936,7 +24936,7 @@
             ]
           },
           {
-            "id": "0269b1b4-0a54-5fc6-a80b-f457e2901ee3",
+            "id": "c9c21e62-e87b-5030-a0e9-d43c5e065aca",
             "number": "13",
             "local_position": {
               "x": 0,
@@ -24959,7 +24959,7 @@
             ]
           },
           {
-            "id": "b8db61b8-ddfd-5686-9304-a1c4429177d2",
+            "id": "fec57957-4011-54d9-9ce7-d57d47ac5806",
             "number": "14",
             "local_position": {
               "x": 0,
@@ -24982,7 +24982,7 @@
             ]
           },
           {
-            "id": "981915a7-d18e-53f2-a43d-5e55dfb47695",
+            "id": "27e4c15b-168e-5133-b651-a2e83c6e79de",
             "number": "15",
             "local_position": {
               "x": 0,
@@ -25005,7 +25005,7 @@
             ]
           },
           {
-            "id": "1ed76813-8807-5972-a6b3-77d1d298a602",
+            "id": "24eb41ea-f9a8-5ca0-943c-a37477a57303",
             "number": "16",
             "local_position": {
               "x": 15240000,
@@ -25028,7 +25028,7 @@
             ]
           },
           {
-            "id": "32ed5206-dd5b-55db-a978-a4b3033725ab",
+            "id": "250491f9-6504-59c1-ad55-401e8adbdcb8",
             "number": "17",
             "local_position": {
               "x": 15240000,
@@ -25051,7 +25051,7 @@
             ]
           },
           {
-            "id": "22a80009-dc3d-58e1-8549-a931246e89ee",
+            "id": "7767fd84-ffa7-51ad-b2e3-69cdad910b3a",
             "number": "18",
             "local_position": {
               "x": 15240000,
@@ -25074,7 +25074,7 @@
             ]
           },
           {
-            "id": "1718b042-3346-51c9-a6c5-b7e595c17b9c",
+            "id": "81095b0d-47d7-52ec-a3a9-96d5d11935b5",
             "number": "19",
             "local_position": {
               "x": 15240000,
@@ -25097,7 +25097,7 @@
             ]
           },
           {
-            "id": "0c965924-ad75-5756-82f9-48d157a6d484",
+            "id": "ddffae47-7f44-5d1b-a84f-692dc99a54d6",
             "number": "20",
             "local_position": {
               "x": 15240000,
@@ -25120,7 +25120,7 @@
             ]
           },
           {
-            "id": "ccb8c77e-2c1d-50bd-a54d-136f64c720fc",
+            "id": "1b6017a2-8e05-514e-b2c0-ab443abcc485",
             "number": "21",
             "local_position": {
               "x": 15240000,
@@ -25143,7 +25143,7 @@
             ]
           },
           {
-            "id": "8e4a8834-e996-5978-b3c4-49a8e97d78fe",
+            "id": "f0384542-5c53-5ca9-ab7c-219c5d38fdc8",
             "number": "22",
             "local_position": {
               "x": 15240000,
@@ -25166,7 +25166,7 @@
             ]
           },
           {
-            "id": "3e6fc879-b253-5f71-8062-8c79fa2ddf34",
+            "id": "69f53e94-1085-515d-8397-d15ab34ceff4",
             "number": "23",
             "local_position": {
               "x": 15240000,
@@ -25189,7 +25189,7 @@
             ]
           },
           {
-            "id": "a5bcb76f-1670-5ad6-8a38-b0e7ad159a19",
+            "id": "a5f8bdd3-a575-5e60-a3b0-2e272cc5dc7b",
             "number": "24",
             "local_position": {
               "x": 15240000,
@@ -25212,7 +25212,7 @@
             ]
           },
           {
-            "id": "16295ff9-7518-5c46-9a25-711ec8a41e1c",
+            "id": "1b577086-de78-5dcb-89b9-001e4fbdc205",
             "number": "25",
             "local_position": {
               "x": 15240000,
@@ -25235,7 +25235,7 @@
             ]
           },
           {
-            "id": "94ec64a4-f89b-521e-9c58-325e2611ec5f",
+            "id": "eaaf9315-cc09-5847-b67b-0aed1d562448",
             "number": "26",
             "local_position": {
               "x": 15240000,
@@ -25258,7 +25258,7 @@
             ]
           },
           {
-            "id": "d9f1b661-a135-5ccf-ad2b-a12889ebfec5",
+            "id": "ee7c3060-8e95-5df6-acf4-c8100d4d2046",
             "number": "27",
             "local_position": {
               "x": 15240000,
@@ -25281,7 +25281,7 @@
             ]
           },
           {
-            "id": "f99c216d-7be5-5711-a1a7-17733e4593d9",
+            "id": "a1cb7cbb-c0f3-53f7-b255-9963a0125ba5",
             "number": "28",
             "local_position": {
               "x": 15240000,
@@ -25304,7 +25304,7 @@
             ]
           },
           {
-            "id": "375265b1-b75f-5717-a7de-33e7870b4568",
+            "id": "368ce1cb-16b9-5be2-a081-550abb465f27",
             "number": "29",
             "local_position": {
               "x": 15240000,
@@ -25327,7 +25327,7 @@
             ]
           },
           {
-            "id": "3c98c85b-16ae-56ed-b1b5-7719441c0928",
+            "id": "e8bc5d24-2dc2-5a8d-acd2-d6017cb45ce6",
             "number": "30",
             "local_position": {
               "x": 15240000,
@@ -25370,7 +25370,7 @@
             }
           ]
         },
-        "version": 1,
+        "version": 3,
         "display_name": "Module:Arduino_Nano",
         "graphics": [
           {
@@ -25401,7 +25401,7 @@
             "stroke_width_nm": 150000,
             "text": "${VALUE}",
             "radius_nm": null,
-            "rotation_degrees": 90,
+            "rotation_degrees": 270,
             "text_size_nm": 1000000,
             "hidden": false
           },
@@ -26085,7 +26085,7 @@
             "stroke_width_nm": 150000,
             "text": "${REFERENCE}",
             "radius_nm": null,
-            "rotation_degrees": 90,
+            "rotation_degrees": 270,
             "text_size_nm": 1000000,
             "hidden": false
           }

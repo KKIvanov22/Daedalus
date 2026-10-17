@@ -172,3 +172,55 @@ test("a routed saved package upgrades only after review and remains undoable aft
   expect(restored.board.terminals.filter(item => item.component_id === componentId)).toEqual(old.board.terminals.filter(item => item.component_id === componentId));
   expect(restored.board.traces).toEqual(old.board.traces);
 });
+
+test("embedded KiCad packages retain their geometry and models through import and bottom-side edits", async ({ page }) => {
+  const { path } = await packageBoard(page);
+  const projectId = path.split("/")[2];
+  const model = '${KICAD9_3DMODEL_DIR}/Resistor_THT.3dshapes/R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal.wrl';
+  const footprint = (bottom: boolean) => `(footprint "Edited-resistor" (layer "${bottom ? "B" : "F"}.Cu") (at ${bottom ? 40 : 20} 20 90)
+    (property "Reference" "${bottom ? "R2" : "R1"}") (property "Value" "47k")
+    (fp_rect (start -1 -1.5) (end ${bottom ? -8.62 : 8.62} 1.5) (stroke (width 0.12)) (layer "${bottom ? "B" : "F"}.SilkS"))
+    (pad "1" thru_hole rect (at 0 0 90) (size 1.8 1.8) (drill 0.8) (layers "*.Cu" "*.Mask") (net 1 "SIGNAL"))
+    (pad "2" thru_hole oval (at ${bottom ? -7.62 : 7.62} 0 90) (size 1.8 2.1) (drill 0.8) (layers "*.Cu" "*.Mask") (net 0 ""))
+    (pad "" np_thru_hole circle (at 0 3) (size 1 1) (drill 1) (layers "*.Cu" "*.Mask"))
+    (model "${model}" (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0))))`;
+  const source = `(kicad_pcb (version 20240108) (generator pcbnew) (general (thickness 1.0))
+    (layers (0 "F.Cu" signal) (31 "B.Cu" signal) (36 "B.SilkS" user) (37 "F.SilkS" user) (44 "Edge.Cuts" user))
+    (net 0 "") (net 1 "SIGNAL") ${footprint(false)} ${footprint(true)}
+    (gr_rect (start 0 0) (end 60 50) (stroke (width 0.05)) (layer "Edge.Cuts")))`;
+  await page.goto(`/projects/${projectId}/imports/kicad`);
+  await page.getByLabel("KiCad board file").setInputFiles({ name: "embedded-packages.kicad_pcb", mimeType: "text/plain", buffer: Buffer.from(source) });
+  await page.getByRole("button", { name: "Import board", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/boards/[a-f0-9-]+$`));
+  const boardId = new URL(page.url()).pathname.split("/").at(-1)!;
+  const before: BoardEnvelope = await (await page.request.get(`/api/boards/${boardId}`)).json();
+  expect(before.board.thickness_nm).toBe(1_000_000);
+  expect(before.board.terminals).toHaveLength(4);
+  for (const footprint of before.board.footprint_definitions) {
+    expect(footprint.pads).toHaveLength(3);
+    expect(footprint.pads![1].shape).toBe("oval");
+    expect(footprint.pads![2].plated).toBe(false);
+    expect(footprint.models).toHaveLength(1);
+    expect(footprint.graphics).toHaveLength(1);
+  }
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.getByRole("button", { name: "3D view", exact: true }).click();
+  await expect(page.locator(".pcb-three-view canvas")).toBeVisible();
+  await expect(page.getByText(/Loading \d+ model/)).toHaveCount(0);
+  await expect(page.getByText(/model\(s\) unavailable/)).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath("imported-packages-3d.png") });
+  await page.getByRole("button", { name: "2D view", exact: true }).click();
+  const bottom = before.board.components.find(item => item.reference === "R2")!;
+  await page.getByLabel("Selected component", { exact: true }).selectOption(bottom.id);
+  await page.getByRole("button", { name: "Rotate 90°", exact: true }).click();
+  await page.getByRole("button", { name: /^Save [1-9]/ }).click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+  await page.reload();
+  const saved: BoardEnvelope = await (await page.request.get(`/api/boards/${boardId}`)).json();
+  expect(saved.board.footprint_definitions).toEqual(before.board.footprint_definitions);
+  expect(saved.board.thickness_nm).toBe(1_000_000);
+  expect(saved.board.components.find(item => item.id === bottom.id)).toMatchObject({ rotation_degrees: 0, side: "bottom", value: "47k" });
+  expect(saved.board.terminals.filter(item => item.component_id === bottom.id)[1].position).toEqual({ x: 32_380_000, y: 20_000_000 });
+  expect(errors).toEqual([]);
+});

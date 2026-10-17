@@ -127,6 +127,7 @@ def from_payload(payload: dict[str, Any]) -> Board:
             id=_uuid(payload["id"]), name=str(payload["name"]), outline=_polygon(payload["outline"]), layers=layers,
             nets=nets, terminals=terminals, traces=traces, vias=vias, keepouts=keepouts, components=components,
             component_definitions=definitions, footprint_definitions=footprints, constraints=constraints,
+            thickness_nm=_optional_integer(payload.get("thickness_nm"), "board.thickness_nm"),
             schema_version=1, revision=_integer(payload.get("revision", 1), "revision"), cutouts=cutouts, zones=zones, graphics=graphics, net_classes=net_classes,
         )
     except (KeyError, TypeError, ValueError, SchemaMigrationError) as error:

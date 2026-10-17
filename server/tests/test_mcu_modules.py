@@ -26,7 +26,7 @@ class McuModuleTests(unittest.TestCase):
         restored = from_payload(to_payload(self.board))
         pico = next(item for item in restored.component_definitions if item.generic_type == "raspberry_pi_pico")
         asset = next(item for item in restored.footprint_definitions if item.name == "raspberry_pi_pico_through_hole").models[0]
-        self.assertEqual(pico.version, 2)
+        self.assertEqual(pico.version, 3)
         assert asset is not None
         self.assertEqual(asset.format, "glb")
         self.assertEqual(asset.scale, (1.0, 1.0, 1.0))

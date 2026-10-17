@@ -44,10 +44,15 @@ def _point(node: list[object] | None) -> Point2D:
 
 
 def _angle(node: list[object] | None) -> int:
-    value = float(str(node[3])) if node and len(node) > 3 else 0.0
+    try:
+        value = float(str(node[3])) if node and len(node) > 3 else 0.0
+    except (ValueError, TypeError) as error:
+        raise KicadImportError("Invalid footprint rotation") from error
     if not isfinite(value) or not value.is_integer():
         raise KicadImportError("Fractional footprint rotations are unsupported")
-    return int(value) % 360
+    # KiCad's positive angles are counterclockwise in its downward Y axis.
+    # Canonical geometry uses the usual x*cos-y*sin rotation in that axis.
+    return -int(value) % 360
 
 
 def _vector(node: list[object], name: str, default: tuple[float, float, float]) -> tuple[float, float, float]:

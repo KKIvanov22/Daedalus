@@ -35,7 +35,7 @@ class KiCadFootprintTests(unittest.TestCase):
         parsed = parse_footprint(SOURCE, self.namespace, self.layers)
         footprint = parsed.footprint
         self.assertEqual([pad.shape for pad in footprint.pads], ["rect", "roundrect", "circle"])
-        self.assertEqual(footprint.pads[0].rotation_degrees, 90)
+        self.assertEqual(footprint.pads[0].rotation_degrees, 270)
         self.assertEqual(footprint.pads[1].roundrect_ratio, 0.2)
         self.assertTrue(footprint.pads[1].paste_enabled)
         self.assertFalse(footprint.pads[2].plated)

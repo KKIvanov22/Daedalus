@@ -50,6 +50,8 @@ class StructuralRule:
     rule_id = "STRUCTURAL.CONSISTENCY"; category = ValidationCategory.STRUCTURAL
     def evaluate(self, board: Board) -> list[Violation]:
         violations: list[Violation] = []
+        if board.thickness_nm is not None and not 0 < board.thickness_nm <= 100_000_000:
+            violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_board_thickness", "Board thickness must be positive and at most 100 mm", (board.id,)))
         if not board.outline.is_simple():
             violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "malformed_outline", "Board outline is self-intersecting", (board.id,)))
         for index, cutout in enumerate(board.cutouts):

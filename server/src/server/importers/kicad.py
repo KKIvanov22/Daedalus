@@ -5,14 +5,16 @@ from __future__ import annotations
 import hashlib
 import uuid
 from math import cos, radians, sin
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
-from server.domain.board import Board, ComponentDefinition, ComponentInstance, Graphic, GraphicKind, Layer, LayerKind, Net, PadTerminal, PadDefinition, FootprintDefinition, PinDefinition, PinElectricalType, Trace, Via, ViaType, Zone
+from server.domain.board import Board, ComponentDefinition, ComponentInstance, FootprintGraphicKind, Graphic, GraphicKind, Layer, LayerKind, Net, PadTerminal, FootprintDefinition, PinDefinition, PinElectricalType, Trace, Via, ViaType, Zone
 from server.domain.geometry import LineSegment, Point2D, Polygon, segments_intersect
 from server.domain.units import UnitError, to_nm
 from server.importers.kicad_curves import CurveApproximationError, arc_polyline, circle_polygon
 from server.importers.kicad_sexpr import KicadImportError, _parse, _entries, _one
+from server.importers.kicad_footprint import footprint_from_tree, _angle
+from server.importers.kicad_models import resolve_models
 
 MAX_INPUT_BYTES = 25 * 1024 * 1024
 MAX_IMPORT_ZONES = 1_000
@@ -208,19 +210,29 @@ def import_kicad_pcb(payload: bytes, *, source_name: str = "board.kicad_pcb") ->
         except (IndexError, UnitError, KicadImportError): continue
     outline, cutouts, approximated_curves = _outline(tree)
     zones, zone_warnings = _zones(tree, namespace, layers, nets, net_by_number, outline, cutouts)
-    components, definitions, footprints, terminals = _footprints(tree, namespace, layer_name_to_id, net_by_number)
+    copper_layers = {layer.name: layer.id for layer in layers if layer.kind in {LayerKind.COPPER_SIGNAL, LayerKind.COPPER_PLANE}}
+    components, definitions, footprints, terminals, footprint_warnings = _footprints(tree, namespace, copper_layers, net_by_number)
     membership = {net.id: [] for net in nets}
     for terminal in terminals:
         if terminal.net_id: membership[terminal.net_id].append(terminal.id)
     nets = [Net(net.id, net.name, tuple(membership[net.id])) for net in nets]
     graphics = _silkscreen_graphics(tree, namespace, layer_name_to_id)
-    board = Board(_id(namespace, "board"), source_name, outline, layers, nets, terminals, traces, vias, components=components, component_definitions=definitions, footprint_definitions=footprints, cutouts=cutouts, zones=zones, graphics=graphics)
+    general = _one(tree, "general")
+    thickness_node = _one(general, "thickness") if general else None
+    try:
+        thickness = to_nm(str(thickness_node[1])) if thickness_node else None
+        if thickness is not None and not 0 < thickness <= 100_000_000:
+            raise KicadImportError("Invalid board thickness")
+    except (IndexError, UnitError) as error:
+        raise KicadImportError("Invalid board thickness") from error
+    board = Board(_id(namespace, "board"), source_name, outline, layers, nets, terminals, traces, vias, components=components, component_definitions=definitions, footprint_definitions=footprints, cutouts=cutouts, zones=zones, graphics=graphics, thickness_nm=thickness)
     report = ImportReport(
         "kicad_pcb",
         (
-            "Complex non-outline fabrication geometry is not supported by this importer.",
+            "Complex board-level non-outline fabrication geometry is not supported by this importer.",
             *((f"{approximated_curves} curved Edge.Cuts primitive(s) approximated as straight segments with at most 0.005 mm nominal chord deviation; original curve parameters are not editable.",) if approximated_curves else ()),
             *zone_warnings,
+            *footprint_warnings,
             *(
                 (f"{unsupported_via_count} non-through via(s) were not imported.",)
                 if unsupported_via_count
@@ -234,6 +246,8 @@ def import_kicad_pcb(payload: bytes, *, source_name: str = "board.kicad_pcb") ->
         (
             ImportFeature("layers", "supported", "Layer stack and copper layer mapping"),
             ImportFeature("components_and_pads", "supported", "Footprints, component instances, pads, and terminal mapping"),
+            ImportFeature("package_geometry", "partially_supported", "Embedded drills, NPTH holes, circle/rectangle/oval/rounded/custom pads and package graphics; unsupported copper shapes are rejected"),
+            ImportFeature("package_models", "partially_supported", "Declared references resolve only to pinned bundled models; external paths and unsupported 3D rotations are reported without fetching"),
             ImportFeature("nets_and_tracks", "supported", "Named nets and straight track segments"),
             ImportFeature("through_vias", "supported", "Through vias spanning imported layers"),
             ImportFeature("blind_buried_microvias", "unsupported", "Non-through vias are reported and excluded from the editable board"),
@@ -350,34 +364,68 @@ def _outline(tree: list[object]) -> tuple[Polygon, list[Polygon], int]:
     return outline, cutouts, approximated_curves
 
 
-def _footprints(tree: list[object], namespace: uuid.UUID, layers: dict[str, uuid.UUID], nets: dict[str, Net]) -> tuple[list[ComponentInstance], list[ComponentDefinition], list[FootprintDefinition], list[PadTerminal]]:
+def _footprints(tree: list[object], namespace: uuid.UUID, layers: dict[str, uuid.UUID], nets: dict[str, Net]) -> tuple[list[ComponentInstance], list[ComponentDefinition], list[FootprintDefinition], list[PadTerminal], tuple[str, ...]]:
     components: list[ComponentInstance] = []; definitions: list[ComponentDefinition] = []; footprints: list[FootprintDefinition] = []; terminals: list[PadTerminal] = []
+    warnings: list[str] = []
     # KiCad called footprint instances ``module`` through v5.  They are not
     # obsolete design data: normalize both spellings through one path.
     footprint_nodes = _entries(tree, "footprint") + _entries(tree, "module")
     for index, item in enumerate(footprint_nodes):
         name = str(item[1]) if len(item) > 1 else "unknown"; at = _one(item, "at") or ["at", "0", "0"]
-        try:
-            position = _point(at); rotation = int(round(float(str(at[3])))) % 360 if len(at) > 3 else 0
-        except (KicadImportError, ValueError): continue
+        position, rotation = _point(at), _angle(at)
         footprint_layer = _one(item, "layer")
         side = "bottom" if footprint_layer and len(footprint_layer) > 1 and str(footprint_layer[1]) == "B.Cu" else "top"
         reference = next((str(prop[2]) for prop in _entries(item, "property") if len(prop) > 2 and prop[1] == "Reference"), None)
         if reference is None:
             reference = next((str(text[2]) for text in _entries(item, "fp_text") if len(text) > 2 and text[1] == "reference"), f"REF{index + 1}")
         component_id, definition_id, footprint_id = _id(namespace, "component", str(index)), _id(namespace, "definition", str(index)), _id(namespace, "footprint", str(index))
-        pins: list[PinDefinition] = []; pads: list[PadDefinition] = []
-        for pad_index, pad in enumerate(_entries(item, "pad")):
-            if len(pad) < 2: continue
-            number = str(pad[1]); pad_at, size, pad_layers = _one(pad, "at") or ["at", "0", "0"], _one(pad, "size"), _one(pad, "layers")
-            if not size or not pad_layers: continue
-            try: local, sx, sy = _point(pad_at), to_nm(str(size[1])), to_nm(str(size[2]))
-            except (IndexError, UnitError, KicadImportError): continue
-            copper = tuple(identifier for layer_name, identifier in layers.items() if layer_name in pad_layers[1:] or "*.Cu" in pad_layers[1:])
-            if not copper: continue
-            pin_id, pad_id = _id(namespace, "pin", str(index), number), _id(namespace, "pad", str(index), number)
-            pins.append(PinDefinition(pin_id, number, electrical_type=PinElectricalType.PASSIVE)); pads.append(PadDefinition(pad_id, number, local, sx, sy, copper))
-            net_entry = _one(pad, "net"); net = nets.get(str(net_entry[1])) if net_entry and len(net_entry) > 1 else None
-            terminals.append(PadTerminal(_id(namespace, "terminal", str(index), str(pad_index)), component_id, pin_id, pad_id, net.id if net else None, _footprint_position(local, position, rotation, side), copper, min(sx, sy) // 2))
-        definitions.append(ComponentDefinition(definition_id, name, tuple(pins))); footprints.append(FootprintDefinition(footprint_id, name, tuple(pads))); components.append(ComponentInstance(component_id, definition_id, footprint_id, reference, position, rotation, side))
-    return components, definitions, footprints, terminals
+        try:
+            parsed = footprint_from_tree(item, footprint_id, layers, strict=False)
+        except (ValueError, IndexError, TypeError, OverflowError) as error:
+            raise KicadImportError(f"{reference}: invalid embedded footprint: {error}") from error
+
+        # KiCad serializes pad/text angles as board-absolute angles, but their
+        # positions are footprint-relative. On B.Cu the stored local geometry
+        # is already mirrored. Undo that mirror here so canonical component
+        # transforms apply it exactly once. See KiCad 9 parsePAD/parsePCB_TEXT.
+        bottom = side == "bottom"
+        def local_point(point: Point2D) -> Point2D:
+            return Point2D(-point.x, point.y) if bottom else point
+        def local_angle(angle: int) -> int:
+            relative = angle - rotation
+            return (-relative if bottom else relative) % 360
+        copper_ids = list(layers.values())
+        def local_layers(ids: tuple[uuid.UUID, ...]) -> tuple[uuid.UUID, ...]:
+            if not bottom or len(copper_ids) < 2:
+                return ids
+            return tuple(copper_ids[-1] if layer == copper_ids[0] else copper_ids[0] if layer == copper_ids[-1] else layer for layer in ids)
+        pads = tuple(replace(pad, local_position=local_point(pad.local_position), rotation_degrees=local_angle(pad.rotation_degrees),
+                             copper_layer_ids=local_layers(pad.copper_layer_ids), custom_outline=tuple(local_point(point) for point in pad.custom_outline)) for pad in parsed.footprint.pads)
+        graphics = tuple(replace(graphic, points=tuple(local_point(point) for point in graphic.points),
+                                 rotation_degrees=local_angle(graphic.rotation_degrees) if graphic.kind == FootprintGraphicKind.TEXT else graphic.rotation_degrees) for graphic in parsed.footprint.graphics)
+        models, model_warnings = resolve_models(parsed.model_references)
+        footprint = replace(parsed.footprint, pads=pads, graphics=graphics, models=models,
+                            courtyard=Polygon(tuple(local_point(point) for point in parsed.footprint.courtyard.vertices)) if parsed.footprint.courtyard else None)
+        warnings.extend(f"{reference}: {warning}" for warning in (*parsed.warnings, *model_warnings))
+        pins: dict[str, PinDefinition] = {}
+        for pad_index, (pad, raw_pad) in enumerate(zip(pads, _entries(item, "pad"), strict=True)):
+            if not pad.copper_layer_ids:
+                continue
+            number = pad.terminal_number or pad.number
+            pin = pins.setdefault(number, PinDefinition(_id(namespace, "pin", str(index), number), number, electrical_type=PinElectricalType.PASSIVE))
+            net_entry = _one(raw_pad, "net")
+            net_number = str(net_entry[1]) if net_entry and len(net_entry) > 1 else "0"
+            net = nets.get(net_number)
+            if net_number != "0" and net is None:
+                raise KicadImportError(f"{reference}: pad references an unknown net")
+            # KiCad net 0 means unassigned copper, not a shared empty-name net.
+            terminals.append(PadTerminal(_id(namespace, "terminal", str(index), str(pad_index)), component_id, pin.id, pad.id,
+                net.id if net_number != "0" and net else None, _footprint_position(pad.local_position, position, rotation, side),
+                local_layers(pad.copper_layer_ids), max(pad.size_x_nm, pad.size_y_nm) // 2))
+        properties = {str(prop[1]): str(prop[2]) for prop in _entries(item, "property") if len(prop) > 2}
+        value = properties.pop("Value", next((str(text[2]) for text in _entries(item, "fp_text") if len(text) > 2 and text[1] == "value"), ""))
+        properties.pop("Reference", None)
+        definitions.append(ComponentDefinition(definition_id, name, tuple(pins.values())))
+        footprints.append(footprint)
+        components.append(ComponentInstance(component_id, definition_id, footprint_id, reference, position, rotation, side, value=value, properties=properties))
+    return components, definitions, footprints, terminals, tuple(warnings)

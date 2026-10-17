@@ -11,17 +11,23 @@ from .board import ComponentDefinition, FootprintDefinition, Layer, LayerKind, P
 from .serialization import footprint_from_payload
 
 
-@lru_cache(maxsize=1)
-def package_manifest() -> dict:
-    return json.loads((Path(__file__).resolve().parents[1] / "assets/packages/manifest.json").read_text(encoding="utf-8"))
+PACKAGE_VERSIONS = (3, 2)
 
 
-def verified_library(definitions: list[ComponentDefinition], footprints: list[FootprintDefinition], layers: list[Layer]) -> tuple[list[ComponentDefinition], list[FootprintDefinition]]:
+@lru_cache(maxsize=4)
+def package_manifest(version: int | None = None) -> dict:
+    if version is not None and version not in PACKAGE_VERSIONS:
+        raise ValueError("Unknown package library version")
+    name = "archive/v2.json" if version == 2 else "manifest.json"
+    return json.loads((Path(__file__).resolve().parents[1] / "assets/packages" / name).read_text(encoding="utf-8"))
+
+
+def verified_library(definitions: list[ComponentDefinition], footprints: list[FootprintDefinition], layers: list[Layer], *, version: int | None = None) -> tuple[list[ComponentDefinition], list[FootprintDefinition]]:
     copper = sorted((layer for layer in layers if layer.enabled and layer.kind in {LayerKind.COPPER_SIGNAL, LayerKind.COPPER_PLANE}), key=lambda layer: layer.order)
     if len(copper) < 2:
         raise ValueError("Verified packages require top and bottom copper")
     side_ids = {"top": str(copper[0].id), "bottom": str(copper[-1].id)}
-    by_kind = {item["generic_type"]: item for item in package_manifest()["packages"]}
+    by_kind = {item["generic_type"]: item for item in package_manifest(version)["packages"]}
     updated_definitions, updated_footprints = [], []
     for definition, original in zip(definitions, footprints, strict=True):
         package = by_kind.get(definition.generic_type)
@@ -30,9 +36,9 @@ def verified_library(definitions: list[ComponentDefinition], footprints: list[Fo
             updated_footprints.append(original)
             continue
         payload = package["footprint"]
-        footprint = footprint_from_payload({**payload, "name": original.name, "version": 2,
+        footprint = footprint_from_payload({**payload, "name": original.name, "version": version or 3,
             "pads": [{**pad, "copper_layer_ids": [side_ids[side] for side in pad["copper_sides"]]} for pad in payload["pads"]]})
-        definition_id = uuid.uuid5(definition.id, "verified-package-v2")
+        definition_id = uuid.uuid5(definition.id, f"verified-package-v{footprint.version}")
         pin_names = package.get("pin_names", {})
         pins = []
         for old_pin in definition.pins:
@@ -46,7 +52,7 @@ def verified_library(definitions: list[ComponentDefinition], footprints: list[Fo
                 electrical_type = PinElectricalType.GROUND if name in {"GND", "AGND"} else PinElectricalType(package["pin_types"][old_pin.number])
                 capabilities = semantic_pin.capabilities or (("reset",) if "RESET" in name else ("gpio",))
             pins.append(replace(semantic_pin, number=old_pin.number, id=uuid.uuid5(definition_id, f"pin:{old_pin.number}"), name=name, electrical_type=electrical_type, pad_number=old_pin.number, capabilities=capabilities))
-        updated_definitions.append(replace(definition, id=definition_id, pins=tuple(pins), version=2, footprint_version=2,
+        updated_definitions.append(replace(definition, id=definition_id, pins=tuple(pins), version=footprint.version, footprint_version=footprint.version,
             asset_3d=None, source_url=package["footprint_source"]["url"], source_license=package["license"], source_attribution=package["attribution"],
             description=f"{package['library_id']}. Pin numbering follows this package; verify the selected device's datasheet."))
         updated_footprints.append(footprint)
