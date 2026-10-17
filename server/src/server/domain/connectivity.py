@@ -87,6 +87,16 @@ def analyze_connectivity(board: Board, pieces: tuple[FilledZonePiece, ...] | Non
         objects.append((piece.id, piece, {piece.layer_id}))
 
     union = _UnionFind([item[0] for item in objects])
+    # Repeated pad numbers represent one electrical pin (for example the two
+    # legs on each side of a tactile switch). Their connection is inside the
+    # component and can cross board layers without a trace or via.
+    internal_pins: dict[tuple[uuid.UUID, uuid.UUID], uuid.UUID] = {}
+    for terminal in board.terminals:
+        key = (terminal.component_id, terminal.pin_id)
+        if key in internal_pins:
+            union.union(terminal.id, internal_pins[key])
+        else:
+            internal_pins[key] = terminal.id
     pad_shapes = terminal_shapes(board)
     copper_shapes = {identifier: (pad_shapes[identifier] if identifier in pad_shapes else copper_shape(item)) for identifier, item, _ in objects if not isinstance(item, FilledZonePiece)} if pad_shapes or any(isinstance(item, FilledZonePiece) for _, item, _ in objects) else {}
     index: dict[uuid.UUID, SpatialIndex] = {}

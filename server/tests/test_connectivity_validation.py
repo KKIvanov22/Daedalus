@@ -26,6 +26,32 @@ class ConnectivityValidationTests(unittest.TestCase):
         board.nets = [Net(net.id, net.name, (left.id, right.id))]; board.terminals = [left, right]
         self.assertIn("open_net", [issue.code for issue in analyze_connectivity(board).issues])
 
+    def test_repeated_physical_pads_share_internal_pin_but_not_other_pins_or_components(self):
+        board = self.board()
+        signal = Net(uuid.uuid4(), "SIGNAL")
+        left = self.terminal(signal.id, 1_000_000)
+        right = replace(self.terminal(signal.id, 5_000_000), component_id=left.component_id, pin_id=left.pin_id)
+        board.terminals = [left, right]
+        board.nets = [replace(signal, terminal_ids=(left.id, right.id))]
+        self.assertEqual(analyze_connectivity(board).issues, ())
+        # The same pin ID on another instance must remain a separate circuit.
+        board.terminals[1] = replace(right, component_id=uuid.uuid4())
+        self.assertIn("open_net", [issue.code for issue in analyze_connectivity(board).issues])
+        board.terminals[1] = replace(right, pin_id=uuid.uuid4())
+        self.assertIn("open_net", [issue.code for issue in analyze_connectivity(board).issues])
+
+    def test_different_nets_on_internally_connected_pads_report_a_short(self):
+        board = self.board()
+        ground, power = Net(uuid.uuid4(), "GND"), Net(uuid.uuid4(), "VCC")
+        left = self.terminal(ground.id, 1_000_000)
+        right = replace(self.terminal(power.id, 5_000_000), component_id=left.component_id, pin_id=left.pin_id)
+        board.terminals = [left, right]
+        board.nets = [replace(ground, terminal_ids=(left.id,)), replace(power, terminal_ids=(right.id,))]
+        issues = analyze_connectivity(board).issues
+        self.assertEqual(len(issues), 1)
+        self.assertEqual(issues[0].code, "short_nets")
+        self.assertEqual(set(issues[0].net_ids), {ground.id, power.id})
+
     def test_copper_width_connects_pad_and_trace_without_centerline_overlap(self):
         board = self.board(); net = Net(uuid.uuid4(), "LED")
         left, right = self.terminal(net.id, 1_000_000), self.terminal(net.id, 2_000_000)
