@@ -133,22 +133,23 @@ export function PcbThreeView({ board, selectedId, onSelect, onMove, onPlace, onS
     controls.target.set(centerX, centerY, -0.6);
     controls.enableDamping = false;
     if (cameraState.current) { camera.position.copy(cameraState.current.position); controls.target.copy(cameraState.current.target); }
-    const render = () => renderer.render(scene, camera);
+    const render = () => {
+      // Keep useful depth precision as board size and orbit distance change.
+      // A fixed 0.1 mm near plane causes copper/board surfaces to fight on
+      // larger boards viewed from several hundred millimetres away.
+      const near = Math.max(.01, camera.position.distanceTo(controls.target) / 100);
+      if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); }
+      renderer.render(scene, camera);
+    };
     controls.addEventListener("change", render);
     controls.update();
     const shape = boardShape(board, minX, minY);
     const substrate = new THREE.Mesh(
       new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false }),
-      boardShaderMaterial(),
+      [solderMaskShaderMaterial(), boardShaderMaterial()],
     );
     substrate.position.z = -thickness;
     scene.add(substrate);
-    const maskMaterial = solderMaskShaderMaterial();
-    for (const z of [0.018, -thickness - .018]) {
-      const mask = new THREE.Mesh(new THREE.ShapeGeometry(shape), maskMaterial);
-      mask.position.z = z;
-      scene.add(mask);
-    }
     const copperSurfaceMaterial = copperShaderMaterial(),
       copperMaterial = new THREE.LineBasicMaterial({ color: "#d69e52" }),
       silkMaterial = new THREE.LineBasicMaterial({ color: "#edf7f1" });

@@ -78,6 +78,13 @@ class KiCadFootprintTests(unittest.TestCase):
         self.assertEqual(len(parsed.warnings), 1)
         self.assertEqual(parsed.model_references[0].path, "../../private/model.wrl")
 
+    def test_legacy_center_start_sweep_arcs_keep_their_original_corner(self):
+        source = b'''(module "Legacy" (fp_arc (start 12 -4) (end 14 -4) (angle -90) (layer F.SilkS) (width 0.12)))'''
+        graphics = parse_footprint(source, self.namespace, self.layers).footprint.graphics
+        self.assertEqual(graphics[0].points[0].x, 14_000_000)
+        self.assertEqual(graphics[-1].points[-1].x, 12_000_000)
+        self.assertEqual(graphics[-1].points[-1].y, -6_000_000)
+
     def test_schema_preserves_metadata_and_rejects_external_models(self):
         pad = {"pad_id": uuid.uuid4(), "number": "1", "x_nm": 0, "y_nm": 0, "size_x_nm": 2_000_000, "size_y_nm": 1_000_000, "copper_sides": ["top"], "shape": "oval"}
         payload = FootprintDefinitionPayload(name="example", pads=[pad], license="CC-BY-SA-4.0", graphics=[{"kind": "circle", "layer": "silkscreen", "points": [{"x": 0, "y": 0}], "radius_nm": 100_000}])

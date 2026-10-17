@@ -42,6 +42,13 @@
       "path": "sources/nano-LICENSE",
       "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499",
       "runtime_uri": "/models/packages/LICENSE-5.txt"
+    },
+    {
+      "url": "https://gitlab.com/VictorLamoine/kicad/-/raw/e84c10c9491734bed2a19f77f78623b51d31aa94/LICENSE",
+      "revision": "e84c10c9491734bed2a19f77f78623b51d31aa94",
+      "path": "sources/esp32-doit-v1/LICENSE",
+      "sha256": "03207411ef61db23bc64ace67c20f1858173467ff6470052f9c9cc6670d4d71a",
+      "runtime_uri": "/models/packages/LICENSE-6.txt"
     }
   ],
   "packages": [
@@ -26270,6 +26277,2545 @@
         "revision": "a9012d8971ef2ea3243ffc9f19a5b4f153d8b334",
         "path": "sources/MCU_Module.kicad_sym",
         "sha256": "9813b5100742e698f724e3f393a06d39487d7641c5bff6d2e7502f4bda3190b4"
+      }
+    },
+    {
+      "id": "esp32-doit-30pin-micro-usb-v1",
+      "generic_type": "esp32_devkit_v1",
+      "library_id": "esp32_devkit_v1_doit:esp32_devkit_v1_doit",
+      "footprint": {
+        "id": "aaff7b6d-2189-5c92-8f0e-5257f2eaacda",
+        "name": "esp32_devkit_v1_doit",
+        "pads": [
+          {
+            "id": "1404133b-47d8-5b94-aca2-a4470911c8d0",
+            "number": "1",
+            "local_position": {
+              "x": -12700000,
+              "y": 0
+            },
+            "size_x_nm": 1524000,
+            "size_y_nm": 1524000,
+            "drill_nm": 1000000,
+            "terminal_number": "1",
+            "shape": "rect",
+            "rotation_degrees": 0,
+            "plated": true,
+            "mask_expansion_nm": null,
+            "paste_enabled": false,
+            "roundrect_ratio": 0.25,
+            "custom_outline": [],
+            "copper_sides": [
+              "top",
+              "bottom"
+            ]
+          },
+          {
+            "id": "b75bd247-da09-5d9a-80c0-b5e1dee870a8",
+            "number": "2",
+            "local_position": {
+              "x": -12700000,
+              "y": 2540000
+            },
+            "size_x_nm": 1524000,
+            "size_y_nm": 1524000,
+            "drill_nm": 1000000,
+            "terminal_number": "2",
+            "shape": "circle",
+            "rotation_degrees": 0,
+            "plated": true,
+            "mask_expansion_nm": null,
+            "paste_enabled": false,
+            "roundrect_ratio": 0.25,
+            "custom_outline": [],
+            "copper_sides": [
+              "top",
+              "bottom"
+            ]
+          },
+          {
+            "id": "95996b50-e794-5902-b3d9-a6ceadf27462",
+            "number": "3",
+            "local_position": {
+              "x": -12700000,
+              "y": 5080000
+            },
+            "size_x_nm": 1524000,
+            "size_y_nm": 1524000,
+            "drill_nm": 1000000,
+            "terminal_number": "3",
+            "shape": "circle",
+            "rotation_degrees": 0,
+            "plated": true,
+            "mask_expansion_nm": null,
+            "paste_enabled": false,
+            "roundrect_ratio": 0.25,
+            "custom_outline": [],
+            "copper_sides": [
+              "top",
+              "bottom"
+            ]
+          },
+          {
+            "id": "9d789b23-d009-5717-8b8d-d7100ff8553e",
+            "number": "4",
+            "local_position": {
+              "x": -12700000,
+              "y": 7620000
+            },
+            "size_x_nm": 1524000,
+            "size_y_nm": 1524000,
+            "drill_nm": 1000000,
+            "terminal_number": "4",
+            "shape": "circle",
+            "rotation_degrees": 0,
+            "plated": true,
+            "mask_expansion_nm": null,
+            "paste_enabled": false,
+            "roundrect_ratio": 0.25,
+            "custom_outline": [],
+            "copper_sides": [
+              "top",
+              "bottom"
+            ]
+          },
+          {
+            "id": "abd67793-a8e7-59d1-872f-980b05d57a17",
+            "number": "5",
+            "local_position": {
+              "x": -12700000,
+              "y": 10160000
+            },
+            "size_x_nm": 1524000,
+            "size_y_nm": 1524000,
+            "drill_nm": 1000000,
+            "terminal_number": "5",
+            "shape": "circle",
+            "rotation_degrees": 0,
+            "plated": true,
+            "mask_expansion_nm": null,
+            "paste_enabled": false,
+            "roundrect_ratio": 0.25,
+            "custom_outline": [],
+            "copper_sides": [
+              "top",
+              "bottom"
+            ]
+          },
+          {
+            "id": "202164c7-c0a8-5abd-9b4f-7533e3dfc2ec",
+            "number": "6",
+            "local_position": {
+              "x": -12700000,
+              "y": 12700000
+            },
+            "size_x_nm": 1524000,
+            "size_y_nm": 1524000,
+            "drill_nm": 1000000,
+            "terminal_number": "6",
+            "shape": "circle",
+            "rotation_degrees": 0,
+            "plated": true,
+            "mask_expansion_nm": null,
+            "paste_enabled": false,
+            "roundrect_ratio": 0.25,
+            "custom_outline": [],
+            "copper_sides": [
+              "top",
+              "bottom"
+            ]
+          },
+          {
+            "id": "fa67c21d-c4da-5edb-9280-93a87f39689a",
+            "number": "7",
+            "local_position": {
+              "x": -12700000,
+              "y": 15240000
+            },
+            "size_x_nm": 1524000,
+            "size_y_nm": 1524000,
+            "drill_nm": 1000000,
+            "terminal_number": "7",
+            "shape": "circle",
+            "rotation_degrees": 0,
+            "plated": true,
+            "mask_expansion_nm": null,
+            "paste_enabled": false,
+            "roundrect_ratio": 0.25,
+            "custom_outline": [],
+            "copper_sides": [
+              "top",
+              "bottom"
+            ]
+          },
+          {
+            "id": "8c3ea1c4-4d38-5ed3-a07c-405698b739e3",
+            "number": "8",
+            "local_position": {
+              "x": -12700000,
+              "y": 17780000
+            },
+            "size_x_nm": 1524000,
+            "size_y_nm": 1524000,
+            "drill_nm": 1000000,
+            "terminal_number": "8",
+            "shape": "circle",
+            "rotation_degrees": 0,
+            "plated": true,
+            "mask_expansion_nm": null,
+            "paste_enabled": false,
+            "roundrect_ratio": 0.25,
+            "custom_outline": [],
+            "copper_sides": [
+              "top",
+              "bottom"
+            ]
+          },
+          {
+            "id": "e94d7cf9-6a8e-5416-9af6-775ce41ce2fd",
+            "number": "9",
+            "local_position": {
+              "x": -12700000,
+              "y": 20320000
+            },
+            "size_x_nm": 1524000,
+            "size_y_nm": 1524000,
+            "drill_nm": 1000000,
+            "terminal_number": "9",
+            "shape": "circle",
+            "rotation_degrees": 0,
+            "plated": true,
+            "mask_expansion_nm": null,
+            "paste_enabled": false,
+            "roundrect_ratio": 0.25,
+            "custom_outline": [],
+            "copper_sides": [
+              "top",
+              "bottom"
+            ]
+          },
+          {
+            "id": "f0117e6a-6389-5ebe-9de0-35435b52231d",
+            "number": "10",
+            "local_position": {
+              "x": -12700000,
+              "y": 22860000
+            },
+            "size_x_nm": 1524000,
+            "size_y_nm": 1524000,
+            "drill_nm": 1000000,
+            "terminal_number": "10",
+            "shape": "circle",
+            "rotation_degrees": 0,
+            "plated": true,
+            "mask_expansion_nm": null,
+            "paste_enabled": false,
+            "roundrect_ratio": 0.25,
+            "custom_outline": [],
+            "copper_sides": [
+              "top",
+              "bottom"
+            ]
+          },
+          {
+            "id": "6b153572-4bf0-5c4f-bd76-920ee7ac2b05",
+            "number": "11",
+            "local_position": {
+              "x": -12700000,
+              "y": 25400000
+            },
+            "size_x_nm": 1524000,
+            "size_y_nm": 1524000,
+            "drill_nm": 1000000,
+            "terminal_number": "11",
+            "shape": "circle",
+            "rotation_degrees": 0,
+            "plated": true,
+            "mask_expansion_nm": null,
+            "paste_enabled": false,
+            "roundrect_ratio": 0.25,
+            "custom_outline": [],
+            "copper_sides": [
+              "top",
+              "bottom"
+            ]
+          },
+          {
+            "id": "6de74d98-ba8d-5e73-acb6-0762ee353924",
+            "number": "12",
+            "local_position": {
+              "x": -12700000,
+              "y": 27940000
+            },
+            "size_x_nm": 1524000,
+            "size_y_nm": 1524000,
+            "drill_nm": 1000000,
+            "terminal_number": "12",
+            "shape": "circle",
+            "rotation_degrees": 0,
+            "plated": true,
+            "mask_expansion_nm": null,
+            "paste_enabled": false,
+            "roundrect_ratio": 0.25,
+            "custom_outline": [],
+            "copper_sides": [
+              "top",
+              "bottom"
+            ]
+          },
+          {
+            "id": "4786544c-345e-54fc-8406-e7547dc0f996",
+            "number": "13",
+            "local_position": {
+              "x": -12700000,
+              "y": 30480000
+            },
+            "size_x_nm": 1524000,
+            "size_y_nm": 1524000,
+            "drill_nm": 1000000,
+            "terminal_number": "13",
+            "shape": "circle",
+            "rotation_degrees": 0,
+            "plated": true,
+            "mask_expansion_nm": null,
+            "paste_enabled": false,
+            "roundrect_ratio": 0.25,
+            "custom_outline": [],
+            "copper_sides": [
+              "top",
+              "bottom"
+            ]
+          },
+          {
+            "id": "6d9cc365-c7f3-515a-925d-e931ff435840",
+            "number": "14",
+            "local_position": {
+              "x": -12700000,
+              "y": 33020000
+            },
+            "size_x_nm": 1524000,
+            "size_y_nm": 1524000,
+            "drill_nm": 1000000,
+            "terminal_number": "14",
+            "shape": "circle",
+            "rotation_degrees": 0,
+            "plated": true,
+            "mask_expansion_nm": null,
+            "paste_enabled": false,
+            "roundrect_ratio": 0.25,
+            "custom_outline": [],
+            "copper_sides": [
+              "top",
+              "bottom"
+            ]
+          },
+          {
+            "id": "63398f45-f8f2-5106-bca8-f8f42076b4c1",
+            "number": "15",
+            "local_position": {
+              "x": -12700000,
+              "y": 35560000
+            },
+            "size_x_nm": 1524000,
+            "size_y_nm": 1524000,
+            "drill_nm": 1000000,
+            "terminal_number": "15",
+            "shape": "circle",
+            "rotation_degrees": 0,
+            "plated": true,
+            "mask_expansion_nm": null,
+            "paste_enabled": false,
+            "roundrect_ratio": 0.25,
+            "custom_outline": [],
+            "copper_sides": [
+              "top",
+              "bottom"
+            ]
+          },
+          {
+            "id": "c1a4c964-806b-57bf-83bc-36c17f844843",
+            "number": "16",
+            "local_position": {
+              "x": 12700000,
+              "y": 35560000
+            },
+            "size_x_nm": 1524000,
+            "size_y_nm": 1524000,
+            "drill_nm": 1000000,
+            "terminal_number": "16",
+            "shape": "circle",
+            "rotation_degrees": 0,
+            "plated": true,
+            "mask_expansion_nm": null,
+            "paste_enabled": false,
+            "roundrect_ratio": 0.25,
+            "custom_outline": [],
+            "copper_sides": [
+              "top",
+              "bottom"
+            ]
+          },
+          {
+            "id": "17f459a9-9235-5aab-85f6-760ed0840e21",
+            "number": "17",
+            "local_position": {
+              "x": 12700000,
+              "y": 33020000
+            },
+            "size_x_nm": 1524000,
+            "size_y_nm": 1524000,
+            "drill_nm": 1000000,
+            "terminal_number": "17",
+            "shape": "circle",
+            "rotation_degrees": 0,
+            "plated": true,
+            "mask_expansion_nm": null,
+            "paste_enabled": false,
+            "roundrect_ratio": 0.25,
+            "custom_outline": [],
+            "copper_sides": [
+              "top",
+              "bottom"
+            ]
+          },
+          {
+            "id": "9b893597-1472-52e3-b5dd-a92c31cddac5",
+            "number": "18",
+            "local_position": {
+              "x": 12700000,
+              "y": 30480000
+            },
+            "size_x_nm": 1524000,
+            "size_y_nm": 1524000,
+            "drill_nm": 1000000,
+            "terminal_number": "18",
+            "shape": "circle",
+            "rotation_degrees": 0,
+            "plated": true,
+            "mask_expansion_nm": null,
+            "paste_enabled": false,
+            "roundrect_ratio": 0.25,
+            "custom_outline": [],
+            "copper_sides": [
+              "top",
+              "bottom"
+            ]
+          },
+          {
+            "id": "8efd50c8-7b33-56e2-be3d-23514f94f8f3",
+            "number": "19",
+            "local_position": {
+              "x": 12700000,
+              "y": 27940000
+            },
+            "size_x_nm": 1524000,
+            "size_y_nm": 1524000,
+            "drill_nm": 1000000,
+            "terminal_number": "19",
+            "shape": "circle",
+            "rotation_degrees": 0,
+            "plated": true,
+            "mask_expansion_nm": null,
+            "paste_enabled": false,
+            "roundrect_ratio": 0.25,
+            "custom_outline": [],
+            "copper_sides": [
+              "top",
+              "bottom"
+            ]
+          },
+          {
+            "id": "ea83e9a2-f069-5b32-b901-8972e800e4d3",
+            "number": "20",
+            "local_position": {
+              "x": 12700000,
+              "y": 25400000
+            },
+            "size_x_nm": 1524000,
+            "size_y_nm": 1524000,
+            "drill_nm": 1000000,
+            "terminal_number": "20",
+            "shape": "circle",
+            "rotation_degrees": 0,
+            "plated": true,
+            "mask_expansion_nm": null,
+            "paste_enabled": false,
+            "roundrect_ratio": 0.25,
+            "custom_outline": [],
+            "copper_sides": [
+              "top",
+              "bottom"
+            ]
+          },
+          {
+            "id": "8b7f04a0-4e72-509e-b3c5-dbd12e3ac6ee",
+            "number": "21",
+            "local_position": {
+              "x": 12700000,
+              "y": 22860000
+            },
+            "size_x_nm": 1524000,
+            "size_y_nm": 1524000,
+            "drill_nm": 1000000,
+            "terminal_number": "21",
+            "shape": "circle",
+            "rotation_degrees": 0,
+            "plated": true,
+            "mask_expansion_nm": null,
+            "paste_enabled": false,
+            "roundrect_ratio": 0.25,
+            "custom_outline": [],
+            "copper_sides": [
+              "top",
+              "bottom"
+            ]
+          },
+          {
+            "id": "270685ee-bc2d-58ac-a96f-5d316e0f0f10",
+            "number": "22",
+            "local_position": {
+              "x": 12700000,
+              "y": 20320000
+            },
+            "size_x_nm": 1524000,
+            "size_y_nm": 1524000,
+            "drill_nm": 1000000,
+            "terminal_number": "22",
+            "shape": "circle",
+            "rotation_degrees": 0,
+            "plated": true,
+            "mask_expansion_nm": null,
+            "paste_enabled": false,
+            "roundrect_ratio": 0.25,
+            "custom_outline": [],
+            "copper_sides": [
+              "top",
+              "bottom"
+            ]
+          },
+          {
+            "id": "0ad9fa8f-606a-5575-a06b-4a02346fcb3e",
+            "number": "23",
+            "local_position": {
+              "x": 12700000,
+              "y": 17780000
+            },
+            "size_x_nm": 1524000,
+            "size_y_nm": 1524000,
+            "drill_nm": 1000000,
+            "terminal_number": "23",
+            "shape": "circle",
+            "rotation_degrees": 0,
+            "plated": true,
+            "mask_expansion_nm": null,
+            "paste_enabled": false,
+            "roundrect_ratio": 0.25,
+            "custom_outline": [],
+            "copper_sides": [
+              "top",
+              "bottom"
+            ]
+          },
+          {
+            "id": "da8fc988-1b0f-5e23-8c03-b846e2aebe50",
+            "number": "24",
+            "local_position": {
+              "x": 12700000,
+              "y": 15240000
+            },
+            "size_x_nm": 1524000,
+            "size_y_nm": 1524000,
+            "drill_nm": 1000000,
+            "terminal_number": "24",
+            "shape": "circle",
+            "rotation_degrees": 0,
+            "plated": true,
+            "mask_expansion_nm": null,
+            "paste_enabled": false,
+            "roundrect_ratio": 0.25,
+            "custom_outline": [],
+            "copper_sides": [
+              "top",
+              "bottom"
+            ]
+          },
+          {
+            "id": "f439bec1-6318-51f0-b295-e1d078b4c1c4",
+            "number": "25",
+            "local_position": {
+              "x": 12700000,
+              "y": 12700000
+            },
+            "size_x_nm": 1524000,
+            "size_y_nm": 1524000,
+            "drill_nm": 1000000,
+            "terminal_number": "25",
+            "shape": "circle",
+            "rotation_degrees": 0,
+            "plated": true,
+            "mask_expansion_nm": null,
+            "paste_enabled": false,
+            "roundrect_ratio": 0.25,
+            "custom_outline": [],
+            "copper_sides": [
+              "top",
+              "bottom"
+            ]
+          },
+          {
+            "id": "23ceb438-3e62-536a-ad27-536518120031",
+            "number": "26",
+            "local_position": {
+              "x": 12700000,
+              "y": 10160000
+            },
+            "size_x_nm": 1524000,
+            "size_y_nm": 1524000,
+            "drill_nm": 1000000,
+            "terminal_number": "26",
+            "shape": "circle",
+            "rotation_degrees": 0,
+            "plated": true,
+            "mask_expansion_nm": null,
+            "paste_enabled": false,
+            "roundrect_ratio": 0.25,
+            "custom_outline": [],
+            "copper_sides": [
+              "top",
+              "bottom"
+            ]
+          },
+          {
+            "id": "1aeb399d-b3b5-52da-9beb-1bebefe0f102",
+            "number": "27",
+            "local_position": {
+              "x": 12700000,
+              "y": 7620000
+            },
+            "size_x_nm": 1524000,
+            "size_y_nm": 1524000,
+            "drill_nm": 1000000,
+            "terminal_number": "27",
+            "shape": "circle",
+            "rotation_degrees": 0,
+            "plated": true,
+            "mask_expansion_nm": null,
+            "paste_enabled": false,
+            "roundrect_ratio": 0.25,
+            "custom_outline": [],
+            "copper_sides": [
+              "top",
+              "bottom"
+            ]
+          },
+          {
+            "id": "187d85ad-d30d-5304-96f4-b7fb3f7055fd",
+            "number": "28",
+            "local_position": {
+              "x": 12700000,
+              "y": 5080000
+            },
+            "size_x_nm": 1524000,
+            "size_y_nm": 1524000,
+            "drill_nm": 1000000,
+            "terminal_number": "28",
+            "shape": "circle",
+            "rotation_degrees": 0,
+            "plated": true,
+            "mask_expansion_nm": null,
+            "paste_enabled": false,
+            "roundrect_ratio": 0.25,
+            "custom_outline": [],
+            "copper_sides": [
+              "top",
+              "bottom"
+            ]
+          },
+          {
+            "id": "9187633c-26d6-5aef-93d6-bb575f0e83d9",
+            "number": "29",
+            "local_position": {
+              "x": 12700000,
+              "y": 2540000
+            },
+            "size_x_nm": 1524000,
+            "size_y_nm": 1524000,
+            "drill_nm": 1000000,
+            "terminal_number": "29",
+            "shape": "circle",
+            "rotation_degrees": 0,
+            "plated": true,
+            "mask_expansion_nm": null,
+            "paste_enabled": false,
+            "roundrect_ratio": 0.25,
+            "custom_outline": [],
+            "copper_sides": [
+              "top",
+              "bottom"
+            ]
+          },
+          {
+            "id": "61bf58ea-b226-5e1e-9f6d-35cbf76b20bf",
+            "number": "30",
+            "local_position": {
+              "x": 12700000,
+              "y": 0
+            },
+            "size_x_nm": 1524000,
+            "size_y_nm": 1524000,
+            "drill_nm": 1000000,
+            "terminal_number": "30",
+            "shape": "circle",
+            "rotation_degrees": 0,
+            "plated": true,
+            "mask_expansion_nm": null,
+            "paste_enabled": false,
+            "roundrect_ratio": 0.25,
+            "custom_outline": [],
+            "copper_sides": [
+              "top",
+              "bottom"
+            ]
+          }
+        ],
+        "courtyard": null,
+        "version": 3,
+        "display_name": "esp32_devkit_v1_doit:esp32_devkit_v1_doit",
+        "graphics": [
+          {
+            "kind": "text",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 0,
+                "y": 10470000
+              }
+            ],
+            "stroke_width_nm": 150000,
+            "text": "${REFERENCE}",
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "text",
+            "layer": "fabrication",
+            "points": [
+              {
+                "x": 0,
+                "y": 8700000
+              }
+            ],
+            "stroke_width_nm": 150000,
+            "text": "${VALUE}",
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "circle",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -11700000,
+                "y": -4040000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": 1500000,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "circle",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 11700000,
+                "y": -4040000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": 1500000,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 14000000,
+                "y": 43460000
+              },
+              {
+                "x": 14000000,
+                "y": -4040000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -14000000,
+                "y": -4040000
+              },
+              {
+                "x": -14000000,
+                "y": 43460000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -12000000,
+                "y": 45460000
+              },
+              {
+                "x": 12000000,
+                "y": 45460000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -12000000,
+                "y": -6040000
+              },
+              {
+                "x": 12000000,
+                "y": -6040000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "circle",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -11700000,
+                "y": 43460000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": 1500000,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "circle",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 11700000,
+                "y": 43460000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": 1500000,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -4000000,
+                "y": 39460000
+              },
+              {
+                "x": -4000000,
+                "y": 45460000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 4000000,
+                "y": 39460000
+              },
+              {
+                "x": 4000000,
+                "y": 45460000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -4000000,
+                "y": 39460000
+              },
+              {
+                "x": 4000000,
+                "y": 39460000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -8890000,
+                "y": -4770000
+              },
+              {
+                "x": 8890000,
+                "y": -4770000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 8890000,
+                "y": -4770000
+              },
+              {
+                "x": 8890000,
+                "y": 310000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 8890000,
+                "y": 310000
+              },
+              {
+                "x": -8890000,
+                "y": 310000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -8890000,
+                "y": 310000
+              },
+              {
+                "x": -8890000,
+                "y": -4770000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -7620000,
+                "y": -452000
+              },
+              {
+                "x": -7620000,
+                "y": -4008000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -7620000,
+                "y": -4008000
+              },
+              {
+                "x": -5080000,
+                "y": -4008000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -5080000,
+                "y": -4008000
+              },
+              {
+                "x": -5080000,
+                "y": -1976000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -5080000,
+                "y": -1976000
+              },
+              {
+                "x": -2540000,
+                "y": -1976000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -2540000,
+                "y": -1976000
+              },
+              {
+                "x": -2540000,
+                "y": -4008000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -2540000,
+                "y": -4008000
+              },
+              {
+                "x": 0,
+                "y": -4008000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 0,
+                "y": -4008000
+              },
+              {
+                "x": 0,
+                "y": -1976000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 0,
+                "y": -1976000
+              },
+              {
+                "x": 2540000,
+                "y": -1976000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 2540000,
+                "y": -1976000
+              },
+              {
+                "x": 2540000,
+                "y": -4008000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 2540000,
+                "y": -4008000
+              },
+              {
+                "x": 7620000,
+                "y": -4008000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 7620000,
+                "y": -4008000
+              },
+              {
+                "x": 7620000,
+                "y": -452000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 5080000,
+                "y": -4008000
+              },
+              {
+                "x": 5080000,
+                "y": -452000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -7500000,
+                "y": 960000
+              },
+              {
+                "x": 7500000,
+                "y": 960000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 7500000,
+                "y": 960000
+              },
+              {
+                "x": 7500000,
+                "y": 18960000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 7500000,
+                "y": 18960000
+              },
+              {
+                "x": -7500000,
+                "y": 18960000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -7500000,
+                "y": 18960000
+              },
+              {
+                "x": -7500000,
+                "y": 960000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "circle",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -5080000,
+                "y": 16820000
+              }
+            ],
+            "stroke_width_nm": 800000,
+            "text": null,
+            "radius_nm": 400000,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 6350000,
+                "y": 40950000
+              },
+              {
+                "x": 8890000,
+                "y": 40950000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 8890000,
+                "y": 40950000
+              },
+              {
+                "x": 8890000,
+                "y": 44760000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 8890000,
+                "y": 44760000
+              },
+              {
+                "x": 6350000,
+                "y": 44760000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 6350000,
+                "y": 44760000
+              },
+              {
+                "x": 6350000,
+                "y": 40950000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -6350000,
+                "y": 44760000
+              },
+              {
+                "x": -8890000,
+                "y": 44760000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -8890000,
+                "y": 44760000
+              },
+              {
+                "x": -8890000,
+                "y": 40950000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -8890000,
+                "y": 40950000
+              },
+              {
+                "x": -6350000,
+                "y": 40950000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -6350000,
+                "y": 40950000
+              },
+              {
+                "x": -6350000,
+                "y": 44760000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "circle",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -7620000,
+                "y": 42855000
+              }
+            ],
+            "stroke_width_nm": 1000000,
+            "text": null,
+            "radius_nm": 300000,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "circle",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 7620000,
+                "y": 42855000
+              }
+            ],
+            "stroke_width_nm": 1000000,
+            "text": null,
+            "radius_nm": 300000,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "text",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 0,
+                "y": 43490000
+              }
+            ],
+            "stroke_width_nm": 150000,
+            "text": "USB",
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "text",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 7620000,
+                "y": 39680000
+              }
+            ],
+            "stroke_width_nm": 150000,
+            "text": "Boot",
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "text",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -7620000,
+                "y": 39680000
+              }
+            ],
+            "stroke_width_nm": 150000,
+            "text": "Enable",
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 14000000,
+                "y": -4040000
+              },
+              {
+                "x": 13961571,
+                "y": -4430181
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 13961571,
+                "y": -4430181
+              },
+              {
+                "x": 13847759,
+                "y": -4805367
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 13847759,
+                "y": -4805367
+              },
+              {
+                "x": 13662940,
+                "y": -5151141
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 13662940,
+                "y": -5151141
+              },
+              {
+                "x": 13414214,
+                "y": -5454214
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 13414214,
+                "y": -5454214
+              },
+              {
+                "x": 13111141,
+                "y": -5702940
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 13111141,
+                "y": -5702940
+              },
+              {
+                "x": 12765367,
+                "y": -5887759
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 12765367,
+                "y": -5887759
+              },
+              {
+                "x": 12390181,
+                "y": -6001571
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 12390181,
+                "y": -6001571
+              },
+              {
+                "x": 12000000,
+                "y": -6040000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -12000000,
+                "y": -6040000
+              },
+              {
+                "x": -12390181,
+                "y": -6001571
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -12390181,
+                "y": -6001571
+              },
+              {
+                "x": -12765367,
+                "y": -5887759
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -12765367,
+                "y": -5887759
+              },
+              {
+                "x": -13111141,
+                "y": -5702940
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -13111141,
+                "y": -5702940
+              },
+              {
+                "x": -13414214,
+                "y": -5454214
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -13414214,
+                "y": -5454214
+              },
+              {
+                "x": -13662940,
+                "y": -5151141
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -13662940,
+                "y": -5151141
+              },
+              {
+                "x": -13847759,
+                "y": -4805367
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -13847759,
+                "y": -4805367
+              },
+              {
+                "x": -13961571,
+                "y": -4430181
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -13961571,
+                "y": -4430181
+              },
+              {
+                "x": -14000000,
+                "y": -4040000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -14000000,
+                "y": 43460000
+              },
+              {
+                "x": -13961571,
+                "y": 43850181
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -13961571,
+                "y": 43850181
+              },
+              {
+                "x": -13847759,
+                "y": 44225367
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -13847759,
+                "y": 44225367
+              },
+              {
+                "x": -13662940,
+                "y": 44571141
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -13662940,
+                "y": 44571141
+              },
+              {
+                "x": -13414214,
+                "y": 44874214
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -13414214,
+                "y": 44874214
+              },
+              {
+                "x": -13111141,
+                "y": 45122940
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -13111141,
+                "y": 45122940
+              },
+              {
+                "x": -12765367,
+                "y": 45307759
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -12765367,
+                "y": 45307759
+              },
+              {
+                "x": -12390181,
+                "y": 45421571
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": -12390181,
+                "y": 45421571
+              },
+              {
+                "x": -12000000,
+                "y": 45460000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 12000000,
+                "y": 45460000
+              },
+              {
+                "x": 12390181,
+                "y": 45421571
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 12390181,
+                "y": 45421571
+              },
+              {
+                "x": 12765367,
+                "y": 45307759
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 12765367,
+                "y": 45307759
+              },
+              {
+                "x": 13111141,
+                "y": 45122940
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 13111141,
+                "y": 45122940
+              },
+              {
+                "x": 13414214,
+                "y": 44874214
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 13414214,
+                "y": 44874214
+              },
+              {
+                "x": 13662940,
+                "y": 44571141
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 13662940,
+                "y": 44571141
+              },
+              {
+                "x": 13847759,
+                "y": 44225367
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 13847759,
+                "y": 44225367
+              },
+              {
+                "x": 13961571,
+                "y": 43850181
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          },
+          {
+            "kind": "line",
+            "layer": "silkscreen",
+            "points": [
+              {
+                "x": 13961571,
+                "y": 43850181
+              },
+              {
+                "x": 14000000,
+                "y": 43460000
+              }
+            ],
+            "stroke_width_nm": 120000,
+            "text": null,
+            "radius_nm": null,
+            "rotation_degrees": 0,
+            "text_size_nm": 1000000,
+            "hidden": false
+          }
+        ],
+        "body_outline": null,
+        "source_url": "https://gitlab.com/VictorLamoine/kicad/-/raw/e84c10c9491734bed2a19f77f78623b51d31aa94/footprints/esp32_devkit_v1_doit.pretty/esp32_devkit_v1_doit.kicad_mod",
+        "source_type": "kicad",
+        "license": "BSD-3-Clause-Attribution",
+        "attribution": "Victor Lamoine. This product includes software developed by Victor Lamoine.",
+        "models": [
+          {
+            "id": "esp32-doit-30pin-micro-usb-v1-0",
+            "version": 1,
+            "format": "glb",
+            "uri": "/models/packages/esp32-doit-30pin-micro-usb-v1-0.glb",
+            "sha256": "80b1429c436f7948adcc5c788e3b3a91b9993c81ddb2e29e18cfe6d6a3307b72",
+            "translation_mm": [
+              0,
+              0,
+              0
+            ],
+            "rotation_deg": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ],
+            "source_url": "https://gitlab.com/VictorLamoine/kicad/-/raw/e84c10c9491734bed2a19f77f78623b51d31aa94/packages3d/esp32_devkit_v1_doit.3dshapes/esp32_devkit_v1_doit.step",
+            "source_type": "third_party",
+            "license": "BSD-3-Clause-Attribution AND (CC-BY-SA-4.0 WITH KiCad-libraries-exception)",
+            "attribution": "Victor Lamoine; KiCad library contributors. This product includes software developed by Victor Lamoine."
+          }
+        ]
+      },
+      "footprint_source": {
+        "url": "https://gitlab.com/VictorLamoine/kicad/-/raw/e84c10c9491734bed2a19f77f78623b51d31aa94/footprints/esp32_devkit_v1_doit.pretty/esp32_devkit_v1_doit.kicad_mod",
+        "revision": "e84c10c9491734bed2a19f77f78623b51d31aa94",
+        "path": "sources/esp32-doit-v1/esp32.kicad_mod",
+        "sha256": "f38bb19e24200c4ca9eb04fc1a93580064eac097f96ac8f8ada5144b09d3ff7b"
+      },
+      "symbol_source": {
+        "url": "https://gitlab.com/VictorLamoine/kicad/-/raw/e84c10c9491734bed2a19f77f78623b51d31aa94/symbols/esp32_devkit_v1_doit.lib",
+        "revision": "e84c10c9491734bed2a19f77f78623b51d31aa94",
+        "path": "sources/esp32-doit-v1/esp32.lib",
+        "sha256": "b97a625de19c71b7df5e21258ab0105b73a0e643b9766870f379b3762c64b3d5"
+      },
+      "models": [
+        {
+          "id": "esp32-doit-30pin-micro-usb-v1-0",
+          "source": {
+            "url": "https://gitlab.com/VictorLamoine/kicad/-/raw/e84c10c9491734bed2a19f77f78623b51d31aa94/packages3d/esp32_devkit_v1_doit.3dshapes/esp32_devkit_v1_doit.step",
+            "revision": "e84c10c9491734bed2a19f77f78623b51d31aa94",
+            "path": "sources/esp32-doit-v1/carrier.step",
+            "sha256": "aea8a82d51a75954b112e86fefb9d20452b7ea9a8dbe23b46d127ee2b57f0c90",
+            "converted_path": "sources/esp32-doit-v1/assembly.wrl",
+            "converted_sha256": "5e9123038238804f30b88448f21e55c768460a86de4d0ffff81e4d5f1b9c3bfe"
+          },
+          "translation_mm": [
+            0,
+            0,
+            0
+          ],
+          "rotation_deg": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "license": "BSD-3-Clause-Attribution AND (CC-BY-SA-4.0 WITH KiCad-libraries-exception)",
+          "attribution": "Victor Lamoine; KiCad library contributors. This product includes software developed by Victor Lamoine.",
+          "runtime": {
+            "id": "esp32-doit-30pin-micro-usb-v1-0",
+            "version": 1,
+            "format": "glb",
+            "uri": "/models/packages/esp32-doit-30pin-micro-usb-v1-0.glb",
+            "sha256": "80b1429c436f7948adcc5c788e3b3a91b9993c81ddb2e29e18cfe6d6a3307b72",
+            "translation_mm": [
+              0,
+              0,
+              0
+            ],
+            "rotation_deg": [
+              0,
+              0,
+              0
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ],
+            "source_url": "https://gitlab.com/VictorLamoine/kicad/-/raw/e84c10c9491734bed2a19f77f78623b51d31aa94/packages3d/esp32_devkit_v1_doit.3dshapes/esp32_devkit_v1_doit.step",
+            "source_type": "third_party",
+            "license": "BSD-3-Clause-Attribution AND (CC-BY-SA-4.0 WITH KiCad-libraries-exception)",
+            "attribution": "Victor Lamoine; KiCad library contributors. This product includes software developed by Victor Lamoine."
+          },
+          "bounds_mm": [
+            [
+              -13.969999999999999,
+              -6.000000166893005,
+              -6.039479970931913
+            ],
+            [
+              14.030001182556152,
+              45.76974113225901,
+              7.099993677138523
+            ]
+          ],
+          "bytes": 5353700
+        }
+      ],
+      "assembly_sources": [
+        {
+          "url": "https://gitlab.com/VictorLamoine/kicad/-/raw/e84c10c9491734bed2a19f77f78623b51d31aa94/packages3d/esp32_devkit_v1_doit.3dshapes/esp32_devkit_v1_doit.step",
+          "revision": "e84c10c9491734bed2a19f77f78623b51d31aa94",
+          "path": "sources/esp32-doit-v1/carrier.step",
+          "sha256": "aea8a82d51a75954b112e86fefb9d20452b7ea9a8dbe23b46d127ee2b57f0c90",
+          "converted_path": "sources/esp32-doit-v1/carrier.wrl",
+          "converted_sha256": "3e6ef8628aa3171dbc56231c8fbc171f2ff0d8af4c4c0a3252847c7929947681",
+          "license": "BSD-3-Clause-Attribution",
+          "attribution": "Victor Lamoine"
+        },
+        {
+          "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/d5db5cea003fe2b4b1c9b145f5fcbd5fdb48f8ca/Button_Switch_SMD.3dshapes/SW_SPST_B3U-1000P-B.wrl",
+          "revision": "d5db5cea003fe2b4b1c9b145f5fcbd5fdb48f8ca",
+          "path": "sources/esp32-doit-v1/Button_Switch_SMD.3dshapes/SW_SPST_B3U-1000P-B.wrl",
+          "sha256": "d7bb2cd49ff49d4a2fb20d052a384cde940a594066209bf8bf644ade52df0726",
+          "license": "CC-BY-SA-4.0 WITH KiCad-libraries-exception",
+          "attribution": "KiCad library contributors"
+        },
+        {
+          "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/d5db5cea003fe2b4b1c9b145f5fcbd5fdb48f8ca/Connector_PinHeader_2.54mm.3dshapes/PinHeader_1x15_P2.54mm_Vertical.wrl",
+          "revision": "d5db5cea003fe2b4b1c9b145f5fcbd5fdb48f8ca",
+          "path": "sources/esp32-doit-v1/Connector_PinHeader_2.54mm.3dshapes/PinHeader_1x15_P2.54mm_Vertical.wrl",
+          "sha256": "aee35af38989257848ebcef0a8f7f74242d301d60d057b0e05d8d20a105e1caf",
+          "license": "CC-BY-SA-4.0 WITH KiCad-libraries-exception",
+          "attribution": "KiCad library contributors"
+        },
+        {
+          "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/d5db5cea003fe2b4b1c9b145f5fcbd5fdb48f8ca/Connector_USB.3dshapes/USB_Micro-B_Molex_47346-0001.wrl",
+          "revision": "d5db5cea003fe2b4b1c9b145f5fcbd5fdb48f8ca",
+          "path": "sources/esp32-doit-v1/Connector_USB.3dshapes/USB_Micro-B_Molex_47346-0001.wrl",
+          "sha256": "7ad5e269c357dbc43efc1f2141850a9b705d8b7ff2656351cbeeecbcbbe6d03f",
+          "license": "CC-BY-SA-4.0 WITH KiCad-libraries-exception",
+          "attribution": "KiCad library contributors"
+        },
+        {
+          "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/d5db5cea003fe2b4b1c9b145f5fcbd5fdb48f8ca/LED_SMD.3dshapes/LED_1206_3216Metric.wrl",
+          "revision": "d5db5cea003fe2b4b1c9b145f5fcbd5fdb48f8ca",
+          "path": "sources/esp32-doit-v1/LED_SMD.3dshapes/LED_1206_3216Metric.wrl",
+          "sha256": "d29b0db84d8d6252d83a5edaa1aac929ec8920e7a505193fa9409a9401163ea1",
+          "license": "CC-BY-SA-4.0 WITH KiCad-libraries-exception",
+          "attribution": "KiCad library contributors"
+        },
+        {
+          "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/d5db5cea003fe2b4b1c9b145f5fcbd5fdb48f8ca/Capacitor_Tantalum_SMD.3dshapes/CP_EIA-2012-15_AVX-P.wrl",
+          "revision": "d5db5cea003fe2b4b1c9b145f5fcbd5fdb48f8ca",
+          "path": "sources/esp32-doit-v1/Capacitor_Tantalum_SMD.3dshapes/CP_EIA-2012-15_AVX-P.wrl",
+          "sha256": "2204b43b445f78f101dc1446d9d36ea7448e4cdcc27dc814af34828170205b4d",
+          "license": "CC-BY-SA-4.0 WITH KiCad-libraries-exception",
+          "attribution": "KiCad library contributors"
+        },
+        {
+          "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/d5db5cea003fe2b4b1c9b145f5fcbd5fdb48f8ca/Package_TO_SOT_SMD.3dshapes/SOT-223.wrl",
+          "revision": "d5db5cea003fe2b4b1c9b145f5fcbd5fdb48f8ca",
+          "path": "sources/esp32-doit-v1/Package_TO_SOT_SMD.3dshapes/SOT-223.wrl",
+          "sha256": "adce3dcc852de8acd2c9b8273dadd095f7567509e51f1408cfce124f91c4e9f1",
+          "license": "CC-BY-SA-4.0 WITH KiCad-libraries-exception",
+          "attribution": "KiCad library contributors"
+        },
+        {
+          "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/d5db5cea003fe2b4b1c9b145f5fcbd5fdb48f8ca/Resistor_SMD.3dshapes/R_0603_1608Metric.wrl",
+          "revision": "d5db5cea003fe2b4b1c9b145f5fcbd5fdb48f8ca",
+          "path": "sources/esp32-doit-v1/Resistor_SMD.3dshapes/R_0603_1608Metric.wrl",
+          "sha256": "eadfec9e71c67b1dd3910c72b45d811a06f0ab5397d0609354b10e9a3a4c1fdd",
+          "license": "CC-BY-SA-4.0 WITH KiCad-libraries-exception",
+          "attribution": "KiCad library contributors"
+        },
+        {
+          "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/d5db5cea003fe2b4b1c9b145f5fcbd5fdb48f8ca/Package_TO_SOT_SMD.3dshapes/SOT-23.wrl",
+          "revision": "d5db5cea003fe2b4b1c9b145f5fcbd5fdb48f8ca",
+          "path": "sources/esp32-doit-v1/Package_TO_SOT_SMD.3dshapes/SOT-23.wrl",
+          "sha256": "4a113d4d6a5f3b22024559dc16d03361e7d8154db3dc74fcd7d6736091a0bda7",
+          "license": "CC-BY-SA-4.0 WITH KiCad-libraries-exception",
+          "attribution": "KiCad library contributors"
+        },
+        {
+          "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/d5db5cea003fe2b4b1c9b145f5fcbd5fdb48f8ca/Capacitor_SMD.3dshapes/C_0603_1608Metric.wrl",
+          "revision": "d5db5cea003fe2b4b1c9b145f5fcbd5fdb48f8ca",
+          "path": "sources/esp32-doit-v1/Capacitor_SMD.3dshapes/C_0603_1608Metric.wrl",
+          "sha256": "d8b095ab562bf44b3a6bcb4059c87775c51b7c5672480f3b2fdc796f165c8505",
+          "license": "CC-BY-SA-4.0 WITH KiCad-libraries-exception",
+          "attribution": "KiCad library contributors"
+        },
+        {
+          "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/d5db5cea003fe2b4b1c9b145f5fcbd5fdb48f8ca/Diode_SMD.3dshapes/D_0603_1608Metric.wrl",
+          "revision": "d5db5cea003fe2b4b1c9b145f5fcbd5fdb48f8ca",
+          "path": "sources/esp32-doit-v1/Diode_SMD.3dshapes/D_0603_1608Metric.wrl",
+          "sha256": "8405c0717193eac72166b50348beb27d3cb135397d5d568f84d22b4fb834fb50",
+          "license": "CC-BY-SA-4.0 WITH KiCad-libraries-exception",
+          "attribution": "KiCad library contributors"
+        },
+        {
+          "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/d5db5cea003fe2b4b1c9b145f5fcbd5fdb48f8ca/Package_DFN_QFN.3dshapes/QFN-28-1EP_5x5mm_P0.5mm_EP3.35x3.35mm.wrl",
+          "revision": "d5db5cea003fe2b4b1c9b145f5fcbd5fdb48f8ca",
+          "path": "sources/esp32-doit-v1/Package_DFN_QFN.3dshapes/QFN-28-1EP_5x5mm_P0.5mm_EP3.35x3.35mm.wrl",
+          "sha256": "c5ce406ce94ba4f8a3850685b86d337cb29939afb114706514e92088aad1b4d7",
+          "license": "CC-BY-SA-4.0 WITH KiCad-libraries-exception",
+          "attribution": "KiCad library contributors"
+        },
+        {
+          "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/d5db5cea003fe2b4b1c9b145f5fcbd5fdb48f8ca/RF_Module.3dshapes/ESP32-WROOM-32.wrl",
+          "revision": "d5db5cea003fe2b4b1c9b145f5fcbd5fdb48f8ca",
+          "path": "sources/esp32-doit-v1/RF_Module.3dshapes/ESP32-WROOM-32.wrl",
+          "sha256": "0a8a7fef1cc34722f4f30bada70c9a928febc4c90804dea15dde18d7aa6e3d65",
+          "license": "CC-BY-SA-4.0 WITH KiCad-libraries-exception",
+          "attribution": "KiCad library contributors"
+        }
+      ],
+      "documentation_source": {
+        "url": "https://gitlab.com/VictorLamoine/kicad/-/raw/e84c10c9491734bed2a19f77f78623b51d31aa94/documentation/esp32_devkit_v1_doit/README.md",
+        "revision": "e84c10c9491734bed2a19f77f78623b51d31aa94",
+        "path": "sources/esp32-doit-v1/README.md",
+        "sha256": "48af8b7192214c70141c9f2e79a365325f3e4a614882c4f65117c8d83cba731e"
+      },
+      "assembly_notes": "Thirty source model placements retained. Carrier STEP tessellated at 0.02 mm with explicit black PCB material. Micro-USB; 25.4 mm row spacing; 2.54 mm pitch. Host drills enlarged from 0.762 to 1.0 mm to fit the 0.64 mm square header pins; original 1.524 mm pads retained. Module mounting holes are graphics, not holes in the host PCB.",
+      "pin_names": {
+        "1": "EN",
+        "2": "GPIO36/VP",
+        "3": "GPIO39/VN",
+        "4": "GPIO34",
+        "5": "GPIO35",
+        "6": "GPIO32",
+        "7": "GPIO33",
+        "8": "GPIO25",
+        "9": "GPIO26",
+        "10": "GPIO27",
+        "11": "GPIO14",
+        "12": "GPIO12",
+        "13": "GPIO13",
+        "14": "GND",
+        "15": "VIN",
+        "16": "3V3",
+        "17": "GND",
+        "18": "GPIO15",
+        "19": "GPIO2",
+        "20": "GPIO4",
+        "21": "GPIO16",
+        "22": "GPIO17",
+        "23": "GPIO5",
+        "24": "GPIO18",
+        "25": "GPIO19",
+        "26": "GPIO21",
+        "27": "GPIO3/RX0",
+        "28": "GPIO1/TX0",
+        "29": "GPIO22",
+        "30": "GPIO23"
+      },
+      "pin_types": {
+        "1": "input",
+        "2": "input",
+        "3": "input",
+        "4": "input",
+        "5": "input",
+        "6": "bidirectional",
+        "7": "bidirectional",
+        "8": "bidirectional",
+        "9": "bidirectional",
+        "10": "bidirectional",
+        "11": "bidirectional",
+        "12": "bidirectional",
+        "13": "bidirectional",
+        "14": "power_in",
+        "15": "power_in",
+        "16": "power_in",
+        "17": "power_in",
+        "18": "bidirectional",
+        "19": "bidirectional",
+        "20": "bidirectional",
+        "21": "bidirectional",
+        "22": "bidirectional",
+        "23": "bidirectional",
+        "24": "bidirectional",
+        "25": "bidirectional",
+        "26": "bidirectional",
+        "27": "bidirectional",
+        "28": "bidirectional",
+        "29": "bidirectional",
+        "30": "bidirectional"
+      },
+      "license": "BSD-3-Clause-Attribution",
+      "attribution": "Victor Lamoine. This product includes software developed by Victor Lamoine.",
+      "component_metadata": {
+        "manufacturer": "DOIT",
+        "name": "ESP32 DOIT DevKit V1 (30-pin Micro-USB)",
+        "model": "ESP32 DOIT DevKit V1 (30-pin Micro-USB)",
+        "default_value": "ESP32 DevKit V1 (30-pin Micro-USB)"
       }
     }
   ]

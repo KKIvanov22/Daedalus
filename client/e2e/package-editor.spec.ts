@@ -224,3 +224,55 @@ test("embedded KiCad packages retain their geometry and models through import an
   expect(saved.board.terminals.filter(item => item.component_id === bottom.id)[1].position).toEqual({ x: 32_380_000, y: 20_000_000 });
   expect(errors).toEqual([]);
 });
+
+test("DOIT 30-pin Micro-USB packages load once and preserve their physical pins on both sides", async ({ page }) => {
+  const { path } = await packageBoard(page), projectId = path.split("/")[2];
+  const headers = { Origin: new URL(test.info().project.use.baseURL as string).origin };
+  const response = await page.request.post(`/api/projects/${projectId}/boards`, { headers, data: { name: "DOIT Micro-USB mechanical QA", width_nm: 160_000_000, height_nm: 100_000_000 } });
+  expect(response.status()).toBe(201);
+  const boardId = (await response.json()).board_id;
+  const initial: BoardEnvelope = await (await page.request.get(`/api/boards/${boardId}`)).json();
+  const definition = initial.board.component_definitions.find(item => item.generic_type === "esp32_devkit_v1")!;
+  const footprint = initial.board.footprint_definitions.find(item => item.name === "esp32_devkit_v1_through_hole")!;
+  expect(definition.name).toContain("30-pin Micro-USB");
+  expect(footprint.pads).toHaveLength(30);
+  expect(footprint.models?.[0].uri).toContain("esp32-doit-30pin-micro-usb");
+  const operations: PcbOperation[] = ["top", "bottom"].map((side, i) => ({ operation_id: randomUUID(), operation_version: 1, type: "place_component", payload: {
+    component_id: randomUUID(), definition_id: definition.id, footprint_id: footprint.id, reference: `U${i + 1}`, value: definition.default_value,
+    position: { x: (i ? 110 : 40) * 1_000_000, y: 20_000_000 }, side,
+    terminal_ids: Object.fromEntries(footprint.pads!.map(pad => [pad.id, randomUUID()])),
+  } }));
+  const committed = await page.request.post(`/api/boards/${boardId}/commits`, { headers, data: { base_revision_id: initial.revision_id, client_commit_id: randomUUID(), operations } });
+  expect(committed.status()).toBe(201);
+  const before: BoardEnvelope = await (await page.request.get(`/api/boards/${boardId}`)).json();
+  const errors: string[] = [], requests: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("request", request => { if (request.url().includes("/models/packages/esp32-doit-30pin-micro-usb")) requests.push(request.url()); });
+  await page.goto(`/projects/${projectId}/boards/${boardId}`);
+  await page.screenshot({ path: test.info().outputPath("doit-30pin-2d.png") });
+  await page.getByRole("button", { name: "3D view", exact: true }).click();
+  await expect(page.locator(".pcb-three-view canvas")).toBeVisible();
+  await expect.poll(() => requests.length).toBe(1);
+  await expect(page.getByText(/Loading \d+ model/)).toHaveCount(0);
+  await expect(page.getByText(/model\(s\) unavailable/)).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath("doit-30pin-3d-top.png") });
+  const bounds = (await page.locator(".pcb-three-view canvas").boundingBox())!;
+  await page.mouse.move(bounds.x + 30, bounds.y + bounds.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + 30, bounds.y + bounds.height - 30, { steps: 20 });
+  await page.mouse.up();
+  await page.screenshot({ path: test.info().outputPath("doit-30pin-3d-orbit.png") });
+  await page.getByRole("button", { name: "2D view", exact: true }).click();
+  const bottom = before.board.components.find(item => item.side === "bottom")!;
+  await page.getByLabel("Selected component", { exact: true }).selectOption(bottom.id);
+  await expect(page.getByLabel("Package information")).toContainText("Victor Lamoine");
+  await page.getByRole("button", { name: "Rotate 90°", exact: true }).click();
+  await page.getByRole("button", { name: /^Save [1-9]/ }).click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+  await page.reload();
+  const saved: BoardEnvelope = await (await page.request.get(`/api/boards/${boardId}`)).json();
+  expect(saved.board.footprint_definitions).toEqual(before.board.footprint_definitions);
+  expect(saved.board.components.find(item => item.id === bottom.id)).toMatchObject({ side: "bottom", rotation_degrees: 90 });
+  expect(saved.board.terminals.map(item => item.id)).toEqual(before.board.terminals.map(item => item.id));
+  expect(errors).toEqual([]);
+});

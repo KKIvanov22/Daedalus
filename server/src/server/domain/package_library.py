@@ -51,9 +51,18 @@ def verified_library(definitions: list[ComponentDefinition], footprints: list[Fo
                 # Electrical identities follow authoritative physical pin numbering.
                 electrical_type = PinElectricalType.GROUND if name in {"GND", "AGND"} else PinElectricalType(package["pin_types"][old_pin.number])
                 capabilities = semantic_pin.capabilities or (("reset",) if "RESET" in name else ("gpio",))
-            pins.append(replace(semantic_pin, number=old_pin.number, id=uuid.uuid5(definition_id, f"pin:{old_pin.number}"), name=name, electrical_type=electrical_type, pad_number=old_pin.number, capabilities=capabilities))
+            aliases = semantic_pin.aliases
+            if definition.generic_type == "esp32_devkit_v1":
+                # The placeholder omitted GPIO13/GPIO15 and added GPIO0. Do not
+                # inherit an unrelated old pin's aliases or power capabilities.
+                aliases = (name.removeprefix("GPIO"),) if name.startswith("GPIO") else ()
+                capabilities = ("ground",) if name == "GND" else ("power",) if name in {"VIN", "3V3"} else ("reset",) if name == "EN" else semantic_pin.capabilities if name == semantic_pin.name else ("gpio",)
+            pins.append(replace(semantic_pin, number=old_pin.number, id=uuid.uuid5(definition_id, f"pin:{old_pin.number}"), name=name, electrical_type=electrical_type, pad_number=old_pin.number, capabilities=capabilities, aliases=aliases))
+        metadata = package.get("component_metadata", {})
+        if set(metadata) - {"manufacturer", "name", "model", "default_value"}:
+            raise ValueError("Unsupported verified component metadata")
         updated_definitions.append(replace(definition, id=definition_id, pins=tuple(pins), version=footprint.version, footprint_version=footprint.version,
             asset_3d=None, source_url=package["footprint_source"]["url"], source_license=package["license"], source_attribution=package["attribution"],
-            description=f"{package['library_id']}. Pin numbering follows this package; verify the selected device's datasheet."))
+            description=f"{package['library_id']}. Pin numbering follows this package; verify the selected device's datasheet.", **metadata))
         updated_footprints.append(footprint)
     return updated_definitions, updated_footprints

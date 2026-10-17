@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from math import hypot, isfinite
+from math import cos, hypot, isfinite, radians, sin
 from shapely import union_all
 from shapely.geometry import Point, Polygon as ShapePolygon, box
 
@@ -172,7 +172,20 @@ def footprint_from_tree(tree: list[object], namespace: uuid.UUID, copper_layers:
             center, end = _point(_one(node, "center")), _point(_one(node, "end"))
             graphics.append(FootprintGraphic(FootprintGraphicKind.CIRCLE, layer, (center,), width_nm, radius_nm=round(hypot(end.x - center.x, end.y - center.y))))
         elif kind == "fp_arc":
-            points = arc_polyline(_point(_one(node, "start")), _point(_one(node, "mid")), _point(_one(node, "end")), max_chord_error_nm=CHORD_ERROR_NM, max_segments=512)
+            if _one(node, "mid") is None and (angle_node := _one(node, "angle")):
+                # Legacy arcs store center/start/sweep. Unlike pad angles, the
+                # old arc sweep has the usual sign in the downward Y axis.
+                center, start = _point(_one(node, "start")), _point(_one(node, "end"))
+                sweep = float(str(angle_node[1]))
+                if not isfinite(sweep) or not 0 < abs(sweep) < 360:
+                    raise KicadImportError("Unsupported legacy footprint arc sweep")
+                def arc_point(fraction: float) -> Point2D:
+                    angle = radians(sweep * fraction)
+                    x, y = start.x - center.x, start.y - center.y
+                    return Point2D(center.x + round(x * cos(angle) - y * sin(angle)), center.y + round(x * sin(angle) + y * cos(angle)))
+                points = arc_polyline(start, arc_point(.5), arc_point(1), max_chord_error_nm=CHORD_ERROR_NM, max_segments=512)
+            else:
+                points = arc_polyline(_point(_one(node, "start")), _point(_one(node, "mid")), _point(_one(node, "end")), max_chord_error_nm=CHORD_ERROR_NM, max_segments=512)
             graphics.extend(FootprintGraphic(FootprintGraphicKind.LINE, layer, (start, end), width_nm) for start, end in zip(points, points[1:]))
         elif kind == "fp_poly":
             pts = _one(node, "pts")

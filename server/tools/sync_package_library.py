@@ -136,6 +136,11 @@ def main() -> None:
                          "footprint_source": footprint_source, "models": models, "pin_names": symbol_pins.get(kind, {}), "pin_types": symbol_types.get(kind, {}),
                          "license": LICENSE, "attribution": "KiCad library contributors", "symbol_source": symbol_source if kind in symbol_pins else None})
         print(f"Normalized {kind}: {len(payload['pads'])} pads, {len(payload['graphics'])} graphics, {len(models)} models")
+    from esp32_package import build_esp32_package
+    esp32, esp32_notice = build_esp32_package(assets=ASSETS, client=CLIENT, namespace=NAMESPACE,
+        model_revision=MODEL_REV, download=args.download, acquire_url=acquire_url)
+    packages.append(esp32)
+    notices.append(esp32_notice)
     (ASSETS / "manifest.json").write_text(json.dumps({"version": 1, "license_notices": notices, "packages": packages}, indent=2) + "\n", encoding="utf-8")
 
 

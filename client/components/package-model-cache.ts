@@ -3,6 +3,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import assetIndex from "../lib/package-asset-index.json";
 import legacyManifest from "../public/models/mcu/manifest.json";
 import type { PackageModel } from "../lib/contracts";
+import { optimizePackageTemplate } from "./package-model-optimization";
 
 const approved = new Map([...assetIndex.assets, ...legacyManifest.assets].map(asset => [asset.uri, asset.sha256]));
 type Entry = { ready: Promise<THREE.Group>; users: number; bytes: number; template?: THREE.Group };
@@ -67,9 +68,9 @@ export function leasePackageModel(asset: PackageModel) {
       const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", buffer))].map(n => n.toString(16).padStart(2, "0")).join("");
       if (digest !== asset.sha256) throw new Error("Model integrity check failed");
       const gltf = await new GLTFLoader().parseAsync(buffer, "");
-      current.template = gltf.scene;
+      current.template = optimizePackageTemplate(gltf.scene);
       const buffers = new Set<ArrayBufferLike>();
-      gltf.scene.traverse(node => {
+      current.template.traverse(node => {
         node.userData.sharedPackageResource = true;
         if (node instanceof THREE.Mesh) {
           for (const attribute of Object.values(node.geometry.attributes)) {
@@ -81,7 +82,7 @@ export function leasePackageModel(asset: PackageModel) {
       });
       current.bytes = [...buffers].reduce((sum, item) => sum + item.byteLength, 0) + buffer.byteLength;
       evict();
-      return gltf.scene;
+      return current.template;
     })().catch(error => { cache.delete(key); throw error; });
     cache.set(key, current);
   } else { cache.delete(key); cache.set(key, entry); }

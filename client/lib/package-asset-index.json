@@ -89,6 +89,11 @@
       "uri": "/models/packages/arduino-nano-kicad9-v1-0.glb",
       "sha256": "83101b8761ab736c2349f1e73b515cb34992a8c188363f278ba4bb2fecc75023",
       "bytes": 520820
+    },
+    {
+      "uri": "/models/packages/esp32-doit-30pin-micro-usb-v1-0.glb",
+      "sha256": "80b1429c436f7948adcc5c788e3b3a91b9993c81ddb2e29e18cfe6d6a3307b72",
+      "bytes": 5353700
     }
   ]
 }
