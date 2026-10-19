@@ -1,0 +1,62 @@
+.pcb-editor[data-assistant-open="true"] { grid-template-columns:minmax(19rem,24rem) minmax(0,1fr) 15rem; }
+.pcb-assistant { display:grid; gap:.85rem; min-width:0; font-size:.8rem; line-height:1.5; }
+.pcb-assistant-heading { align-items:center; display:flex; flex-wrap:wrap; gap:.5rem; justify-content:space-between; }
+.pcb-assistant-heading h2 { margin:0; }
+.pcb-assistant-heading .pcb-tool { font-size:.7rem; padding:.35rem .5rem; }
+.pcb-assistant-context,.pcb-assistant-connection { color:#b8cbc1; font-size:.72rem; margin:0; }
+.pcb-assistant .field { display:grid; gap:.35rem; }
+.pcb-assistant select,.pcb-assistant textarea { background:#0e1916; border:1px solid #49685b; border-radius:.3rem; color:#f1f7f4; font:inherit; min-width:0; padding:.55rem; width:100%; }
+.pcb-assistant textarea { min-height:6rem; resize:vertical; }
+.pcb-assistant textarea::placeholder { color:#a9bfb3; }
+.pcb-assistant-messages { display:grid; gap:1rem; min-width:0; }
+.pcb-assistant-empty { color:#b8cbc1; margin:.5rem 0; }
+.pcb-assistant-turn { border:1px solid #385b4e; border-radius:.45rem; min-width:0; overflow-wrap:anywhere; }
+.pcb-assistant-question { background:#21382e; padding:.7rem; }
+.pcb-assistant-question strong { color:#b9d8c8; font-size:.7rem; }
+.pcb-assistant-question summary { cursor:pointer; }
+.pcb-assistant-question summary span { display:block; margin-top:.2rem; }
+.pcb-assistant-question p { margin:.2rem 0 0; white-space:pre-wrap; }
+.pcb-assistant-answer { padding:.75rem; }
+.pcb-assistant-answer p { margin:.5rem 0; }
+.pcb-assistant-answer ul,.pcb-assistant-answer ol { margin:.5rem 0; padding-left:1.25rem; }
+.pcb-assistant-answer h1,.pcb-assistant-answer h2,.pcb-assistant-answer h3 { font-size:.95rem; letter-spacing:normal; margin:.75rem 0 .3rem; }
+.pcb-assistant-answer a { color:#a3e4ff; text-decoration:underline; text-underline-offset:.15rem; }
+.pcb-assistant-answer pre { background:#0a1511; max-width:100%; overflow:auto; padding:.6rem; }
+.pcb-assistant-answer table { border-collapse:collapse; display:block; max-width:100%; overflow:auto; }
+.pcb-assistant-answer td,.pcb-assistant-answer th { border:1px solid #49685b; padding:.3rem; }
+.pcb-assistant-answer .pcb-tool { font-size:.7rem; margin:.25rem .25rem .25rem 0; }
+.pcb-assistant-certainty { color:#b3cdbf; font-size:.68rem; text-transform:uppercase; }
+.pcb-assistant-limitations { border-left:2px solid #e8bd7b; margin:.7rem 0; padding-left:.65rem; }
+.pcb-assistant-limitations strong { color:#f3d6a7; font-size:.72rem; }
+.pcb-assistant-evidence { align-items:flex-start; display:flex; flex-wrap:wrap; gap:.35rem; margin-top:.7rem; }
+.pcb-assistant-evidence>span { color:#b8cbc1; font-size:.7rem; width:100%; }
+.pcb-assistant-evidence button { background:#152d23; border:1px solid #49685b; border-radius:.25rem; color:#b7edd0; cursor:pointer; font:inherit; font-size:.68rem; max-width:100%; overflow-wrap:anywhere; padding:.2rem .4rem; text-align:left; }
+.pcb-assistant-turn>small { color:#b8cbc1; display:block; font-size:.65rem; padding:.3rem .75rem .6rem; }
+.pcb-assistant-turn>p { padding:.75rem; }
+.pcb-assistant-notice { background:#302c1e; border-left:2px solid #d6b47a; color:#f5dfb7; margin:0; padding:.6rem; }
+.pcb-assistant-error { background:#3d242a; border:1px solid #c9888c; color:#ffe3e6; padding:.65rem; }
+.pcb-assistant-form { border-top:1px solid #385b4e; display:grid; gap:.65rem; padding-top:.8rem; }
+.pcb-assistant-consent { align-items:flex-start; color:#c5d7cd; display:flex; font-size:.7rem; gap:.55rem; }
+.pcb-assistant-consent input { accent-color:#a0e6ba; flex:none; margin-top:.2rem; }
+.pcb-assistant-controls { display:flex; gap:.5rem; }
+.pcb-assistant-tier { margin-left:auto; max-width:7rem; min-width:0; }
+.pcb-assistant-tier>span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.pcb-assistant-evidence-dialog { background:#15231f; border:1px solid #8be3b1; border-radius:.6rem; color:#e9f4ee; max-height:90vh; padding:1.25rem; width:min(56rem,calc(100% - 2rem)); }
+.pcb-assistant-evidence-dialog::backdrop { background:#06100dcc; }
+.pcb-assistant-evidence-dialog>button { float:right; }
+.pcb-assistant-evidence-dialog h2 { margin:0 0 1rem; }
+.pcb-assistant-evidence-dialog article { border-top:1px solid #385b4e; margin-top:1rem; padding-top:1rem; }
+.pcb-assistant-evidence-dialog h3 { font-size:1rem; letter-spacing:normal; margin-bottom:.5rem; }
+.pcb-assistant-evidence-dialog pre { background:#0b1712; font-size:.75rem; max-width:100%; overflow:auto; padding:.8rem; white-space:pre-wrap; word-break:break-word; }
+@media (min-width:801px) {
+  .pcb-editor[data-assistant-open="true"] .pcb-sidebar { display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+  .pcb-editor[data-assistant-open="true"] .pcb-sidebar-tabs { flex:none; grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .pcb-editor[data-assistant-open="true"] .pcb-sidebar-panel { flex:1; min-height:0; overflow:hidden; }
+  .pcb-assistant { display:flex; flex-direction:column; height:100%; min-height:0; gap:.6rem; }
+  .pcb-assistant-heading,.pcb-assistant>.field,.pcb-assistant-context,.pcb-assistant-notice,.pcb-assistant-error { flex:none; }
+  .pcb-assistant-messages { display:block; flex:1; min-height:5rem; overflow:auto; padding-right:.2rem; }
+  .pcb-assistant-turn { margin-bottom:.75rem; }
+  .pcb-assistant-form { flex:none; max-height:44vh; overflow:auto; }
+  .pcb-assistant textarea { min-height:4.5rem; }
+}
+@media (max-width:800px) { .pcb-editor[data-assistant-open="true"] { grid-template-columns:minmax(0,1fr); } .pcb-editor[data-assistant-open="true"] .pcb-sidebar { display:block; max-height:min(52vh,32rem); } .pcb-editor[data-assistant-open="true"] .pcb-sidebar-tabs { grid-template-columns:repeat(4,minmax(0,1fr)); } }

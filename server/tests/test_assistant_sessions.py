@@ -13,6 +13,29 @@ from server.models import AssistantMessage
 
 
 class AssistantSessionTests(unittest.TestCase):
+    def test_changing_provider_requires_new_consent_for_its_exact_recipient(self):
+        db = Mock()
+        store = SessionStore(db)
+        session = SimpleNamespace(provider_consent=True, provider_binding="old-recipient")
+        with patch.object(store, "owned", return_value=session), patch("server.assistant.sessions.configured_binding", return_value="new-recipient"):
+            with self.assertRaises(HTTPException) as error:
+                store.consent(uuid.uuid4(), uuid.uuid4(), True, "old-recipient")
+            self.assertEqual(error.exception.status_code, 409)
+            self.assertEqual(session.provider_binding, "old-recipient")
+            db.commit.assert_not_called()
+
+    def test_revoked_provider_consent_stops_worker_before_further_board_reads(self):
+        from server.jobs.assistant_worker import control
+        from server.assistant.orchestrator import TurnError
+        db = Mock()
+        db.get.side_effect = [SimpleNamespace(status="running", session_id=uuid.uuid4()), SimpleNamespace(provider_consent=False)]
+        with patch("server.jobs.assistant_worker.SessionLocal") as connection:
+            connection.return_value.__enter__.return_value = db
+            with self.assertRaises(TurnError) as error:
+                control(uuid.uuid4())
+            self.assertEqual(error.exception.code, "provider_consent_required")
+            self.assertEqual(db.get.call_count, 2)
+
     def test_request_digest_is_order_independent_and_input_sensitive(self):
         self.assertEqual(digest({"a": 1, "b": [2, 3]}), digest({"b": [2, 3], "a": 1}))
         self.assertNotEqual(digest({"a": [1, 2]}), digest({"a": [2, 1]}))

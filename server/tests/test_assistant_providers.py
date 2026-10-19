@@ -43,7 +43,7 @@ class ProviderTransportTests(unittest.IsolatedAsyncioTestCase):
             requests.append(json.loads(request.content))
             self.assertEqual(request.headers["x-goog-api-key"], "test-key")
             self.assertNotIn("test-key", str(request.url))
-            return httpx.Response(200, json={"candidates": [{"content": native, "finishReason": "STOP"}], "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 5, "totalTokenCount": 15}})
+            return httpx.Response(200, json={"candidates": [{"content": native, "finishReason": "STOP"}], "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 5, "thoughtsTokenCount": 7, "totalTokenCount": 22}})
 
         adapter = GeminiAdapter(ProviderConfig("gemini", "test-key", "configured-model", "https://example.com/v1beta"), transport=httpx.MockTransport(handler))
         turn = await adapter.complete(instructions="policy", conversation=[{"role": "user", "content": "question"}], tools=[], max_output_tokens=100)
@@ -51,7 +51,9 @@ class ProviderTransportTests(unittest.IsolatedAsyncioTestCase):
         await adapter.complete(instructions="policy", conversation=[{"role": "user", "content": "question"}, turn.message, {"role": "tool", "name": "get_board_overview", "call_id": "fc1", "provider_call_id": "fc1", "result": {"components": 3}}], tools=[], max_output_tokens=100)
         self.assertEqual(requests[1]["contents"][1], native)
         self.assertEqual(requests[1]["contents"][2]["parts"][0]["functionResponse"]["id"], "fc1")
-        self.assertEqual(turn.usage["total_tokens"], 15)
+        self.assertEqual(turn.usage["total_tokens"], 22)
+        self.assertEqual(turn.usage["output_tokens"], 12)
+        self.assertEqual(turn.usage["reasoning_tokens"], 7)
 
     async def test_openai_responses_keeps_reasoning_and_disables_storage(self):
         requests = []
@@ -65,6 +67,7 @@ class ProviderTransportTests(unittest.IsolatedAsyncioTestCase):
         turn = await adapter.complete(instructions="policy", conversation=[{"role": "user", "content": "question"}], tools=[], max_output_tokens=100)
         await adapter.complete(instructions="policy", conversation=[turn.message, {"role": "tool", "call_id": "c", "result": {}}], tools=[], max_output_tokens=100)
         self.assertFalse(requests[0]["store"])
+        self.assertEqual(requests[0]["include"], ["reasoning.encrypted_content"])
         self.assertEqual(requests[1]["input"][:2], native)
         self.assertEqual(requests[1]["input"][2]["type"], "function_call_output")
 

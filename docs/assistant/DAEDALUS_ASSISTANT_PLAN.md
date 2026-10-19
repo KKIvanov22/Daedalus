@@ -126,7 +126,7 @@ The following is an *illustrative*, syntactically valid L1 snapshot. Values, par
     "rev": 84,
     "name": "Power Control",
     "units": "um",
-    "bbox_um": [0, 0, 60000000, 40000000],
+    "bbox_um": [0, 0, 60000, 40000],
     "layers": ["F.Cu", "B.Cu"]
   },
   "query": {
@@ -149,7 +149,7 @@ The following is an *illustrative*, syntactically valid L1 snapshot. Values, par
       "value": "5V regulator",
       "mpn": "AMS1117-5.0",
       "footprint": "SOT-223",
-      "pos_um": [23000000, 12000000],
+      "pos_um": [23000, 12000],
       "rot_deg": 90,
       "side": "top",
       "pins": [
@@ -164,7 +164,7 @@ The following is an *illustrative*, syntactically valid L1 snapshot. Values, par
       "value": "Power Input",
       "mpn": null,
       "footprint": "Conn_01x02",
-      "pos_um": [4000000, 12000000],
+      "pos_um": [4000, 12000],
       "rot_deg": 0,
       "side": "top",
       "pins": [
@@ -252,13 +252,13 @@ Avoid verbose, repeated dictionaries per segment by using **named columns and co
   "kind": "geometry_slice",
   "board_id": "board_17",
   "rev": 84,
-  "area_um": [18000000, 8000000, 29000000, 17000000],
+  "area_um": [18000, 8000, 29000, 17000],
   "layers": ["F.Cu", "B.Cu"],
   "segment_columns": [
     "uid", "net", "layer", "x1_um", "y1_um", "x2_um", "y2_um", "width_um"
   ],
   "segments": [
-    ["seg_81", "VIN", "F.Cu", 20000000, 12000000, 23000000, 12000000, 500]
+    ["seg_81", "VIN", "F.Cu", 20000, 12000, 23000, 12000, 500]
   ],
   "via_columns": [
     "uid", "net", "x_um", "y_um", "drill_um", "diameter_um", "from_layer", "to_layer"
@@ -299,7 +299,7 @@ Normal editing should not retransmit the whole board. The editor already holds t
       "entity": "component",
       "id": "U3",
       "field": "pos_um",
-      "value": [23500000, 12000000]
+      "value": [23500, 12000]
     }
   ],
   "invalidates": ["spatial_index", "drc", "thermal_analysis"],
@@ -565,7 +565,7 @@ Suggested initial whitelist:
     {
       "op": "move_component",
       "component_uid": "comp_c7_292",
-      "new_pos_um": [21600000, 11800000],
+      "new_pos_um": [21600, 11800],
       "new_rot_deg": 90
     }
   ]

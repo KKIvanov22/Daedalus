@@ -128,7 +128,7 @@ def main():
         event_types = []
         for _ in range(200):
             line = stream.readline().decode().strip()
-            if line.startswith("event: "):
+            if line.startswith("event: ") and line != "event: board_revision":
                 event_types.append(line[7:])
             if any(event in event_types for event in ("cancelled", "completed", "failed", "stale")):
                 break

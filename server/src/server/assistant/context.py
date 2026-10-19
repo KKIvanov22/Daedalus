@@ -38,6 +38,10 @@ class BoardProjection:
         for item in board.components:
             self.references[item.reference].append(str(item.id))
         self.nets = {str(item.id): item for item in board.nets}
+        self.physical = {}
+        for kind, items in (("trace", board.traces), ("via", board.vias), ("pad", board.terminals), ("zone", board.zones), ("layer", board.layers), ("graphic", board.graphics)):
+            for item in items:
+                self.physical[str(item.id)] = (kind, item)
         self.net_names: dict[str, list[str]] = defaultdict(list)
         for item in board.nets:
             self.net_names[item.name].append(str(item.id))
@@ -68,6 +72,8 @@ class BoardProjection:
             return "component", value
         if value in self.nets:
             return "net", value
+        if value in self.physical:
+            return self.physical[value][0], value
         matches = [("component", key) for key in self.references.get(value, ())]
         matches += [("net", key) for key in self.net_names.get(value, ())]
         if len(matches) != 1:
@@ -81,7 +87,21 @@ class BoardProjection:
             raise ValueError("max_nodes must be between 1 and 1000")
         if not 1 <= len(anchors) <= min(100, max_nodes):
             raise ValueError("Provide 1 to min(100, max_nodes) anchors")
-        resolved = sorted(set(self.resolve(value) for value in anchors))
+        resolved = set()
+        for value in anchors:
+            kind, key = self.resolve(value)
+            if kind in {"component", "net"}:
+                resolved.add((kind, key))
+            else:
+                item = self.physical[key][1]
+                if kind == "pad":
+                    resolved.add(("component", str(item.component_id)))
+                net_id = str(getattr(item, "net_id", None))
+                if net_id in self.nets:
+                    resolved.add(("net", net_id))
+                elif kind != "pad":
+                    raise ValueError("Graph anchor has no assigned electrical net")
+        resolved = sorted(resolved)
         components: set[str] = set()
         nets: set[str] = set()
         omitted: set[str] = set()

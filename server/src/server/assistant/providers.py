@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import hashlib
 import os
 import re
 from typing import Callable, Protocol
@@ -50,6 +51,26 @@ class ModelAdapter(Protocol):
     async def complete(self, *, instructions: str, conversation: list[dict], tools: list[dict], max_output_tokens: int) -> ModelTurn: ...
 
 
+def _usage(value) -> dict:
+    if not isinstance(value, dict):
+        raise ProviderError("provider_missing_usage")
+    return value
+
+
+def _count(value, key) -> int:
+    amount = value.get(key, 0)
+    if type(amount) is not int or amount < 0:
+        raise ProviderError("provider_invalid_usage")
+    return amount
+
+
+def _details(value, key) -> dict:
+    details = value.get(key) or {}
+    if not isinstance(details, dict):
+        raise ProviderError("provider_invalid_usage")
+    return details
+
+
 class HttpAdapter:
     def __init__(self, config: ProviderConfig, *, transport=None):
         self.config = config
@@ -87,7 +108,7 @@ class OpenAIAdapter(HttpAdapter):
                 inputs.append({"type": "function_call_output", "call_id": message["call_id"], "output": json.dumps(message["result"], separators=(",", ":"))})
             else:
                 inputs.append({"role": message["role"], "content": message["content"]})
-        data = await self.post("/responses", {"model": self.config.model, "instructions": instructions, "input": inputs, "tools": [{"type": "function", "strict": True, **tool} for tool in tools], "tool_choice": "required", "max_output_tokens": max_output_tokens, "store": False}, {"Authorization": f"Bearer {self.config.api_key}"})
+        data = await self.post("/responses", {"model": self.config.model, "instructions": instructions, "input": inputs, "tools": [{"type": "function", "strict": True, **tool} for tool in tools], "tool_choice": "required", "max_output_tokens": max_output_tokens, "store": False, "include": ["reasoning.encrypted_content"]}, {"Authorization": f"Bearer {self.config.api_key}"})
         if data.get("status") not in (None, "completed"):
             raise ProviderError("provider_incomplete")
         try:
@@ -95,7 +116,8 @@ class OpenAIAdapter(HttpAdapter):
             calls = tuple(ToolCall(item["call_id"], item["name"], json.loads(item["arguments"])) for item in native if item["type"] == "function_call")
         except (KeyError, TypeError, json.JSONDecodeError) as error:
             raise ProviderError("provider_invalid_tool_call") from error
-        return ModelTurn(calls, {"role": "assistant", "native": native}, data.get("usage", {}))
+        usage = _usage(data.get("usage"))
+        return ModelTurn(calls, {"role": "assistant", "native": native}, {"input_tokens": _count(usage, "input_tokens"), "output_tokens": _count(usage, "output_tokens"), "total_tokens": _count(usage, "total_tokens"), "reasoning_tokens": _count(_details(usage, "output_tokens_details"), "reasoning_tokens"), "cached_input_tokens": _count(_details(usage, "input_tokens_details"), "cached_tokens")})
 
 
 class GeminiAdapter(HttpAdapter):
@@ -129,8 +151,9 @@ class GeminiAdapter(HttpAdapter):
                     calls.append(ToolCall(call.get("id") or "local_" + uuid.uuid4().hex, call["name"], call.get("args", {}), call.get("id")))
         except (KeyError, IndexError, TypeError) as error:
             raise ProviderError("provider_invalid_tool_call") from error
-        usage = data.get("usageMetadata", {})
-        return ModelTurn(tuple(calls), {"role": "assistant", "native": native}, {"input_tokens": usage.get("promptTokenCount", 0), "output_tokens": usage.get("candidatesTokenCount", 0), "reasoning_tokens": usage.get("thoughtsTokenCount", 0), "total_tokens": usage.get("totalTokenCount", 0)})
+        usage = _usage(data.get("usageMetadata"))
+        reasoning = _count(usage, "thoughtsTokenCount")
+        return ModelTurn(tuple(calls), {"role": "assistant", "native": native}, {"input_tokens": _count(usage, "promptTokenCount"), "output_tokens": _count(usage, "candidatesTokenCount") + reasoning, "reasoning_tokens": reasoning, "cached_input_tokens": _count(usage, "cachedContentTokenCount"), "total_tokens": _count(usage, "totalTokenCount")})
 
 
 class CompatibleAdapter(HttpAdapter):
@@ -153,8 +176,8 @@ class CompatibleAdapter(HttpAdapter):
             calls = tuple(ToolCall(item["id"], item["function"]["name"], json.loads(item["function"]["arguments"])) for item in native.get("tool_calls", []))
         except (KeyError, IndexError, TypeError, json.JSONDecodeError) as error:
             raise ProviderError("provider_invalid_tool_call") from error
-        usage = data.get("usage", {})
-        return ModelTurn(calls, {"role": "assistant", "native": native}, {"input_tokens": usage.get("prompt_tokens", 0), "output_tokens": usage.get("completion_tokens", 0), "total_tokens": usage.get("total_tokens", 0)})
+        usage = _usage(data.get("usage"))
+        return ModelTurn(calls, {"role": "assistant", "native": native}, {"input_tokens": _count(usage, "prompt_tokens"), "output_tokens": _count(usage, "completion_tokens"), "reasoning_tokens": _count(_details(usage, "completion_tokens_details"), "reasoning_tokens"), "cached_input_tokens": _count(_details(usage, "prompt_tokens_details"), "cached_tokens"), "total_tokens": _count(usage, "total_tokens")})
 
 
 @dataclass(frozen=True)
@@ -207,3 +230,8 @@ def resolve_config(tier="standard", env=None) -> ProviderConfig:
 
 def adapter_for(config: ProviderConfig) -> ModelAdapter:
     return PROVIDERS[config.provider].factory(config)
+
+
+def provider_binding(config: ProviderConfig) -> str:
+    """Bind consent to its actual data recipient, independently of model tier."""
+    return hashlib.sha256(f"{config.provider}:{config.base_url.rstrip('/')}".encode()).hexdigest()

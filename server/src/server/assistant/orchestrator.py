@@ -16,7 +16,7 @@ from .providers import ModelAdapter, ProviderError
 from .reads import CursorCodec, ReadRequest, ReadTools
 
 
-PROMPT_VERSION = "dcp-engineering-v1"
+PROMPT_VERSION = "dcp-engineering-v2"
 INSTRUCTIONS = """You are Daedalus, an engineering assistant in a PCB editor.
 Use only the pinned board and revision. Begin with the supplied scoped DCP context;
 fetch exact facts with tools. Never infer connectivity from proximity or labels.
@@ -35,6 +35,8 @@ is present. Finish by calling finish_answer with a concise answer, actual eviden
 call IDs and stable object IDs. No arbitrary UI commands. If evidence is inadequate,
 use insufficient_evidence and state what is missing. You may answer general questions
 without board evidence but must not attach confirmed/estimated engineering claims.
+Use component references and net names in prose. Keep immutable UIDs in the typed
+highlight/action fields rather than printing identifiers in the explanation.
 """
 
 
@@ -133,7 +135,7 @@ class Orchestrator:
     async def run(self, *, request_id, session_id, text, selected, viewport_um, history, check, record, progress):
         context = self.projection.context(request_id=request_id, session_id=session_id, text=text, selected=selected, viewport_um=viewport_um)
         conversation = [{"role": "user", "content": json.dumps({"historical_conversation": history, "context": packet(context), "overview": self.projection.overview()}, separators=(",", ":"))}]
-        usage = {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "model_steps": 0, "tool_calls": 0, "prompt_version": PROMPT_VERSION}
+        usage = {"input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0, "cached_input_tokens": 0, "total_tokens": 0, "model_steps": 0, "tool_calls": 0, "prompt_version": PROMPT_VERSION}
         evidence = {}
         seen_calls = set()
         tool_declarations = declarations()
@@ -147,10 +149,10 @@ class Orchestrator:
                     await progress("thinking", {"step": step + 1})
                     await progress("provider_started", {"step": step + 1})
                     turn = await self.adapter.complete(instructions=INSTRUCTIONS, conversation=conversation, tools=tool_declarations, max_output_tokens=self.budget.max_output_tokens)
-                    if not isinstance(turn.usage, dict) or "total_tokens" not in turn.usage:
+                    if not isinstance(turn.usage, dict) or type(turn.usage.get("total_tokens")) is not int or turn.usage["total_tokens"] <= 0:
                         raise TurnError("provider_missing_usage")
                     usage["model_steps"] += 1
-                    for key in ("input_tokens", "output_tokens", "total_tokens"):
+                    for key in ("input_tokens", "output_tokens", "reasoning_tokens", "cached_input_tokens", "total_tokens"):
                         amount = turn.usage.get(key, 0)
                         if type(amount) is not int or amount < 0:
                             raise TurnError("invalid_provider_usage")

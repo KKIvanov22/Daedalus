@@ -1,0 +1,40 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { assistantProxyPath } from "./assistant-proxy-path.ts";
+import { consumeAssistantEvents } from "./assistant-events.ts";
+import { mergeAssistantMessages } from "./assistant-state.ts";
+import type { AssistantEvent, AssistantMessage } from "./assistant-contracts.ts";
+
+const id = "12345678-1234-1234-1234-123456789012";
+
+test("assistant gateway rejects path traversal, arbitrary endpoints and unsupported methods", () => {
+  for (const parts of [["..", "auth"], ["sessions", id, "..", "..", "auth"], ["sessions", "not-an-id"], ["http:", "evil.example"], ["settings"]]) assert.equal(assistantProxyPath(parts, "GET", new URLSearchParams()), null);
+  assert.equal(assistantProxyPath(["sessions", id], "DELETE", new URLSearchParams()), null);
+  assert.equal(assistantProxyPath(["sessions", id, "events"], "GET", new URLSearchParams("after=4&provider=evil&url=https://evil.example")), `/assistant/sessions/${id}/events?after=4`);
+});
+
+test("chunked SSE preserves Unicode and CRLF framing without treating heartbeats as data", async () => {
+  const bytes = new TextEncoder().encode(': heartbeat\r\n\r\nid: 1\r\nevent: completed\r\ndata: {"sequence":1,"type":"completed","message_id":"m","payload":{"answer":"résistance µΩ"}}\r\n\r\n');
+  let index = 0;
+  const response = new Response(new ReadableStream({ pull(controller) { if (index < bytes.length) controller.enqueue(bytes.slice(index, ++index)); else controller.close(); } }));
+  const events: AssistantEvent[] = [];
+  await consumeAssistantEvents(response, event => events.push(event));
+  assert.equal(events.length, 1);
+  assert.equal(events[0].payload.answer, "résistance µΩ");
+});
+
+test("delayed pending response cannot replace a completed turn and history deduplicates messages", () => {
+  const pending = { message_id: "m", status: "pending", created_at: "2026-10-19T00:00:00Z" } as AssistantMessage;
+  const completed = { ...pending, status: "completed" } as AssistantMessage;
+  assert.deepEqual(mergeAssistantMessages([completed], [pending]), [completed]);
+  assert.deepEqual(mergeAssistantMessages([pending], [completed]), [completed]);
+  assert.equal(mergeAssistantMessages([completed], [completed]).length, 1);
+});
+
+test("board revision notifications do not need a durable conversation sequence", async () => {
+  const data = 'event: board_revision\ndata: {"sequence":0,"type":"board_revision","message_id":null,"payload":{"rev":5}}\n\n';
+  const events: AssistantEvent[] = [];
+  await consumeAssistantEvents(new Response(data), event => events.push(event));
+  assert.equal(events[0].payload.rev, 5);
+  assert.equal(events[0].sequence, 0);
+});

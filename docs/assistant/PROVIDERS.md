@@ -35,6 +35,8 @@ The endpoint must support required function calls, strict JSON Schema tool decla
 
 Provider-specific `*_MODEL_FAST` and `*_MODEL_DEEP` override the standard model for those requested tiers. Common `ASSISTANT_MODEL_STANDARD`, `ASSISTANT_MODEL_FAST`, and `ASSISTANT_MODEL_DEEP` are alternatives. Omit `ASSISTANT_PROVIDER` to select the single provider whose key is configured; multiple keys require explicit selection. Switching an already-supported provider needs environment configuration and container recreation, without editor or tool changes.
 
+Consent is bound to the provider and its configured endpoint, not just a generic boolean. A provider/endpoint change requires fresh consent in an existing conversation. Sessions created before this binding was introduced also require fresh consent. Revoking consent cancels pending/active generation and blocks future turns; it does not erase data already received by the provider. Its account and retention policies still apply.
+
 ## Deployment and verification
 
 ```powershell

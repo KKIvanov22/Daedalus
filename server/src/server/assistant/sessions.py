@@ -15,10 +15,18 @@ from server.domain.serialization import from_payload
 
 from .context import BoardProjection
 from .quotas import reserve, settle
+from .providers import ProviderError, provider_binding, resolve_config
 
 
 ACTIVE = ("pending", "running")
 WAKE_QUEUE = "pcb:assistant:wake"
+
+
+def configured_binding(tier="standard"):
+    try:
+        return provider_binding(resolve_config(tier))
+    except ProviderError as error:
+        raise HTTPException(503, {"code": error.code}) from error
 
 
 def digest(value: dict) -> str:
@@ -45,7 +53,7 @@ class SessionStore:
         self.db.add(event)
         return event
 
-    def create(self, board_id, user_id, expected_rev, provider_consent):
+    def create(self, board_id, user_id, expected_rev, provider_consent, expected_provider=None):
         service = PcbService(self.db)
         board = service.board_for_owner(board_id, user_id)
         revision = service.revision_for_board(board) if board else None
@@ -53,7 +61,10 @@ class SessionStore:
             raise HTTPException(404, "Board not found")
         if revision.revision != expected_rev:
             raise HTTPException(409, {"code": "stale_revision", "current_rev": revision.revision})
-        session = AssistantSession(session_id=uuid.uuid4(), board_id=board_id, owner_user_id=user_id, provider_consent=provider_consent, event_sequence=0)
+        binding = configured_binding() if provider_consent else None
+        if expected_provider is not None and binding != expected_provider:
+            raise HTTPException(409, {"code": "provider_changed"})
+        session = AssistantSession(session_id=uuid.uuid4(), board_id=board_id, owner_user_id=user_id, provider_consent=provider_consent, provider_binding=binding, event_sequence=0)
         self.db.add(session)
         self.db.flush()
         self.publish(session, "session_created", {"board_id": str(board_id), "rev": expected_rev})
@@ -72,6 +83,8 @@ class SessionStore:
         if self.db.scalar(select(AssistantMessage.message_id).where(AssistantMessage.session_id == session_id, AssistantMessage.status.in_(ACTIVE)).limit(1)):
             raise HTTPException(409, {"code": "turn_in_progress"})
         if not session.provider_consent:
+            raise HTTPException(403, {"code": "provider_consent_required"})
+        if session.provider_binding != configured_binding(request.tier):
             raise HTTPException(403, {"code": "provider_consent_required"})
         board = PcbService(self.db).board_for_owner(session.board_id, user_id)
         revision = PcbService(self.db).revision_for_board(board) if board else None
@@ -104,6 +117,26 @@ class SessionStore:
             self.publish(session, "cancelled" if message.status == "cancelled" else "cancel_requested", {"message_id": str(message.message_id)}, message.message_id)
             self.db.commit()
         return message
+
+    def consent(self, session_id, user_id, consent, binding):
+        session = self.owned(session_id, user_id, lock=True)
+        expected = configured_binding() if consent else None
+        if consent and binding != expected:
+            raise HTTPException(409, {"code": "provider_changed"})
+        session.provider_consent = consent
+        session.provider_binding = expected
+        self.publish(session, "consent_changed", {"provider_consent": consent})
+        if not consent:
+            message = self.db.scalar(select(AssistantMessage).where(AssistantMessage.session_id == session_id, AssistantMessage.status.in_(ACTIVE)).with_for_update())
+            if message:
+                message.cancel_requested = True
+                if message.status == "pending":
+                    message.status = "cancelled"
+                    message.finished_at = datetime.now(timezone.utc)
+                    settle(self.db, message, user_id)
+                self.publish(session, "cancel_requested", {"message_id": str(message.message_id)}, message.message_id)
+        self.db.commit()
+        return session
 
     def events(self, session_id, user_id, after, limit=100):
         self.owned(session_id, user_id)

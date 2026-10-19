@@ -23,8 +23,9 @@ from server.services.rate_limit_service import RateLimitExceeded
 from server.assistant.sessions import SessionStore, WAKE_QUEUE, message_payload
 from server.database import SessionLocal
 from server.services.redis_client import get_redis_client
-from server.assistant.providers import PROVIDERS, ProviderError, resolve_config
-from server.models import AssistantMessage, AssistantToolRun
+from server.assistant.providers import PROVIDERS, ProviderError, provider_binding, resolve_config
+from urllib.parse import urlparse
+from server.models import AssistantMessage, AssistantSession, AssistantToolRun, PcbBoard
 from sqlalchemy import select
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
@@ -75,6 +76,7 @@ class CreateSessionRequest(DcpModel):
     board_id: uuid.UUID
     expected_rev: Revision
     provider_consent: bool = False
+    provider_binding: Annotated[str, Field(min_length=64, max_length=64)] | None = None
 
 
 class MessageRequest(DcpModel):
@@ -103,15 +105,34 @@ def conversation_limit(limiter, user_id):
 @router.post("/sessions", status_code=201)
 def create_session(body: CreateSessionRequest, current_user: CurrentUser, db: DbSession, limiter: RateLimiterDependency):
     conversation_limit(limiter, current_user.user_id)
-    session = SessionStore(db).create(body.board_id, current_user.user_id, body.expected_rev, body.provider_consent)
-    return {"session_id": str(session.session_id), "board_id": str(session.board_id), "provider_consent": session.provider_consent}
+    session = SessionStore(db).create(body.board_id, current_user.user_id, body.expected_rev, body.provider_consent, body.provider_binding)
+    return {"session_id": str(session.session_id), "board_id": str(session.board_id), "provider_consent": session.provider_consent, "provider_binding": session.provider_binding}
+
+
+@router.get("/boards/{board_id}/sessions")
+def board_sessions(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession, limit: Annotated[int, Query(ge=1, le=100)] = 50):
+    if PcbService(db).board_for_owner(board_id, current_user.user_id) is None:
+        raise HTTPException(404, "Board not found")
+    rows = db.scalars(select(AssistantSession).where(AssistantSession.board_id == board_id, AssistantSession.owner_user_id == current_user.user_id).order_by(AssistantSession.updated_at.desc()).limit(limit))
+    return {"sessions": [{"session_id": str(item.session_id), "board_id": str(item.board_id), "provider_consent": item.provider_consent, "provider_binding": item.provider_binding, "created_at": item.created_at.isoformat()} for item in rows]}
 
 
 @router.get("/sessions/{session_id}")
 def get_session(session_id: uuid.UUID, current_user: CurrentUser, db: DbSession, before: uuid.UUID | None = None, limit: Annotated[int, Query(ge=1, le=100)] = 50):
     store = SessionStore(db)
     session = store.owned(session_id, current_user.user_id)
-    return {"session_id": str(session_id), "board_id": str(session.board_id), "provider_consent": session.provider_consent, **store.messages(session_id, current_user.user_id, before, limit)}
+    return {"session_id": str(session_id), "board_id": str(session.board_id), "provider_consent": session.provider_consent, "provider_binding": session.provider_binding, "event_sequence": session.event_sequence, **store.messages(session_id, current_user.user_id, before, limit)}
+
+
+class ConsentRequest(DcpModel):
+    provider_consent: bool
+    provider_binding: Annotated[str, Field(min_length=64, max_length=64)] | None = None
+
+
+@router.post("/sessions/{session_id}/consent")
+def session_consent(session_id: uuid.UUID, body: ConsentRequest, current_user: CurrentUser, db: DbSession):
+    session = SessionStore(db).consent(session_id, current_user.user_id, body.provider_consent, body.provider_binding)
+    return {"session_id": str(session.session_id), "board_id": str(session.board_id), "provider_consent": session.provider_consent, "provider_binding": session.provider_binding}
 
 
 @router.post("/sessions/{session_id}/messages", status_code=202)
@@ -133,7 +154,7 @@ def submit_message(session_id: uuid.UUID, body: MessageRequest, current_user: Cu
 def capabilities(current_user: CurrentUser):
     try:
         config = resolve_config()
-        return {"ready": True, "provider": config.provider, "model": config.model, "providers": list(PROVIDERS), "requires_provider_consent": True}
+        return {"ready": True, "provider": config.provider, "model": config.model, "provider_host": urlparse(config.base_url).hostname, "provider_binding": provider_binding(config), "providers": list(PROVIDERS), "requires_provider_consent": True}
     except ProviderError as error:
         return {"ready": False, "error_code": error.code, "providers": list(PROVIDERS), "requires_provider_consent": True}
 
@@ -170,20 +191,27 @@ def session_events(session_id: uuid.UUID, request: Request, current_user: Curren
 
     def read_events(cursor):
         with SessionLocal() as connection:
-            return SessionStore(connection).events(session_id, user_id, cursor)
+            events = SessionStore(connection).events(session_id, user_id, cursor)
+            board_rev = connection.scalar(select(PcbBoard.current_revision).join(AssistantSession, AssistantSession.board_id == PcbBoard.board_id).where(AssistantSession.session_id == session_id))
+            return events, board_rev
 
     async def stream():
         cursor = after
         deadline = time.monotonic() + 30
+        observed_revision = None
         yield "retry: 1000\n\n"
         while time.monotonic() < deadline:
             if await request.is_disconnected():
                 return
             try:
-                events = await asyncio.to_thread(read_events, cursor)
+                events, board_rev = await asyncio.to_thread(read_events, cursor)
             except HTTPException:
                 yield "event: unavailable\ndata: {}\n\n"
                 return
+            if board_rev != observed_revision:
+                observed_revision = board_rev
+                revision_event = {"sequence": 0, "type": "board_revision", "message_id": None, "payload": {"rev": board_rev}}
+                yield f"event: board_revision\ndata: {json.dumps(revision_event, separators=(',', ':'))}\n\n"
             for event in events:
                 cursor = event["sequence"]
                 yield f"id: {cursor}\nevent: {event['type']}\ndata: {json.dumps(event, separators=(',', ':'))}\n\n"

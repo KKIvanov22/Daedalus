@@ -14,7 +14,7 @@ from sqlalchemy import exists, select
 from server.assistant.context import BoardProjection
 from server.assistant.dcp import packet
 from server.assistant.orchestrator import Orchestrator, TurnBudget, TurnError
-from server.assistant.providers import ProviderError, adapter_for, resolve_config
+from server.assistant.providers import ProviderError, adapter_for, provider_binding, resolve_config
 from server.assistant.reads import CursorCodec
 from server.assistant.sessions import SessionStore, WAKE_QUEUE, digest
 from server.assistant.quotas import settle
@@ -71,6 +71,8 @@ def control(message_id, *, heartbeat=False):
         session = db.get(AssistantSession, message.session_id)
         if session is None:
             raise TurnError("session_deleted")
+        if not session.provider_consent:
+            raise TurnError("provider_consent_required")
         SessionStore(db).owned(session.session_id, session.owner_user_id)
         if message.cancel_requested:
             raise TurnError("cancelled")
@@ -151,6 +153,8 @@ async def execute(message_id):
             projection = BoardProjection(from_payload(revision.canonical_payload))
             request = message.request
             config = resolve_config(request.get("tier", "standard"))
+            if session.provider_binding != provider_binding(config):
+                raise TurnError("provider_consent_required")
             message.model = f"{config.provider}/{config.model}"
             history_rows = list(db.scalars(select(AssistantMessage).where(AssistantMessage.session_id == session.session_id, AssistantMessage.status == "completed").order_by(AssistantMessage.created_at.desc()).limit(settings.assistant_history_turns)))
             history = [{"user": item.request["text"], "assistant": item.response, "historical": True} for item in reversed(history_rows)]

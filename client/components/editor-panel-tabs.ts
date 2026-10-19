@@ -1,4 +1,4 @@
-export const editorPanelTabs = ["parts", "connectivity", "board"] as const;
+export const editorPanelTabs = ["parts", "connectivity", "board", "assistant"] as const;
 export type EditorPanelTab = (typeof editorPanelTabs)[number];
 
 export function nextEditorPanelTab(current: EditorPanelTab, key: string): EditorPanelTab | null {

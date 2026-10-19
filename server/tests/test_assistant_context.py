@@ -5,6 +5,7 @@ import uuid
 
 from pydantic import ValidationError
 from jsonschema import Draft202012Validator
+from jsonschema.exceptions import ValidationError as SchemaValidationError
 
 from server.assistant.context import BoardProjection, um
 from server.assistant.dcp import Context, envelope_adapter, packet
@@ -34,6 +35,8 @@ class AssistantContextTests(unittest.TestCase):
         self.assertEqual(Context.model_validate(packet(context)), context)
         self.assertEqual(envelope_adapter.validate_python(example), context)
         self.assertEqual(context.nets[-1].nominal_v, 0)
+        self.assertEqual(context.board.bbox_um, (0, 0, 60000, 40000))
+        self.assertEqual(context.components[0].pos_um, (23000, 12000))
 
     def test_all_envelopes_validate_against_companion_schemas(self):
         from server.assistant.dcp import AssistantResponse, GeometrySlice, ProposedEdit, RevisionDelta, ToolResult
@@ -52,6 +55,15 @@ class AssistantContextTests(unittest.TestCase):
                 self.assertEqual(envelope_adapter.validate_python(packet(model)), model)
         Draft202012Validator(json.loads((root / "dcp_context.schema.json").read_text(encoding="utf-8"))).validate(packet(context))
 
+    def test_companion_action_schema_requires_each_action_target(self):
+        root = Path(__file__).resolve().parents[2] / "docs/assistant"
+        schema = json.loads((root / "dcp_envelopes.schema.json").read_text(encoding="utf-8"))
+        validator = Draft202012Validator({"$defs": schema["$defs"], "$ref": "#/$defs/action"})
+        for kind in ("focus_entity", "request_analysis", "show_proposal"):
+            with self.subTest(kind=kind), self.assertRaises(SchemaValidationError):
+                validator.validate({"type": kind})
+        validator.validate({"type": "focus_entity", "entity_type": "component", "id": "uid"})
+
     def test_initial_context_does_not_dump_board(self):
         projection = BoardProjection(fixture())
         context = projection.context(request_id="r", session_id="s", text="hello", selected=["U1"])
@@ -67,6 +79,14 @@ class AssistantContextTests(unittest.TestCase):
         self.assertEqual(len(graph.net_ids), 1)
         self.assertTrue(graph.complete)
         self.assertEqual(projection.net("shared").nominal_v, None)
+
+    def test_pad_selection_uses_electrical_identity_and_l0_preserves_uid(self):
+        board = fixture()
+        terminal_id = str(board.terminals[0].id)
+        projection = BoardProjection(board)
+        context = projection.context(request_id="r", session_id="s", text="inspect", selected=[terminal_id])
+        self.assertEqual(context.query.selected, [terminal_id])
+        self.assertEqual(len(projection.graph([terminal_id]).component_ids), 3)
 
     def test_high_fanout_is_bounded_and_explicit(self):
         projection = BoardProjection(fixture(10000))

@@ -61,6 +61,8 @@ import { PREFERENCES_INVALIDATION_KEY } from "../lib/preferences-invalidation";
 import { EDITOR_LIST_PAGE_SIZE, pagedResults } from "./paged-results";
 import { zoneGeometryIssue } from "./zone-authoring";
 import { circleInViewport, segmentInViewport } from "./canvas-visibility";
+import type { AssistantContext, AssistantEntityInfo } from "./assistant-panel";
+import type { AssistantEntityType, AssistantHighlight } from "@/lib/assistant-contracts";
 
 type Tool = "select" | "route" | "place" | "via" | "graphic" | "measure" | "outline" | "zone" | "erase";
 type HistoryItem = { board: CanonicalBoard; operations: PcbOperation[]; forward?: PcbOperation[]; inverse?: PcbOperation[]; committed?: boolean; committedForwardIds?: string[]; undoOperationIds?: string[] };
@@ -79,6 +81,7 @@ type ValidationIssue = {
 };
 type SimulationState = "idle" | "running" | "completed" | "blocked" | "failed";
 const PcbThreeView = dynamic(() => import("@/components/pcb-three-view").then(module => module.PcbThreeView), { ssr: false, loading: () => <p role="status">Loading 3D editor...</p> });
+const AssistantPanel = dynamic(() => import("./assistant-panel").then(module => module.AssistantPanel), { ssr: false, loading: () => <p role="status">Loading assistant…</p> });
 const NM_PER_MM = 1_000_000;
 const PREVIEW_RATE_LIMIT_MESSAGE = "Live validation is rate-limited; retrying automatically. Your local draft is safe.";
 const MAX_TRACK_SEGMENTS_PER_PATH = 512;
@@ -201,6 +204,7 @@ function draw(
   zoneHover: PointNm | null,
   focusedPinId: string | null,
   preview: { point: PointNm; footprint: CanonicalBoard["footprint_definitions"][number]; rotation: number } | null,
+  assistantHighlights: readonly AssistantHighlight[],
 ) {
   const rect = canvas.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
@@ -236,6 +240,7 @@ function draw(
     x: originX + value.x * scale,
     y: originY + value.y * scale,
   });
+  const assistantStyles = new Map(assistantHighlights.map(item => [item.id, item.style]));
   const displayGridNm = gridNm * Math.max(1, Math.ceil(12 / (gridNm * scale)));
   context.strokeStyle = "#213431";
   context.lineWidth = 1;
@@ -716,6 +721,41 @@ function draw(
     }
     context.restore();
   }
+  if (assistantStyles.size) {
+    const colors = { warning: "#ffca86", context: "#9bd7ff", success: "#91f6bc", selected: "#fff3ad" };
+    context.save();
+    context.setLineDash([5, 4]);
+    context.globalAlpha = 0.95;
+    for (const trace of board.traces) {
+      const style = assistantStyles.get(trace.id) ?? assistantStyles.get(trace.net_id);
+      if (!style || hiddenLayerIds.has(trace.layer_id)) continue;
+      context.strokeStyle = colors[style];
+      context.lineWidth = Math.max(3, trace.width_nm * scale + 3);
+      context.beginPath();
+      for (const segment of trace.segments) {
+        const start = point(segment.start), end = point(segment.end);
+        context.moveTo(start.x, start.y); context.lineTo(end.x, end.y);
+      }
+      context.stroke();
+    }
+    context.setLineDash([]);
+    context.lineWidth = 2;
+    for (const terminal of board.terminals) {
+      const style = assistantStyles.get(terminal.id) ?? (terminal.net_id ? assistantStyles.get(terminal.net_id) : undefined);
+      if (!style || terminal.layer_ids.every(id => hiddenLayerIds.has(id))) continue;
+      const p = point(terminal.position);
+      context.strokeStyle = colors[style]; context.beginPath();
+      context.arc(p.x, p.y, Math.max(6, terminal.radius_nm * scale + 3), 0, Math.PI * 2); context.stroke();
+    }
+    for (const highlight of assistantHighlights) {
+      const target = issueTargets.get(highlight.id);
+      if (!target || highlight.entity_type === "trace" || highlight.entity_type === "net" || highlight.entity_type === "pad") continue;
+      const p = point(target.position);
+      context.strokeStyle = colors[highlight.style]; context.beginPath();
+      context.arc(p.x, p.y, 13, 0, Math.PI * 2); context.stroke();
+    }
+    context.restore();
+  }
 }
 
 export function NewBoardScreen({ projectId }: { projectId: string }) {
@@ -945,6 +985,7 @@ export function PcbEditor({
   const [simulation, setSimulation] = useState<DcSimulationResult | null>(null);
   const [simulationState, setSimulationState] = useState<SimulationState>("idle");
   const [leftTab, setLeftTab] = useState<EditorPanelTab>("parts");
+  const [assistantOverlay, setAssistantOverlay] = useState<{ revision: number; highlights: AssistantHighlight[] } | null>(null);
   const [validationState, setValidationState] = useState<"idle" | "valid" | "issues">("idle");
   const [previewRetryAt, setPreviewRetryAt] = useState(0);
   const [previewQueue] = useState(createLatestPreviewQueue);
@@ -978,6 +1019,16 @@ export function PcbEditor({
   const previewFootprint = placeFromCatalog && !dragComponent ? catalogPreviewFootprint : envelope?.board.footprint_definitions.find(f => dragComponent ? f.id === dragComponent.footprint_id : f.name.startsWith(`${componentType}_`));
   const airwires = useMemo(() => envelope ? airwiresForBoard(envelope.board, envelope.connectivity) : [], [envelope]);
   const issueTargets = useMemo(() => envelope ? buildIssueTargets(envelope.board) : new Map<string, IssueTarget>(), [envelope]);
+  const assistantEntities = useMemo<AssistantEntityInfo>(() => {
+    const entities = new Map<string, { label: string; type: AssistantEntityType }>();
+    if (!envelope) return entities;
+    for (const item of envelope.board.components) entities.set(item.id, { label: item.reference, type: "component" });
+    for (const item of envelope.board.nets) entities.set(item.id, { label: item.name, type: "net" });
+    for (const item of envelope.board.traces) entities.set(item.id, { label: `trace ${item.id.slice(0, 8)}`, type: "trace" });
+    for (const item of envelope.board.vias) entities.set(item.id, { label: `via ${item.id.slice(0, 8)}`, type: "via" });
+    for (const item of envelope.board.terminals) entities.set(item.id, { label: `pad ${item.id.slice(0, 8)}`, type: "pad" });
+    return entities;
+  }, [envelope]);
   const objectMatches = useMemo(() => envelope ? searchBoardObjects(envelope.board, objectQuery) : [], [envelope, objectQuery]);
   useEffect(() => {
     if (envelope && !outlineTextDirty) setOutlineVerticesText(JSON.stringify(envelope.board.outline.vertices, null, 2));
@@ -1207,6 +1258,7 @@ export function PcbEditor({
         zoneHover.current,
         focusedPinId,
         previewPoint && previewFootprint && (tool === "place" || componentDrag.current) ? { point: previewPoint, footprint: previewFootprint, rotation: dragComponent?.rotation_degrees ?? 0 } : null,
+        assistantOverlay?.revision === envelope.revision && !pending.length ? assistantOverlay.highlights : [],
       );
     renderCanvasRef.current = render;
     const observer = new ResizeObserver(() => render());
@@ -1249,6 +1301,8 @@ export function PcbEditor({
     zoneDraft,
     zoneKeepout,
     focusedPinId,
+    assistantOverlay,
+    pending.length,
   ]);
   useEffect(() => () => {
     if (previewFrameRef.current !== null) window.cancelAnimationFrame(previewFrameRef.current);
@@ -2955,6 +3009,71 @@ export function PcbEditor({
     setZoom(1);
     setPan({ x: 0, y: 0 });
   }
+  function assistantSelectedIds(): string[] {
+    const ids = [...selectedComponentIds];
+    if (selectedBoardObject) ids.push(selectedBoardObject.id);
+    if (!ids.length && activeNetId) ids.push(activeNetId);
+    return [...new Set(ids)].slice(0, 100);
+  }
+  function selectEditorPanel(tab: EditorPanelTab) {
+    setLeftTab(tab);
+    if (tab === "assistant") {
+      componentDrag.current = null;
+      routeStart.current = null;
+      graphicStart.current = null;
+      setPreviewPoint(null);
+      setRouteAnchor(null);
+      setTool("select");
+      setError("");
+    }
+  }
+  async function prepareAssistantContext(): Promise<AssistantContext> {
+    if (!envelope || saving || conflict) throw new Error("Finish saving or resolving the board before asking the assistant.");
+    const selected = assistantSelectedIds();
+    if (pendingRef.current.length && !(await save())) throw new Error("The board could not be saved. Resolve the save problem before asking.");
+    const board = baseBoardRef.current ?? envelope.board;
+    const rect = canvasRef.current?.getBoundingClientRect();
+    let viewport_um: AssistantContext["viewport_um"] = null;
+    if (rect && rect.width > 0 && rect.height > 0 && viewMode === "2d") {
+      const bounds = boardSize(board);
+      const scale = Math.min(rect.width / Math.max(1, bounds.maxX - bounds.minX), rect.height / Math.max(1, bounds.maxY - bounds.minY)) * 0.8 * zoom;
+      const originX = (rect.width - (bounds.maxX - bounds.minX) * scale) / 2 - bounds.minX * scale + pan.x;
+      const originY = (rect.height - (bounds.maxY - bounds.minY) * scale) / 2 - bounds.minY * scale + pan.y;
+      viewport_um = [Math.floor(-originX / scale / 1000), Math.floor(-originY / scale / 1000), Math.ceil((rect.width - originX) / scale / 1000), Math.ceil((rect.height - originY) / scale / 1000)];
+    }
+    return { revision: board.revision, selected, viewport_um };
+  }
+  function focusAssistantEntity(type: AssistantEntityType, id: string, revision: number) {
+    if (!envelope || revision !== envelope.revision || pendingRef.current.length) { setError("This assistant action belongs to an earlier board state. Ask again after saving."); return; }
+    if (type === "net" && envelope.board.nets.some(item => item.id === id)) {
+      setActiveNetId(id);
+      if (!issueTargets.has(id)) { setError("Net selected; it has no placed board location."); return; }
+    }
+    if (!issueTargets.has(id)) { setError("This assistant reference has no current board location."); return; }
+    focusIssue({ human_message: "Focused assistant reference.", severity: "info", message_code: "assistant_focus", entity_ids: [id] });
+    if (type === "pad") setFocusedPinId(envelope.board.terminals.find(item => item.id === id)?.pin_id ?? null);
+  }
+  function highlightAssistantEntities(highlights: AssistantHighlight[], revision: number) {
+    if (!envelope || revision !== envelope.revision || pendingRef.current.length) return;
+    const resolved = highlights.filter(item => issueTargets.has(item.id));
+    const layers = new Set(resolved.flatMap(item => issueTargets.get(item.id)?.layerIds ?? []));
+    setHiddenLayerIds(current => new Set([...current].filter(id => !layers.has(id))));
+    setAssistantOverlay({ revision, highlights: resolved });
+    setViewMode("2d");
+  }
+  async function refreshAssistantBoard() {
+    const latest = await clientApi.board(boardId);
+    if (pendingRef.current.length || commitAttemptRef.current) {
+      setConflict({ latest, overlappingIds: overlappingDraftChanges(baseBoardRef.current, latest.board, pendingRef.current) });
+      return;
+    }
+    baseBoardRef.current = latest.board;
+    draftBoardRef.current = latest.board;
+    setEnvelope(latest);
+    setAssistantOverlay(null);
+    setIssues([]); setValidationState("idle");
+    setSimulation(null); setSimulationState("idle");
+  }
   function confirmLeave() {
     return pendingRef.current.length === 0 || window.confirm("This board has unsaved edits. Leave the editor and keep the browser draft?");
   }
@@ -3024,7 +3143,7 @@ export function PcbEditor({
     run: () => runEditorCommand(command.id),
   }));
   return (
-    <main className="pcb-editor" data-properties-open={showMobileProperties}>
+    <main className="pcb-editor" data-properties-open={showMobileProperties} data-assistant-open={leftTab === "assistant"}>
       <a className="pcb-skip-link" href="#pcb-editor-canvas">Skip to board canvas</a>
       {commandPaletteOpen ? <EditorCommandPalette commands={boundCommands} onClose={() => setCommandPaletteOpen(false)} /> : null}
       <header className="pcb-toolbar" inert={Boolean(conflict)}>
@@ -3276,14 +3395,14 @@ export function PcbEditor({
       <aside aria-label="Editor sidebar" className="pcb-sidebar" inert={Boolean(conflict)}>
         <div className="pcb-sidebar-tabs" role="tablist" aria-label="Editor panels">
           {editorPanelTabs.map((tab) => (
-            <button key={tab} id={`pcb-tab-${tab}`} type="button" role="tab" aria-selected={leftTab === tab} aria-controls={leftTab === tab ? `pcb-panel-${tab}` : undefined} tabIndex={leftTab === tab ? 0 : -1} className={leftTab === tab ? "active" : ""} onClick={() => setLeftTab(tab)} onKeyDown={event => {
+            <button key={tab} id={`pcb-tab-${tab}`} type="button" role="tab" aria-label={tab === "assistant" ? "Assistant" : undefined} aria-selected={leftTab === tab} aria-controls={leftTab === tab ? `pcb-panel-${tab}` : undefined} tabIndex={leftTab === tab ? 0 : -1} className={leftTab === tab ? "active" : ""} onClick={() => selectEditorPanel(tab)} onKeyDown={event => {
               const next = nextEditorPanelTab(tab, event.key);
               if (!next) return;
               event.preventDefault();
-              setLeftTab(next);
+              selectEditorPanel(next);
               document.getElementById(`pcb-tab-${next}`)?.focus();
             }}>
-              {tab === "parts" ? "Parts" : tab === "connectivity" ? "Nets" : "Board"}
+              {tab === "parts" ? "Parts" : tab === "connectivity" ? "Nets" : tab === "assistant" ? leftTab === "assistant" ? "Assistant" : "AI" : "Board"}
             </button>
           ))}
         </div>
@@ -3510,6 +3629,7 @@ export function PcbEditor({
           </section>
         ) : null}
         </div> : null}
+        {leftTab === "assistant" ? <div id="pcb-panel-assistant" role="tabpanel" aria-labelledby="pcb-tab-assistant" className="pcb-sidebar-panel"><AssistantPanel key={boardId} boardId={boardId} revision={envelope.revision} dirty={pending.length > 0} saving={saving} selectionCount={assistantSelectedIds().length} prepareContext={prepareAssistantContext} onFocus={focusAssistantEntity} onHighlight={highlightAssistantEntities} entities={assistantEntities} onRefresh={refreshAssistantBoard} /></div> : null}
       </aside>
       <section id="pcb-editor-canvas" ref={canvasWrapRef} className="pcb-canvas-wrap" aria-label="Board canvas" tabIndex={-1} inert={Boolean(conflict)}>
         {viewMode === "2_5d" ? (

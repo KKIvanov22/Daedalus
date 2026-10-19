@@ -799,7 +799,53 @@
       "required": [
         "type"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "focus_entity"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "entity_type",
+              "id"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "request_analysis"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "analysis",
+              "target_id"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "show_proposal"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "proposal_id"
+            ]
+          }
+        }
+      ]
     },
     "assistant_response": {
       "type": "object",
