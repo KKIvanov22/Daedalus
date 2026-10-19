@@ -1,0 +1,116 @@
+"""Typed, bounded read tools over one authorized revision."""
+from __future__ import annotations
+
+import hashlib
+import json
+from typing import Annotated, Literal
+import uuid
+
+from itsdangerous import BadSignature, URLSafeTimedSerializer
+from pydantic import Field
+
+from server.domain.serialization import to_payload
+from server.domain.validation import validate_board
+
+from .context import BoardProjection
+from .dcp import DcpModel, Rect, Revision, ToolResult, packet
+
+
+class ReadRequest(DcpModel):
+    expected_rev: Revision
+    tool: Literal["get_board_overview", "get_component", "get_net", "get_connected_subgraph", "get_geometry_slice", "get_stackup", "get_design_constraints", "run_erc", "run_drc"]
+    target: Annotated[str, Field(max_length=255)] | None = None
+    anchors: Annotated[list[str], Field(max_length=100)] = Field(default_factory=list)
+    hops: Annotated[int, Field(strict=True, ge=0, le=8)] = 1
+    limit: Annotated[int, Field(strict=True, ge=1, le=1000)] = 100
+    cursor: Annotated[str, Field(max_length=2048)] | None = None
+    area_um: Rect | None = None
+    layers: Annotated[list[str], Field(max_length=64)] = Field(default_factory=list)
+    nets: Annotated[list[str], Field(max_length=100)] = Field(default_factory=list)
+
+
+class CursorCodec:
+    def __init__(self, secret: str):
+        self.signer = URLSafeTimedSerializer(secret, salt="assistant-read-cursor-v1")
+
+    def offset(self, cursor: str | None, binding: dict) -> int:
+        if cursor is None:
+            return 0
+        try:
+            data = self.signer.loads(cursor, max_age=3600)
+            if data["binding"] != binding or type(data["offset"]) is not int or data["offset"] < 0:
+                raise ValueError("Invalid cursor scope")
+            return data["offset"]
+        except (BadSignature, KeyError, TypeError) as error:
+            raise ValueError("Invalid or expired cursor") from error
+
+    def next(self, offset: int, binding: dict) -> str:
+        return self.signer.dumps({"binding": binding, "offset": offset})
+
+
+class ReadTools:
+    def __init__(self, projection: BoardProjection, cursors: CursorCodec):
+        self.projection = projection
+        self.cursors = cursors
+
+    def execute(self, request: ReadRequest, *, call_id: str | None = None) -> ToolResult:
+        projection = self.projection
+        result = dict(call_id=call_id or str(uuid.uuid4()), tool=request.tool, board_id=projection.board_id, rev=projection.rev, evidence=[], warnings=[])
+        if request.expected_rev != projection.rev:
+            return ToolResult(**result, status="stale_revision", data={"expected_rev": request.expected_rev, "current_rev": projection.rev})
+        try:
+            data, complete = self._read(request)
+        except ValueError as error:
+            return ToolResult(**result, status="invalid_request", data={"error": str(error)})
+        result["evidence"] = [f"board:{projection.board_id}:{projection.rev}"]
+        return ToolResult(**result, status="ok" if complete else "partial", data=data)
+
+    def _read(self, request: ReadRequest) -> tuple[dict, bool]:
+        projection = self.projection
+        board = projection._board
+        tool = request.tool
+        if request.cursor and tool not in {"get_net", "run_erc", "run_drc", "get_geometry_slice"}:
+            raise ValueError("This tool does not accept a cursor")
+        binding = {"board_id": projection.board_id, "rev": projection.rev, "tool": tool, "target": request.target, "limit": request.limit}
+        if tool == "get_board_overview":
+            return projection.overview(), True
+        if tool == "get_geometry_slice":
+            from .geometry import geometry_page
+            if request.area_um is None:
+                raise ValueError("Geometry area is required")
+            data = geometry_page(projection, area_um=request.area_um, layers=request.layers, nets=request.nets, limit=request.limit, cursor=request.cursor, cursors=self.cursors)
+            return data, data["geometry"]["complete"]
+        if tool == "get_component":
+            if not request.target:
+                raise ValueError("Component target is required")
+            return {"component": packet(projection.component(request.target))}, True
+        if tool == "get_connected_subgraph":
+            graph = projection.graph(request.anchors, hops=request.hops, max_nodes=request.limit)
+            return {"components": [packet(projection.component(str(key))) for key in graph.component_ids], "nets": [packet(projection.net(str(key))) for key in graph.net_ids], "complete": graph.complete, "omitted": list(graph.omitted), "scope": {"anchors": request.anchors, "hops": request.hops, "max_nodes": request.limit}}, graph.complete
+        if tool == "get_net":
+            if not request.target:
+                raise ValueError("Net target is required")
+            net = projection.net(request.target)
+            members = projection.members.get(net.uid, ())
+            offset = self.cursors.offset(request.cursor, binding)
+            if offset > len(members):
+                raise ValueError("Cursor is outside this result")
+            end = min(offset + request.limit, len(members))
+            complete = end == len(members)
+            return {"net": packet(net), "members": [{"uid": key, "ref": projection.components[key].reference} for key in members[offset:end]], "total_members": len(members), "complete": complete, "next_cursor": None if complete else self.cursors.next(end, binding), "routing_status": "not_evaluated"}, complete
+        if tool == "get_stackup":
+            return {"layers": [to_payload(layer) for layer in sorted(board.layers, key=lambda item: item.order)], "board_thickness_nm": board.thickness_nm, "assumptions": [], "limitations": ["Missing stackup values remain unknown; no material defaults inferred."]}, True
+        if tool == "get_design_constraints":
+            return {"constraints": to_payload(board.constraints), "net_classes": to_payload(board.net_classes), "source": "design_constraint"}, True
+        if tool in {"run_erc", "run_drc"}:
+            # Invoke the existing domain engine; ordinal IDs are stable at a revision.
+            report = validate_board(board)
+            category = "erc" if tool == "run_erc" else "drc"
+            violations = [{"id": f"violation:{projection.board_id}:{projection.rev}:{ordinal}", **to_payload(item)} for ordinal, item in enumerate(report.violations) if item.category.value == category]
+            offset = self.cursors.offset(request.cursor, binding)
+            if offset > len(violations):
+                raise ValueError("Cursor is outside this result")
+            end = min(offset + request.limit, len(violations))
+            complete = end == len(violations)
+            return {"violations": violations[offset:end], "total_violations": len(violations), "complete": complete, "next_cursor": None if complete else self.cursors.next(end, binding), "engine": "daedalus-validation", "engine_version": "1", "configuration_sha256": hashlib.sha256(json.dumps(to_payload(board.constraints), sort_keys=True).encode()).hexdigest(), "assumptions": ["Checks use the saved canonical board and its explicit constraints."], "limitations": ["A passing rule check does not establish electrical functionality or manufacturing readiness."]}, complete
+        raise ValueError("Unsupported read tool")

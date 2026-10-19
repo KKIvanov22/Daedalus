@@ -67,3 +67,8 @@ class EditorBodyLimitTests(unittest.IsolatedAsyncioTestCase):
         output, app_body, _ = await self.invoke(path="/projects", chunks=[b"12345678"])
         self.assertEqual(output[0]["status"], 200)
         self.assertEqual(app_body, [b"12345678"])
+
+    async def test_assistant_stream_is_bounded_before_parsing(self) -> None:
+        output, app_body, _ = await self.invoke(path="/assistant/boards/b/tools", chunks=[b"x" * (128 * 1024), b"x"])
+        self.assertEqual(output[0]["status"], 413)
+        self.assertEqual(app_body, [])

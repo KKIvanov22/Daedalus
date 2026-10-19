@@ -9,11 +9,14 @@ from starlette.responses import JSONResponse
 # Versioned with the browser-facing editor request contract.
 MAX_COMMIT_BODY_BYTES = 8 * 1024 * 1024
 MAX_PREVIEW_BODY_BYTES = 32 * 1024 * 1024
+MAX_ASSISTANT_BODY_BYTES = 128 * 1024
 
 
 def _editor_limit(path: str, method: str, commit_limit: int, preview_limit: int) -> int | None:
     if method != "POST":
         return None
+    if path == "/assistant" or path.startswith("/assistant/"):
+        return MAX_ASSISTANT_BODY_BYTES
     parts = path.rstrip("/").split("/")
     if len(parts) != 4 or parts[0] != "" or parts[1] != "boards" or not parts[2]:
         return None

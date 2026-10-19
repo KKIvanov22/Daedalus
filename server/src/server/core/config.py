@@ -49,6 +49,9 @@ class Settings:
         # Derive keyed bucket identifiers without persisting user IDs or IPs in limiter state.
         self.rate_limit_key_secret = os.environ.get("RATE_LIMIT_KEY_SECRET", secret)
         self.redis_url = os.environ.get("REDIS_URL", "redis://127.0.0.1:6379/0")
+        self.assistant_read_rate_limit = int(os.environ.get("ASSISTANT_READ_RATE_LIMIT", "120"))
+        if self.assistant_read_rate_limit < 1:
+            raise RuntimeError("ASSISTANT_READ_RATE_LIMIT must be positive.")
         self.session_token_hash_secret = os.environ.get("SESSION_TOKEN_HASH_SECRET", secret)
         self.project_create_rate_limit = int(os.environ.get("PROJECT_CREATE_RATE_LIMIT", "30"))
         self.project_create_rate_window_seconds = int(os.environ.get("PROJECT_CREATE_RATE_WINDOW_SECONDS", "3600"))

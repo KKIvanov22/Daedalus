@@ -13,7 +13,7 @@ Goal: implement the complete DAEDALUS_ASSISTANT_PLAN.md against the existing edi
 ## Batches
 
 - [x] A01: Strict DCP models and companion schema compatibility; bounded indexed graph; revision-scoped context builder. Test zero/unknown values, pin/pad identity, high fanout, truncation, units and immutable snapshots.
-- [ ] A02: Authenticated revision-bound read tools and geometry pagination, stackup/constraints, ERC/DRC evidence. Verify isolation and stale revisions using real accounts.
+- [x] A02: Authenticated revision-bound read tools and geometry pagination, stackup/constraints, ERC/DRC evidence. Verify isolation and stale revisions using real accounts.
 - [ ] A03: Durable sessions/messages/tool traces/events; cancellation, quotas, retention and audit migrations.
 - [ ] A04: Configured provider adapter, strict tool loop, model routing, budgets, grounding and reference validation; provider failure handling and privacy consent.
 - [ ] A05: Editor chat, selection/viewport context, streamed events, evidence inspector, stable-ID highlights, safe actions and stale response handling.
@@ -29,3 +29,10 @@ Goal: implement the complete DAEDALUS_ASSISTANT_PLAN.md against the existing edi
 
 - 2026-10-19: Existing Docker API, client, Redis and storage worker running; API healthy. Existing board services include revision locking, canonical commands, ERC/DRC, connectivity and DC simulation. User authorizes account creation and login for testing.
 - A01 review: all six envelope models serialize to the supplied Draft 2020-12 schema; supplied context example validates. Ten focused tests include 10,000 components, ambiguous/foreign IDs, multi-pad logical pins and immutable snapshots. Full backend suite: 225 tests passed. This batch introduces domain projections only; real HTTP/browser checks follow with A02/A05. Browser automation inventory currently exposes no connected browser; investigate before UI verification.
+- A02 review: 236 backend tests passed. Real Docker workflow (`server/tools/verify_assistant_workflow.py`) created two accounts and an actual three-component board, saved assignments and a component move, verified authentication/ownership, all read tools, geometry, pagination, tampered cursors, stale revision rejection and refreshed coordinates. First successful board: `13e40e04-873f-485c-a04d-2749002c3863`, revision 4. API rebuilt with the final body-size/cursor checks. Opera connector reauthenticated; real app login page rendered at `http://localhost:3000/`. Connector exposes navigation/inspection; Windows computer-use runtime still fails before initialization, so interactive browser workflows remain pending.
+
+## Read gateway
+
+`POST /assistant/boards/{board_id}/context` accepts `expected_rev`, `text`, selected IDs, optional viewport, L0/L1, hops and node limit. Returns DCP context plus deterministic inventory. It does not create a conversation.
+
+`POST /assistant/boards/{board_id}/tools` accepts `expected_rev`, a whitelisted `tool`, and typed scope parameters. Supports overview, component, net, bounded subgraph, geometry slice, stackup, constraints, ERC and DRC. Reads require bearer authentication and board ownership. Stale revisions return 409; missing/foreign boards return 404. Per-user reads are configured with `ASSISTANT_READ_RATE_LIMIT`. Request bodies are capped at 128 KiB before JSON parsing. Net/check/geometry cursors expire after one hour and are signed against exact board/revision/query scope.
