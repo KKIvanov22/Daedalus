@@ -55,6 +55,21 @@ class Settings:
         self.assistant_message_rate_limit = int(os.environ.get("ASSISTANT_MESSAGE_RATE_LIMIT", "20"))
         if self.assistant_message_rate_limit < 1:
             raise RuntimeError("ASSISTANT_MESSAGE_RATE_LIMIT must be positive.")
+        self.assistant_max_tool_calls = int(os.environ.get("ASSISTANT_MAX_TOOL_CALLS", "20"))
+        self.assistant_max_model_steps = int(os.environ.get("ASSISTANT_MAX_MODEL_STEPS", "10"))
+        self.assistant_max_output_tokens = int(os.environ.get("ASSISTANT_MAX_OUTPUT_TOKENS", "4000"))
+        self.assistant_max_total_tokens = int(os.environ.get("ASSISTANT_MAX_TOTAL_TOKENS", "40000"))
+        self.assistant_max_context_bytes = int(os.environ.get("ASSISTANT_MAX_CONTEXT_BYTES", "100000"))
+        self.assistant_max_tool_bytes = int(os.environ.get("ASSISTANT_MAX_TOOL_BYTES", "32000"))
+        self.assistant_turn_seconds = int(os.environ.get("ASSISTANT_TURN_SECONDS", "120"))
+        self.assistant_history_turns = int(os.environ.get("ASSISTANT_HISTORY_TURNS", "6"))
+        self.assistant_user_daily_tokens = int(os.environ.get("ASSISTANT_USER_DAILY_TOKENS", "1000000"))
+        self.assistant_project_daily_tokens = int(os.environ.get("ASSISTANT_PROJECT_DAILY_TOKENS", "2000000"))
+        if any(value < 1 for value in (self.assistant_max_tool_calls, self.assistant_max_model_steps, self.assistant_max_output_tokens, self.assistant_max_total_tokens, self.assistant_max_context_bytes, self.assistant_max_tool_bytes, self.assistant_turn_seconds, self.assistant_history_turns)):
+            raise RuntimeError("Assistant execution limits must be positive.")
+        reservation = self.assistant_max_total_tokens + self.assistant_max_context_bytes + self.assistant_max_output_tokens
+        if min(self.assistant_user_daily_tokens, self.assistant_project_daily_tokens) < reservation:
+            raise RuntimeError("Daily assistant budgets must allow at least one turn reservation.")
         self.session_token_hash_secret = os.environ.get("SESSION_TOKEN_HASH_SECRET", secret)
         self.project_create_rate_limit = int(os.environ.get("PROJECT_CREATE_RATE_LIMIT", "30"))
         self.project_create_rate_window_seconds = int(os.environ.get("PROJECT_CREATE_RATE_WINDOW_SECONDS", "3600"))

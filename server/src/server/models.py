@@ -1,9 +1,9 @@
 """Database models owned by the API."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func, text
+from sqlalchemy import BigInteger, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -295,6 +295,9 @@ class AssistantMessage(Base):
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    quota_day: Mapped[date | None] = mapped_column(Date, nullable=True)
+    quota_project_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    reserved_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
 
 
 class AssistantEvent(Base):
@@ -318,3 +321,13 @@ class AssistantToolRun(Base):
     result: Mapped[dict] = mapped_column(JSONB, nullable=False)
     duration_ms: Mapped[int] = mapped_column(Integer, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class AssistantDailyUsage(Base):
+    __tablename__ = "assistant_daily_usage"
+    __table_args__ = (CheckConstraint("used_tokens >= 0 AND reserved_tokens >= 0", name="ck_assistant_daily_usage_nonnegative"),)
+    scope: Mapped[str] = mapped_column(String(16), primary_key=True)
+    scope_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    used_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
+    reserved_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")

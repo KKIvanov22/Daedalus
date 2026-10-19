@@ -49,6 +49,23 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  assistant-worker:
+    build:
+      context: ./server
+    env_file:
+      - path: ./server/.env
+        format: raw
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      ADMIN_ENABLED: "false"
+    command: [".venv/bin/assistant-worker"]
+    depends_on:
+      api:
+        condition: service_healthy
+    init: true
+    stop_grace_period: 20s
+    restart: unless-stopped
+
   client:
     build:
       context: ./client

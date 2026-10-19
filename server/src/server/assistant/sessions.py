@@ -14,9 +14,11 @@ from server.services.pcb_service import PcbService
 from server.domain.serialization import from_payload
 
 from .context import BoardProjection
+from .quotas import reserve, settle
 
 
 ACTIVE = ("pending", "running")
+WAKE_QUEUE = "pcb:assistant:wake"
 
 
 def digest(value: dict) -> str:
@@ -83,6 +85,7 @@ class SessionStore:
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
         message = AssistantMessage(message_id=uuid.uuid4(), session_id=session_id, client_request_id=request.client_request_id, board_revision_id=revision.revision_id, request_hash=request_hash, request=payload, status="pending", cancel_requested=False, usage={})
+        reserve(self.db, message, user_id, board.project_id)
         self.db.add(message)
         self.db.flush()
         self.publish(session, "queued", {"message_id": str(message.message_id), "rev": revision.revision}, message.message_id)
@@ -97,6 +100,7 @@ class SessionStore:
             if message.status == "pending":
                 message.status = "cancelled"
                 message.finished_at = datetime.now(timezone.utc)
+                settle(self.db, message, user_id)
             self.publish(session, "cancelled" if message.status == "cancelled" else "cancel_requested", {"message_id": str(message.message_id)}, message.message_id)
             self.db.commit()
         return message

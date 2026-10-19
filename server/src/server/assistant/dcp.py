@@ -214,7 +214,7 @@ def packet(model: DcpModel) -> dict[str, Any]:
         if isinstance(value, DcpModel):
             return {field.alias or name: encode(getattr(value, name))
                     for name, field in type(value).model_fields.items()
-                    if field.is_required() or name in value.model_fields_set or getattr(value, name) is not None}
+                    if field.is_required() or getattr(value, name) is not None}
         if isinstance(value, (tuple, list)):
             return [encode(item) for item in value]
         if isinstance(value, dict):

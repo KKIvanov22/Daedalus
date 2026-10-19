@@ -20,8 +20,12 @@ from server.core.config import settings
 from server.domain.serialization import from_payload
 from server.services.pcb_service import PcbService
 from server.services.rate_limit_service import RateLimitExceeded
-from server.assistant.sessions import SessionStore, message_payload
+from server.assistant.sessions import SessionStore, WAKE_QUEUE, message_payload
 from server.database import SessionLocal
+from server.services.redis_client import get_redis_client
+from server.assistant.providers import PROVIDERS, ProviderError, resolve_config
+from server.models import AssistantMessage, AssistantToolRun
+from sqlalchemy import select
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
 
@@ -114,7 +118,37 @@ def get_session(session_id: uuid.UUID, current_user: CurrentUser, db: DbSession,
 def submit_message(session_id: uuid.UUID, body: MessageRequest, current_user: CurrentUser, db: DbSession, limiter: RateLimiterDependency):
     conversation_limit(limiter, current_user.user_id)
     message = SessionStore(db).enqueue(session_id, current_user.user_id, body)
+    if message.status == "pending":
+        try:
+            get_redis_client().lpush(WAKE_QUEUE, str(message.message_id))
+            get_redis_client().ltrim(WAKE_QUEUE, 0, 999)
+        except Exception:
+            # The message is already durable. Workers scan PostgreSQL even if
+            # the wake notification is lost; clients must not resubmit the turn.
+            pass
     return message_payload(message)
+
+
+@router.get("/capabilities")
+def capabilities(current_user: CurrentUser):
+    try:
+        config = resolve_config()
+        return {"ready": True, "provider": config.provider, "model": config.model, "providers": list(PROVIDERS), "requires_provider_consent": True}
+    except ProviderError as error:
+        return {"ready": False, "error_code": error.code, "providers": list(PROVIDERS), "requires_provider_consent": True}
+
+
+@router.get("/sessions/{session_id}/messages/{message_id}/evidence")
+def message_evidence(session_id: uuid.UUID, message_id: uuid.UUID, current_user: CurrentUser, db: DbSession, call_id: Annotated[str | None, Query(max_length=255)] = None):
+    SessionStore(db).owned(session_id, current_user.user_id)
+    message = db.scalar(select(AssistantMessage).where(AssistantMessage.message_id == message_id, AssistantMessage.session_id == session_id))
+    if message is None:
+        raise HTTPException(404, "Assistant message not found")
+    query = select(AssistantToolRun).where(AssistantToolRun.message_id == message_id)
+    if call_id:
+        query = query.where(AssistantToolRun.call_id == call_id)
+    runs = db.scalars(query.order_by(AssistantToolRun.created_at).limit(settings.assistant_max_tool_calls))
+    return {"message_id": str(message_id), "runs": [{"call_id": item.call_id, "tool": item.tool, "result": item.result, "duration_ms": item.duration_ms} for item in runs]}
 
 
 @router.post("/sessions/{session_id}/cancel")
