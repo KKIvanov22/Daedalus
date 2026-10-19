@@ -36,3 +36,8 @@ build-backend = "uv_build"
 [tool.uv]
 # Keep boto3's HTTP transport above the patched TLS/proxy security floor.
 constraint-dependencies = ["urllib3>=2.8.0"]
+
+[dependency-groups]
+dev = [
+    "jsonschema>=4.26,<5",
+]

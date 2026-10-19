@@ -1,0 +1,920 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daedalus.local/schemas/dcp_envelopes.schema.json",
+  "title": "Daedalus Context Protocol v1 envelopes",
+  "description": "Message envelopes; tool-specific payloads and edit operations must be validated by dedicated schemas and domain validators.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/context"
+    },
+    {
+      "$ref": "#/$defs/geometry_slice"
+    },
+    {
+      "$ref": "#/$defs/tool_result"
+    },
+    {
+      "$ref": "#/$defs/revision_delta"
+    },
+    {
+      "$ref": "#/$defs/assistant_response"
+    },
+    {
+      "$ref": "#/$defs/proposed_edit"
+    }
+  ],
+  "$defs": {
+    "vec2": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "integer"
+        }
+      ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "rect": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "integer"
+        }
+      ],
+      "items": false,
+      "minItems": 4,
+      "maxItems": 4
+    },
+    "board": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "rev": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "name": {
+          "type": "string"
+        },
+        "units": {
+          "const": "um"
+        },
+        "bbox_um": {
+          "$ref": "#/$defs/rect"
+        },
+        "layers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "rev",
+        "name",
+        "units",
+        "bbox_um",
+        "layers"
+      ],
+      "additionalProperties": false
+    },
+    "query": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "selected": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "viewport_um": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/rect"
+            }
+          ]
+        }
+      },
+      "required": [
+        "text",
+        "selected",
+        "viewport_um"
+      ],
+      "additionalProperties": false
+    },
+    "scope": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "type": "string",
+          "enum": [
+            "L0",
+            "L1",
+            "L2"
+          ]
+        },
+        "anchor_refs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nets": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "radius_hops": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "omitted": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "level",
+        "anchor_refs",
+        "nets",
+        "radius_hops",
+        "complete",
+        "omitted"
+      ],
+      "additionalProperties": false
+    },
+    "pin": {
+      "type": "object",
+      "properties": {
+        "num": {
+          "type": "string"
+        },
+        "net": {
+          "type": "string"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pad_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "num",
+        "net"
+      ],
+      "additionalProperties": false
+    },
+    "component": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "type": "string"
+        },
+        "uid": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        },
+        "mpn": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "footprint": {
+          "type": "string"
+        },
+        "pos_um": {
+          "$ref": "#/$defs/vec2"
+        },
+        "rot_deg": {
+          "type": "number"
+        },
+        "side": {
+          "type": "string",
+          "enum": [
+            "top",
+            "bottom"
+          ]
+        },
+        "pins": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/pin"
+          }
+        },
+        "model_refs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "ref",
+        "kind",
+        "value",
+        "mpn",
+        "footprint",
+        "pos_um",
+        "rot_deg",
+        "side",
+        "pins"
+      ],
+      "additionalProperties": false
+    },
+    "net": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "uid": {
+          "type": "string"
+        },
+        "nominal_v": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "signal",
+            "power",
+            "ground",
+            "clock",
+            "differential",
+            "unknown"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "nominal_v"
+      ],
+      "additionalProperties": false
+    },
+    "fact": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "type": [
+            "string",
+            "number",
+            "integer",
+            "boolean",
+            "null"
+          ]
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "design_constraint",
+            "user_constraint",
+            "measured",
+            "simulated",
+            "calculated",
+            "datasheet",
+            "library",
+            "other"
+          ]
+        },
+        "refs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "value",
+        "source",
+        "refs"
+      ],
+      "additionalProperties": false
+    },
+    "context": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "dcp/1.0"
+        },
+        "kind": {
+          "const": "context"
+        },
+        "request_id": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "board": {
+          "$ref": "#/$defs/board"
+        },
+        "query": {
+          "$ref": "#/$defs/query"
+        },
+        "scope": {
+          "$ref": "#/$defs/scope"
+        },
+        "components": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/component"
+          }
+        },
+        "nets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/net"
+          }
+        },
+        "facts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fact"
+          }
+        }
+      },
+      "required": [
+        "schema",
+        "kind",
+        "request_id",
+        "session_id",
+        "board",
+        "query",
+        "scope",
+        "components",
+        "nets",
+        "facts"
+      ],
+      "additionalProperties": false
+    },
+    "geometry_zone": {
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string"
+        },
+        "net": {
+          "type": "string"
+        },
+        "layer": {
+          "type": "string"
+        },
+        "filled_area_um2": {
+          "type": "integer"
+        },
+        "polygon_ref": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "uid",
+        "net",
+        "layer",
+        "filled_area_um2",
+        "polygon_ref"
+      ],
+      "additionalProperties": false
+    },
+    "geometry_slice": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "dcp/1.0"
+        },
+        "kind": {
+          "const": "geometry_slice"
+        },
+        "board_id": {
+          "type": "string"
+        },
+        "rev": {
+          "type": "integer"
+        },
+        "area_um": {
+          "$ref": "#/$defs/rect"
+        },
+        "layers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "segment_columns": {
+          "const": [
+            "uid",
+            "net",
+            "layer",
+            "x1_um",
+            "y1_um",
+            "x2_um",
+            "y2_um",
+            "width_um"
+          ]
+        },
+        "segments": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "items": false,
+            "minItems": 8,
+            "maxItems": 8
+          }
+        },
+        "via_columns": {
+          "const": [
+            "uid",
+            "net",
+            "x_um",
+            "y_um",
+            "drill_um",
+            "diameter_um",
+            "from_layer",
+            "to_layer"
+          ]
+        },
+        "vias": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "items": false,
+            "minItems": 8,
+            "maxItems": 8
+          }
+        },
+        "zones": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/geometry_zone"
+          }
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "schema",
+        "kind",
+        "board_id",
+        "rev",
+        "area_um",
+        "layers",
+        "segment_columns",
+        "segments",
+        "via_columns",
+        "vias",
+        "zones",
+        "complete",
+        "next_cursor"
+      ],
+      "additionalProperties": false
+    },
+    "tool_result": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "dcp/1.0"
+        },
+        "kind": {
+          "const": "tool_result"
+        },
+        "call_id": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "board_id": {
+          "type": "string"
+        },
+        "rev": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "partial",
+            "queued",
+            "invalid_request",
+            "stale_revision",
+            "unavailable",
+            "failed"
+          ]
+        },
+        "data": {
+          "type": "object"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "schema",
+        "kind",
+        "call_id",
+        "tool",
+        "board_id",
+        "rev",
+        "status",
+        "data",
+        "evidence",
+        "warnings"
+      ],
+      "additionalProperties": false
+    },
+    "change": {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "enum": [
+            "add",
+            "replace",
+            "remove"
+          ]
+        },
+        "entity": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "field": {
+          "type": "string"
+        },
+        "value": {}
+      },
+      "required": [
+        "op",
+        "entity",
+        "id",
+        "field",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "revision_delta": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "dcp/1.0"
+        },
+        "kind": {
+          "const": "revision_delta"
+        },
+        "board_id": {
+          "type": "string"
+        },
+        "base_rev": {
+          "type": "integer"
+        },
+        "new_rev": {
+          "type": "integer"
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/change"
+          }
+        },
+        "invalidates": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "electrical_netlist_changed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "schema",
+        "kind",
+        "board_id",
+        "base_rev",
+        "new_rev",
+        "changes",
+        "invalidates",
+        "electrical_netlist_changed"
+      ],
+      "additionalProperties": false
+    },
+    "highlight": {
+      "type": "object",
+      "properties": {
+        "entity_type": {
+          "type": "string",
+          "enum": [
+            "component",
+            "net",
+            "trace",
+            "via",
+            "pad",
+            "rule_violation",
+            "area"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "style": {
+          "type": "string",
+          "enum": [
+            "warning",
+            "context",
+            "success",
+            "selected"
+          ]
+        }
+      },
+      "required": [
+        "entity_type",
+        "id",
+        "style"
+      ],
+      "additionalProperties": false
+    },
+    "action": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "focus_entity",
+            "request_analysis",
+            "show_proposal"
+          ]
+        },
+        "entity_type": {
+          "type": "string",
+          "enum": [
+            "component",
+            "net",
+            "trace",
+            "via",
+            "pad",
+            "rule_violation",
+            "area"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "analysis": {
+          "type": "string"
+        },
+        "target_id": {
+          "type": "string"
+        },
+        "proposal_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "assistant_response": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "dcp/1.0"
+        },
+        "kind": {
+          "const": "assistant_response"
+        },
+        "board_id": {
+          "type": "string"
+        },
+        "rev": {
+          "type": "integer"
+        },
+        "answer_markdown": {
+          "type": "string"
+        },
+        "certainty": {
+          "type": "string",
+          "enum": [
+            "confirmed",
+            "estimated",
+            "hypothesis",
+            "insufficient_evidence"
+          ]
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "highlights": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/highlight"
+          }
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/action"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "proposal_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "schema",
+        "kind",
+        "board_id",
+        "rev",
+        "answer_markdown",
+        "certainty",
+        "evidence_ids",
+        "highlights",
+        "actions",
+        "limitations",
+        "proposal_id"
+      ],
+      "additionalProperties": false
+    },
+    "proposed_edit": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "dcp/1.0"
+        },
+        "kind": {
+          "const": "proposed_edit"
+        },
+        "board_id": {
+          "type": "string"
+        },
+        "base_rev": {
+          "type": "integer"
+        },
+        "rationale": {
+          "type": "string"
+        },
+        "operations": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "proposal_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "schema",
+        "kind",
+        "board_id",
+        "base_rev",
+        "rationale",
+        "operations",
+        "proposal_id"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

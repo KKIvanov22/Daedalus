@@ -1,0 +1,133 @@
+{
+  "schema": "dcp/1.0",
+  "kind": "context",
+  "request_id": "req_001",
+  "session_id": "session_42",
+  "board": {
+    "id": "board_17",
+    "rev": 84,
+    "name": "Power Control",
+    "units": "um",
+    "bbox_um": [
+      0,
+      0,
+      60000000,
+      40000000
+    ],
+    "layers": [
+      "F.Cu",
+      "B.Cu"
+    ]
+  },
+  "query": {
+    "text": "Why is U3 overheating?",
+    "selected": [
+      "U3"
+    ],
+    "viewport_um": null
+  },
+  "scope": {
+    "level": "L1",
+    "anchor_refs": [
+      "U3"
+    ],
+    "nets": [
+      "VIN",
+      "5V",
+      "GND"
+    ],
+    "radius_hops": 1,
+    "complete": true,
+    "omitted": [
+      "raw_copper_geometry",
+      "thermal_stackup",
+      "datasheet_details"
+    ]
+  },
+  "components": [
+    {
+      "ref": "U3",
+      "kind": "linear_regulator",
+      "value": "5V regulator",
+      "mpn": "AMS1117-5.0",
+      "footprint": "SOT-223",
+      "pos_um": [
+        23000000,
+        12000000
+      ],
+      "rot_deg": 90,
+      "side": "top",
+      "pins": [
+        {
+          "num": "1",
+          "net": "GND"
+        },
+        {
+          "num": "2",
+          "net": "5V"
+        },
+        {
+          "num": "3",
+          "net": "VIN"
+        }
+      ]
+    },
+    {
+      "ref": "J1",
+      "kind": "connector",
+      "value": "Power Input",
+      "mpn": null,
+      "footprint": "Conn_01x02",
+      "pos_um": [
+        4000000,
+        12000000
+      ],
+      "rot_deg": 0,
+      "side": "top",
+      "pins": [
+        {
+          "num": "1",
+          "net": "VIN"
+        },
+        {
+          "num": "2",
+          "net": "GND"
+        }
+      ]
+    }
+  ],
+  "nets": [
+    {
+      "name": "VIN",
+      "nominal_v": 12.0
+    },
+    {
+      "name": "5V",
+      "nominal_v": 5.0
+    },
+    {
+      "name": "GND",
+      "nominal_v": 0.0
+    }
+  ],
+  "facts": [
+    {
+      "id": "fact_vin",
+      "name": "input_voltage_v",
+      "value": 12.0,
+      "source": "design_constraint",
+      "refs": [
+        "VIN"
+      ]
+    },
+    {
+      "id": "fact_iout",
+      "name": "output_current_a",
+      "value": 0.2,
+      "source": "user_constraint",
+      "refs": [
+        "5V"
+      ]
+    }
+  ]
+}
