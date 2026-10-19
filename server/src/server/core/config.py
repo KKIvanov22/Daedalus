@@ -52,6 +52,9 @@ class Settings:
         self.assistant_read_rate_limit = int(os.environ.get("ASSISTANT_READ_RATE_LIMIT", "120"))
         if self.assistant_read_rate_limit < 1:
             raise RuntimeError("ASSISTANT_READ_RATE_LIMIT must be positive.")
+        self.assistant_message_rate_limit = int(os.environ.get("ASSISTANT_MESSAGE_RATE_LIMIT", "20"))
+        if self.assistant_message_rate_limit < 1:
+            raise RuntimeError("ASSISTANT_MESSAGE_RATE_LIMIT must be positive.")
         self.session_token_hash_secret = os.environ.get("SESSION_TOKEN_HASH_SECRET", secret)
         self.project_create_rate_limit = int(os.environ.get("PROJECT_CREATE_RATE_LIMIT", "30"))
         self.project_create_rate_window_seconds = int(os.environ.get("PROJECT_CREATE_RATE_WINDOW_SECONDS", "3600"))

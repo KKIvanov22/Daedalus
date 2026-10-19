@@ -4,8 +4,13 @@ from __future__ import annotations
 from typing import Annotated, Literal
 import uuid
 
-from fastapi import APIRouter, HTTPException
-from pydantic import Field
+import asyncio
+import json
+import time
+
+from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
+from pydantic import Field, field_validator
 
 from server.api.dependencies import CurrentUser, DbSession, RateLimiterDependency
 from server.assistant.context import BoardProjection
@@ -15,6 +20,8 @@ from server.core.config import settings
 from server.domain.serialization import from_payload
 from server.services.pcb_service import PcbService
 from server.services.rate_limit_service import RateLimitExceeded
+from server.assistant.sessions import SessionStore, message_payload
+from server.database import SessionLocal
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
 
@@ -58,3 +65,95 @@ def get_context(board_id: uuid.UUID, body: ContextRequest, current_user: Current
 def read_tool(board_id: uuid.UUID, body: ReadRequest, current_user: CurrentUser, db: DbSession, limiter: RateLimiterDependency):
     projection = authorized_snapshot(board_id, current_user, db, limiter, body.expected_rev)
     return packet(ReadTools(projection, CursorCodec(settings.jwt_secret_key)).execute(body))
+
+
+class CreateSessionRequest(DcpModel):
+    board_id: uuid.UUID
+    expected_rev: Revision
+    provider_consent: bool = False
+
+
+class MessageRequest(DcpModel):
+    client_request_id: uuid.UUID
+    expected_rev: Revision
+    text: Annotated[str, Field(min_length=1, max_length=16000)]
+    selected: Annotated[list[str], Field(max_length=100)] = Field(default_factory=list)
+    viewport_um: Rect | None = None
+    tier: Literal["fast", "standard", "deep"] = "standard"
+
+    @field_validator("text")
+    @classmethod
+    def nonblank_text(cls, value):
+        if not value.strip():
+            raise ValueError("Message must not be blank")
+        return value
+
+
+def conversation_limit(limiter, user_id):
+    try:
+        limiter.check(namespace="assistant:conversation", subject=str(user_id), limit=settings.assistant_message_rate_limit, window_seconds=60)
+    except RateLimitExceeded as error:
+        raise HTTPException(429, "Assistant conversation limit exceeded", headers={"Retry-After": str(error.retry_after_seconds)}) from error
+
+
+@router.post("/sessions", status_code=201)
+def create_session(body: CreateSessionRequest, current_user: CurrentUser, db: DbSession, limiter: RateLimiterDependency):
+    conversation_limit(limiter, current_user.user_id)
+    session = SessionStore(db).create(body.board_id, current_user.user_id, body.expected_rev, body.provider_consent)
+    return {"session_id": str(session.session_id), "board_id": str(session.board_id), "provider_consent": session.provider_consent}
+
+
+@router.get("/sessions/{session_id}")
+def get_session(session_id: uuid.UUID, current_user: CurrentUser, db: DbSession, before: uuid.UUID | None = None, limit: Annotated[int, Query(ge=1, le=100)] = 50):
+    store = SessionStore(db)
+    session = store.owned(session_id, current_user.user_id)
+    return {"session_id": str(session_id), "board_id": str(session.board_id), "provider_consent": session.provider_consent, **store.messages(session_id, current_user.user_id, before, limit)}
+
+
+@router.post("/sessions/{session_id}/messages", status_code=202)
+def submit_message(session_id: uuid.UUID, body: MessageRequest, current_user: CurrentUser, db: DbSession, limiter: RateLimiterDependency):
+    conversation_limit(limiter, current_user.user_id)
+    message = SessionStore(db).enqueue(session_id, current_user.user_id, body)
+    return message_payload(message)
+
+
+@router.post("/sessions/{session_id}/cancel")
+def cancel_session(session_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
+    message = SessionStore(db).cancel(session_id, current_user.user_id)
+    return {"message_id": str(message.message_id) if message else None, "status": message.status if message else "idle"}
+
+
+@router.get("/sessions/{session_id}/events")
+def session_events(session_id: uuid.UUID, request: Request, current_user: CurrentUser, db: DbSession, after: Annotated[int, Query(ge=0)] = 0):
+    SessionStore(db).owned(session_id, current_user.user_id)
+    last_id = request.headers.get("last-event-id")
+    if last_id:
+        try:
+            after = max(after, int(last_id))
+        except ValueError as error:
+            raise HTTPException(422, "Invalid Last-Event-ID") from error
+    user_id = current_user.user_id
+
+    def read_events(cursor):
+        with SessionLocal() as connection:
+            return SessionStore(connection).events(session_id, user_id, cursor)
+
+    async def stream():
+        cursor = after
+        deadline = time.monotonic() + 30
+        yield "retry: 1000\n\n"
+        while time.monotonic() < deadline:
+            if await request.is_disconnected():
+                return
+            try:
+                events = await asyncio.to_thread(read_events, cursor)
+            except HTTPException:
+                yield "event: unavailable\ndata: {}\n\n"
+                return
+            for event in events:
+                cursor = event["sequence"]
+                yield f"id: {cursor}\nevent: {event['type']}\ndata: {json.dumps(event, separators=(',', ':'))}\n\n"
+            if not events:
+                yield ": heartbeat\n\n"
+                await asyncio.sleep(0.5)
+    return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})

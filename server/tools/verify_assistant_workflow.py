@@ -100,7 +100,33 @@ def main():
     moved = read("get_component", target=component_ids[0])
     assert moved["data"]["component"]["pos_um"] == [12000, 12000]
     assert moved["rev"] == rev
-    print(json.dumps({"status": "passed", "board_id": board_id, "project_id": project["project_id"], "revision": rev, "checks": ["account registration", "real board command commits", "ownership isolation", "authentication", "bounded context", "net pagination", "tampered cursor", "ERC/DRC", "stackup", "constraints", "geometry pads", "stale revision rejection", "read after editor move"]}, indent=2))
+    session = request("/assistant/sessions", {"board_id": board_id, "expected_rev": rev, "provider_consent": False}, owner, 201)
+    session_path = f"/assistant/sessions/{session['session_id']}"
+    message_body = {"client_request_id": str(uuid.uuid4()), "expected_rev": rev, "text": "Inspect this board", "selected": [component_ids[0]]}
+    request(session_path + "/messages", message_body, owner, 403)
+    request(session_path, token=foreign, expected=404)
+    session = request("/assistant/sessions", {"board_id": board_id, "expected_rev": rev, "provider_consent": True}, owner, 201)
+    session_path = f"/assistant/sessions/{session['session_id']}"
+    queued = request(session_path + "/messages", message_body, owner, 202)
+    duplicate = request(session_path + "/messages", message_body, owner, 202)
+    assert queued["message_id"] == duplicate["message_id"]
+    request(session_path + "/messages", {**message_body, "text": "different request"}, owner, 409)
+    request(session_path + "/messages", {**message_body, "client_request_id": str(uuid.uuid4())}, owner, 409)
+    cancelled = request(session_path + "/cancel", {}, owner)
+    assert cancelled["status"] == "cancelled"
+    history = request(session_path, token=owner)
+    assert len(history["messages"]) == 1 and history["messages"][0]["status"] == "cancelled"
+    event_request = Request(args.base_url.rstrip("/") + session_path + "/events", headers={"Authorization": f"Bearer {owner}"})
+    with urlopen(event_request, timeout=10) as stream:
+        event_types = []
+        for _ in range(20):
+            line = stream.readline().decode().strip()
+            if line.startswith("event: "):
+                event_types.append(line[7:])
+            if "cancelled" in event_types:
+                break
+        assert event_types == ["session_created", "queued", "cancelled"], event_types
+    print(json.dumps({"status": "passed", "board_id": board_id, "project_id": project["project_id"], "revision": rev, "checks": ["account registration", "real board command commits", "ownership isolation", "authentication", "bounded context", "net pagination", "tampered cursor", "ERC/DRC", "stackup", "constraints", "geometry pads", "stale revision rejection", "read after editor move", "provider consent", "session isolation", "idempotent turn submission", "active turn conflict", "durable cancellation", "persistent history", "ordered SSE events"]}, indent=2))
 
 
 if __name__ == "__main__":

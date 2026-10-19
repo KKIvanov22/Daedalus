@@ -1,0 +1,123 @@
+"""PostgreSQL-backed conversation state and serialized event publication."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import hashlib
+import json
+import uuid
+
+from fastapi import HTTPException
+from sqlalchemy import select
+
+from server.models import AssistantEvent, AssistantMessage, AssistantSession, PcbBoard
+from server.services.pcb_service import PcbService
+from server.domain.serialization import from_payload
+
+from .context import BoardProjection
+
+
+ACTIVE = ("pending", "running")
+
+
+def digest(value: dict) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+
+
+class SessionStore:
+    def __init__(self, db):
+        self.db = db
+
+    def owned(self, session_id, user_id, *, lock=False):
+        query = select(AssistantSession).join(PcbBoard, PcbBoard.board_id == AssistantSession.board_id).where(AssistantSession.session_id == session_id, AssistantSession.owner_user_id == user_id, PcbBoard.project.has(owner_user_id=user_id))
+        if lock:
+            query = query.with_for_update(of=AssistantSession).execution_options(populate_existing=True)
+        session = self.db.scalar(query)
+        if session is None:
+            raise HTTPException(404, "Assistant session not found")
+        return session
+
+    def publish(self, session, event_type, payload, message_id=None):
+        """Caller holds the session lock until commit, including first creation."""
+        session.event_sequence += 1
+        event = AssistantEvent(session_id=session.session_id, sequence=session.event_sequence, message_id=message_id, event_type=event_type, payload=payload)
+        self.db.add(event)
+        return event
+
+    def create(self, board_id, user_id, expected_rev, provider_consent):
+        service = PcbService(self.db)
+        board = service.board_for_owner(board_id, user_id)
+        revision = service.revision_for_board(board) if board else None
+        if revision is None:
+            raise HTTPException(404, "Board not found")
+        if revision.revision != expected_rev:
+            raise HTTPException(409, {"code": "stale_revision", "current_rev": revision.revision})
+        session = AssistantSession(session_id=uuid.uuid4(), board_id=board_id, owner_user_id=user_id, provider_consent=provider_consent, event_sequence=0)
+        self.db.add(session)
+        self.db.flush()
+        self.publish(session, "session_created", {"board_id": str(board_id), "rev": expected_rev})
+        self.db.commit()
+        return session
+
+    def enqueue(self, session_id, user_id, request):
+        session = self.owned(session_id, user_id, lock=True)
+        payload = request.model_dump(mode="json")
+        request_hash = digest(payload)
+        existing = self.db.scalar(select(AssistantMessage).where(AssistantMessage.session_id == session_id, AssistantMessage.client_request_id == request.client_request_id))
+        if existing:
+            if existing.request_hash != request_hash:
+                raise HTTPException(409, "Client request ID was already used for different input")
+            return existing
+        if self.db.scalar(select(AssistantMessage.message_id).where(AssistantMessage.session_id == session_id, AssistantMessage.status.in_(ACTIVE)).limit(1)):
+            raise HTTPException(409, {"code": "turn_in_progress"})
+        if not session.provider_consent:
+            raise HTTPException(403, {"code": "provider_consent_required"})
+        board = PcbService(self.db).board_for_owner(session.board_id, user_id)
+        revision = PcbService(self.db).revision_for_board(board) if board else None
+        if revision is None:
+            raise HTTPException(404, "Board not found")
+        if revision.revision != request.expected_rev:
+            raise HTTPException(409, {"code": "stale_revision", "current_rev": revision.revision})
+        # Validate selection/viewport now; the worker rebuilds from this immutable revision.
+        try:
+            BoardProjection(from_payload(revision.canonical_payload)).context(request_id=str(request.client_request_id), session_id=str(session_id), text=request.text, selected=request.selected, viewport_um=request.viewport_um)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        message = AssistantMessage(message_id=uuid.uuid4(), session_id=session_id, client_request_id=request.client_request_id, board_revision_id=revision.revision_id, request_hash=request_hash, request=payload, status="pending", cancel_requested=False, usage={})
+        self.db.add(message)
+        self.db.flush()
+        self.publish(session, "queued", {"message_id": str(message.message_id), "rev": revision.revision}, message.message_id)
+        self.db.commit()
+        return message
+
+    def cancel(self, session_id, user_id):
+        session = self.owned(session_id, user_id, lock=True)
+        message = self.db.scalar(select(AssistantMessage).where(AssistantMessage.session_id == session_id, AssistantMessage.status.in_(ACTIVE)).with_for_update())
+        if message is not None:
+            message.cancel_requested = True
+            if message.status == "pending":
+                message.status = "cancelled"
+                message.finished_at = datetime.now(timezone.utc)
+            self.publish(session, "cancelled" if message.status == "cancelled" else "cancel_requested", {"message_id": str(message.message_id)}, message.message_id)
+            self.db.commit()
+        return message
+
+    def events(self, session_id, user_id, after, limit=100):
+        self.owned(session_id, user_id)
+        rows = self.db.scalars(select(AssistantEvent).where(AssistantEvent.session_id == session_id, AssistantEvent.sequence > after).order_by(AssistantEvent.sequence).limit(limit))
+        return [{"sequence": item.sequence, "type": item.event_type, "message_id": str(item.message_id) if item.message_id else None, "payload": item.payload} for item in rows]
+
+    def messages(self, session_id, user_id, before=None, limit=50):
+        self.owned(session_id, user_id)
+        query = select(AssistantMessage).where(AssistantMessage.session_id == session_id)
+        if before:
+            marker = self.db.scalar(select(AssistantMessage).where(AssistantMessage.session_id == session_id, AssistantMessage.message_id == before))
+            if marker is None:
+                raise HTTPException(422, "Unknown message cursor")
+            from sqlalchemy import tuple_
+            query = query.where(tuple_(AssistantMessage.created_at, AssistantMessage.message_id) < (marker.created_at, marker.message_id))
+        rows = list(self.db.scalars(query.order_by(AssistantMessage.created_at.desc(), AssistantMessage.message_id.desc()).limit(limit + 1)))
+        return {"messages": [message_payload(item) for item in reversed(rows[:limit])], "next_cursor": str(rows[limit - 1].message_id) if len(rows) > limit else None}
+
+
+def message_payload(message):
+    return {"message_id": str(message.message_id), "session_id": str(message.session_id), "status": message.status, "request": message.request, "response": message.response, "error_code": message.error_code, "model": message.model, "usage": message.usage, "created_at": message.created_at.isoformat()}
