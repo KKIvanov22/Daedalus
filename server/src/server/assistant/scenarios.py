@@ -5,7 +5,7 @@ from sqlalchemy import select
 from server.domain.serialization import from_payload
 from server.models import AssistantScenario
 from server.services.pcb_service import PcbService
-from .engineering import ScenarioInput, scenario_digest, validate_targets
+from .engineering import ScenarioInput, scenario_digest, scenario_payload, validate_targets
 
 MAX_SCENARIOS_PER_REVISION = 100
 
@@ -36,7 +36,7 @@ def create_scenario(db, board_id, user_id, expected_rev, inputs):
         return existing
     if len(list(db.scalars(query.limit(MAX_SCENARIOS_PER_REVISION)))) >= MAX_SCENARIOS_PER_REVISION:
         raise HTTPException(409, "Scenario limit reached for this revision")
-    row = AssistantScenario(board_revision_id=revision.revision_id, owner_user_id=user_id, input_sha256=digest, inputs=inputs.model_dump(mode="json"))
+    row = AssistantScenario(board_revision_id=revision.revision_id, owner_user_id=user_id, input_sha256=digest, inputs=scenario_payload(inputs))
     db.add(row)
     db.commit()
     db.refresh(row)

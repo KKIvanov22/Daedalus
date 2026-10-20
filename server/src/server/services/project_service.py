@@ -2,7 +2,7 @@
 
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from server.models import Project
@@ -39,5 +39,7 @@ class ProjectService:
     def delete(self, project: Project) -> None:
         # Persist cleanup before the FK cascade removes the project's file metadata.
         StorageCleanupService(self.db).enqueue_prefix(prefix=f"projects/{project.project_id}/")
-        self.db.delete(project)
+        # PostgreSQL owns the aggregate cascades, including revision history and
+        # analysis reservation cleanup; do not materialize/delete each child.
+        self.db.execute(delete(Project).where(Project.project_id == project.project_id))
         self.db.commit()

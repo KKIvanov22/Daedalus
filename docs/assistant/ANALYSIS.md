@@ -14,4 +14,30 @@ Implemented calculations (`scenario-calculators/1`):
 
 Missing inputs produce structured `insufficient_inputs` results, not numeric substitutes. Results record the scenario SHA-256, engine version, input provenance, formulas and limitations. Model tool results are persisted with the normal revision-bound conversation evidence. These scoped component estimates do not establish a complete board power budget.
 
-Waveform window support computes sample min/max, sample-weighted mean/RMS, first/last values from full window samples. Its bounded view retains actual endpoint samples and per-bucket extrema of both polarities. Downsampled points never feed calculations. Adaptive solver steps mean sample-weighted statistics are not time integrals. Full solver artifact storage, asynchronous SPICE execution and chart integration remain tracked under A06.
+Waveform windows compute sample min/max, sample-weighted mean/RMS, first/last values from full window samples. Their bounded views retain actual endpoint samples and per-bucket extrema of both polarities. Downsampled points never feed calculations. Adaptive solver steps mean sample-weighted statistics are not time integrals. AC views distinguish real, imaginary, magnitude and wrapped phase; zero-amplitude phase is undefined and remains a gap. Circular phase means are not fabricated. The editor chart integration remains tracked under A06.
+
+The SPICE engine implementation uses explicit `spice/1` model bindings to canonical component and logical-pin IDs. It generates primitive statements from validated numeric fields, never from board value/reference strings or arbitrary SPICE text. Whole-board coverage requires every fitted device to have a model or an explicit exclusion. Subcircuit scope requires explicit boundary assumptions and reports absent external loading. Unsupported multi-pin device models require additional model support rather than substitution by a guessed two-pin model.
+
+The engine supports operating point, independent-source DC sweep, AC and transient analysis, with waveform inputs and explicit reference nets. See the [ngspice manual](https://ngspice.sourceforge.io/docs/ngspice-manual.pdf) for solver semantics. The runner disables user startup files, uses fixed temporary filenames and a minimal child environment, enforces wall/CPU/address-space/file limits, and kills its process group on cancellation. ASCII output is normalized with strict signal identity, units, finite sample and dimension checks. The unused imaginary frequency slot in complex raw files is discarded; it is not an engineering quantity. Provenance includes executable, engine-source and netlist SHA-256, solver version, actual wall time and limits.
+
+Jobs live in PostgreSQL; Redis wakes a separate solver worker. API submissions are idempotent by owner/request UUID, require a matching saved scenario/revision, and reserve compute for bounded attempts. Daily reservations and active-job limits serialize across the user's projects. Default reservation is 64 wall-time seconds (two attempts of 30 seconds plus cleanup allowance); only measured duration rounded up plus explicitly uncertain attempt bounds is charged to this quota. Uncertain seconds never masquerade as measured compute time. Cancellation, attempt counters and leases fence late completions. A crashed pure-compute attempt may retry within its original reservation. Cascading deletion releases outstanding reservations atomically.
+
+Completed normalized artifacts are immutable gzip/JSON with integrity and revision/input bindings. PostgreSQL stages the complete bounded payload before the job completes; a durable outbox uploads it to private S3-compatible storage and clears the staging bytes only after success. Storage outages retain the payload and apply project backpressure. Authenticated summary/window/download endpoints serve staged or archived data. Reads have byte, decompression, point and concurrency bounds, including cleanup on client disconnect. Missing/corrupt objects become unavailable to cache lookup, so an explicit rerun regenerates them through the real solver. Cache identity includes revision, scenario, analysis, solver binary/source identity and limits. Large arrays never enter default chat evidence.
+
+Authenticated API:
+
+- `POST /assistant/boards/{board_id}/analyses`: `client_request_id`, `expected_rev`, `scenario_id`, and `run.analysis`.
+- `GET /assistant/boards/{board_id}/analyses`: bounded metadata history, optional `rev`, `before` and `limit`.
+- `GET /assistant/analyses/{job_id}` and `/events`: persisted summary/state and ordered audit events.
+- `POST /assistant/analyses/{job_id}/cancel`: pending/running cancellation.
+- `POST /assistant/analyses/{job_id}/window`: explicit signal ID, bounds, point limit and representation.
+- `GET /assistant/analyses/{job_id}/artifact`: owned full gzip artifact download.
+
+Worker settings are in `server/.env.example`. The controller re-execs with analysis/database/queue settings, excluding inference and auth signing keys, then launches a further reduced-environment solver child. `ASSISTANT_ANALYSIS_DATABASE_URL` can select a separate database role. Docker runs this worker without added capabilities, with a read-only root, bounded scratch space, CPU, memory and PIDs. The assistant tool loop and editor SPICE forms/charts are still being connected to this API; do not treat their workflow as finished.
+
+Real engine check (owned fixtures, no credentials required):
+
+```powershell
+docker build --target analysis-worker -t pcb-analysis-worker ./server
+docker run --rm --network none --memory 768m --cpus 1 --pids-limit 64 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,size=64m pcb-analysis-worker .venv/bin/python tools/verify_spice_engine.py
+```

@@ -6,7 +6,7 @@ import json
 import uuid
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -199,7 +199,10 @@ class PcbService:
 
     def delete(self, board: PcbBoard) -> None:
         StorageCleanupService(self.db).enqueue_prefix(prefix=f"projects/{board.project_id}/boards/{board.board_id}/")
-        self.db.delete(board)
+        # Delete the aggregate in one statement. ORM child-by-child deletion
+        # orders immutable revisions by UUID and can delete a parent before its
+        # descendants, violating the history FK and loading every snapshot.
+        self.db.execute(delete(PcbBoard).where(PcbBoard.board_id == board.board_id))
         self.db.commit()
 
     def revision_for_board(self, board: PcbBoard) -> PcbBoardRevision | None:

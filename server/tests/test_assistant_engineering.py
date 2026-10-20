@@ -14,6 +14,11 @@ from test_assistant_context import fixture
 
 
 class EngineeringTests(unittest.TestCase):
+    def test_optional_spice_extension_preserves_existing_scenario_hashes(self):
+        scenario = ScenarioInput(name="Legacy", components=[{"component_id": "00000000-0000-0000-0000-000000000001", "power": {"model": "specified_dissipation", "power_w": 0}, "source_note": "User supplied"}])
+        # Captured from the deployed calculator schema before adding spice/1.
+        self.assertEqual(scenario_digest(scenario), "7360e57e23adb725df36c01c3f29a0df4918fe2da62cba344f245c19515e73c1")
+
     def setUp(self):
         self.board = fixture()
         self.uid = str(self.board.components[0].id)

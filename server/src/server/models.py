@@ -344,3 +344,83 @@ class AssistantScenario(Base):
     input_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     inputs: Mapped[dict] = mapped_column(JSONB, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class AnalysisArtifact(Base):
+    """Immutable compressed solver data, durably staged before private archival."""
+    __tablename__ = "analysis_artifacts"
+    __table_args__ = (
+        CheckConstraint("storage_status IN ('pending','processing','uploaded','failed')", name="ck_analysis_artifact_storage"),
+        CheckConstraint("size_bytes > 0 AND uncompressed_bytes > 0 AND attempts >= 0", name="ck_analysis_artifact_dimensions"),
+    )
+    artifact_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    board_revision_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("pcb_board_revisions.revision_id", ondelete="CASCADE"), nullable=False, index=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("projects.project_id", ondelete="CASCADE"), nullable=False, index=True)
+    object_key: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    uncompressed_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    pending_payload: Mapped[bytes | None] = mapped_column(nullable=True)
+    storage_status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="pending", index=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), index=True)
+    locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class AnalysisJob(Base):
+    __tablename__ = "analysis_jobs"
+    __table_args__ = (
+        UniqueConstraint("owner_user_id", "client_request_id", name="uq_analysis_job_request"),
+        CheckConstraint("status IN ('pending','running','completed','failed','cancelled')", name="ck_analysis_job_status"),
+        CheckConstraint("attempts >= 0 AND reserved_seconds >= 0 AND compute_milliseconds >= 0 AND uncertain_seconds >= 0", name="ck_analysis_job_nonnegative"),
+    )
+    job_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    board_revision_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("pcb_board_revisions.revision_id", ondelete="CASCADE"), nullable=False, index=True)
+    scenario_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("assistant_scenarios.scenario_id", ondelete="CASCADE"), nullable=False)
+    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("projects.project_id", ondelete="CASCADE"), nullable=False, index=True)
+    owner_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False, index=True)
+    client_request_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    assistant_message_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("assistant_messages.message_id", ondelete="SET NULL"), nullable=True, index=True)
+    request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    input_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    request: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    limits: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="pending", index=True)
+    cancel_requested: Mapped[bool] = mapped_column(nullable=False, default=False)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    cache_key: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    cache_hit: Mapped[bool] = mapped_column(nullable=False, default=False)
+    artifact_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("analysis_artifacts.artifact_id", ondelete="SET NULL"), nullable=True)
+    summary: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    compute_milliseconds: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
+    uncertain_seconds: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    quota_day: Mapped[date] = mapped_column(Date, nullable=False)
+    reserved_seconds: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    event_sequence: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), index=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class AnalysisEvent(Base):
+    __tablename__ = "analysis_events"
+    job_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("analysis_jobs.job_id", ondelete="CASCADE"), primary_key=True)
+    sequence: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    event_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class AnalysisDailyUsage(Base):
+    __tablename__ = "analysis_daily_usage"
+    __table_args__ = (CheckConstraint("used_seconds >= 0 AND reserved_seconds >= 0", name="ck_analysis_usage_nonnegative"),)
+    scope: Mapped[str] = mapped_column(String(16), primary_key=True)
+    scope_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    used_seconds: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
+    reserved_seconds: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")

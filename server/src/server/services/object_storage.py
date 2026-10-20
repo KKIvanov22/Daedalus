@@ -18,6 +18,10 @@ class ObjectNotFoundError(ObjectStorageError):
     pass
 
 
+class ObjectReadBudgetError(ObjectStorageError):
+    pass
+
+
 @dataclass(frozen=True)
 class ObjectMetadata:
     size_bytes: int
@@ -26,6 +30,7 @@ class ObjectMetadata:
 
 class ObjectStorage(Protocol):
     def put(self, *, key: str, body: bytes, content_type: str) -> None: ...
+    def get(self, *, key: str, max_bytes: int) -> bytes: ...
     def create_upload_url(self, *, key: str, content_type: str, size_bytes: int) -> str: ...
     def create_download_url(self, *, key: str) -> str: ...
     def head(self, *, key: str) -> ObjectMetadata: ...
@@ -45,7 +50,7 @@ class S3ObjectStorage:
             endpoint_url=settings.s3_endpoint_url,
             aws_access_key_id=settings.s3_access_key_id,
             aws_secret_access_key=settings.s3_secret_access_key,
-            config=Config(s3={"addressing_style": settings.s3_addressing_style}, retries={"max_attempts": 3, "mode": "standard"}),
+            config=Config(s3={"addressing_style": settings.s3_addressing_style}, retries={"max_attempts": 3, "mode": "standard"}, connect_timeout=5, read_timeout=30),
         )
 
     def create_upload_url(self, *, key: str, content_type: str, size_bytes: int) -> str:
@@ -64,6 +69,30 @@ class S3ObjectStorage:
             self._client.put_object(Bucket=self.bucket, Key=key, Body=body, ContentType=content_type)
         except (BotoCoreError, ClientError) as error:
             raise ObjectStorageError("Could not store object") from error
+
+    def get(self, *, key: str, max_bytes: int) -> bytes:
+        if type(max_bytes) is not int or max_bytes < 1:
+            raise ValueError("Object read budget must be positive")
+        try:
+            response = self._client.get_object(Bucket=self.bucket, Key=key)
+            stream = response["Body"]
+            try:
+                if int(response["ContentLength"]) > max_bytes:
+                    raise ObjectReadBudgetError("Object exceeds its read budget")
+                payload = stream.read(max_bytes+1)
+                if len(payload) > max_bytes:
+                    raise ObjectReadBudgetError("Object exceeds its read budget")
+                if len(payload) != int(response["ContentLength"]):
+                    raise ObjectStorageError("Object read was incomplete")
+                return payload
+            finally:
+                stream.close()
+        except ClientError as error:
+            if error.response.get("Error", {}).get("Code") in {"404", "NoSuchKey", "NotFound"}:
+                raise ObjectNotFoundError from error
+            raise ObjectStorageError("Could not read object") from error
+        except (BotoCoreError, OSError, KeyError, ValueError) as error:
+            raise ObjectStorageError("Could not read object") from error
 
     def create_download_url(self, *, key: str) -> str:
         try:

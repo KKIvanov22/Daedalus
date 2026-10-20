@@ -15,6 +15,7 @@ from pydantic import Field, StringConstraints, model_validator
 
 from server.domain.board import Board
 from .dcp import DcpModel
+from .spice import SpiceCircuitInput, SpiceRunInput, generate_netlist
 
 ENGINE_VERSION = "scenario-calculators/1"
 THERMAL_REFERENCE = "https://www.ti.com/lit/an/spra953d/spra953d.pdf"
@@ -85,6 +86,7 @@ class ScenarioInput(DcpModel):
     description: Annotated[str, Field(max_length=4000)] = ""
     components: Annotated[list[ComponentOperatingPoint], Field(max_length=200)] = Field(default_factory=list)
     traces: Annotated[list[TraceOperatingPoint], Field(max_length=200)] = Field(default_factory=list)
+    spice: SpiceCircuitInput | None = None
 
     @model_validator(mode="after")
     def unique_targets(self):
@@ -92,16 +94,24 @@ class ScenarioInput(DcpModel):
             ids = [getattr(row, key) for row in rows]
             if len(ids) != len(set(ids)):
                 raise ValueError("Scenario has duplicate targets")
-        if not self.name.strip() or not (self.components or self.traces):
+        if not self.name.strip() or not (self.components or self.traces or self.spice):
             raise ValueError("Scenario needs a name and at least one operating point")
         return self
 
 
 def scenario_digest(scenario: ScenarioInput) -> str:
-    return hashlib.sha256(json.dumps(scenario.model_dump(mode="json"), sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(scenario_payload(scenario), sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+
+
+def scenario_payload(scenario: ScenarioInput) -> dict:
+    # Preserve hashes and duplicate-request semantics for existing scenarios.
+    # The optional extension has its own explicit spice/1 schema version.
+    return scenario.model_dump(mode="json", exclude={"spice"} if scenario.spice is None else set())
 
 
 def validate_targets(board: Board, scenario: ScenarioInput):
+    if scenario.spice is not None:
+        generate_netlist(board, scenario.spice, SpiceRunInput(analysis={"kind": "op"}))
     components = {row.id: row for row in board.components}
     traces = {row.id: row for row in board.traces}
     for row in scenario.components:

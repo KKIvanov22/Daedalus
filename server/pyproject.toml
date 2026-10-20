@@ -30,6 +30,7 @@ dependencies = [
 server = "server.main:run"
 storage-cleanup = "server.jobs.storage_cleanup:run"
 assistant-worker = "server.jobs.assistant_worker:run"
+analysis-worker = "server.jobs.analysis_worker_entry:run"
 
 [build-system]
 requires = ["uv_build>=0.12.5,<0.13.0"]
