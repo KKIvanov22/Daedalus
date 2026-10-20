@@ -16,7 +16,7 @@ from .providers import ModelAdapter, ProviderError
 from .reads import CursorCodec, ReadRequest, ReadTools
 
 
-PROMPT_VERSION = "dcp-engineering-v2"
+PROMPT_VERSION = "dcp-engineering-v3"
 INSTRUCTIONS = """You are Daedalus, an engineering assistant in a PCB editor.
 Use only the pinned board and revision. Begin with the supplied scoped DCP context;
 fetch exact facts with tools. Never infer connectivity from proximity or labels.
@@ -69,6 +69,16 @@ class GeometryArgs(PageArgs):
     nets: Annotated[list[str], Field(max_length=100)]
 
 
+class ComponentAnalysisArgs(DcpModel):
+    scenario_id: str
+    anchors: Annotated[list[str], Field(min_length=1, max_length=20)]
+
+
+class TraceAnalysisArgs(DcpModel):
+    scenario_id: str
+    target: str
+
+
 TOOL_MODELS = {
     "get_board_overview": (EmptyArgs, "Read inventory and geometry conventions for the pinned revision."),
     "get_component": (ComponentArgs, "Read exact component, logical pins and physical pad identities by UID or unique reference."),
@@ -79,6 +89,10 @@ TOOL_MODELS = {
     "get_design_constraints": (EmptyArgs, "Read explicit board design constraints and net classes."),
     "run_erc": (PageArgs, "Run authoritative electrical rules and return revision-bound violations and limitations."),
     "run_drc": (PageArgs, "Run authoritative geometric rules and return revision-bound violations and limitations."),
+    "get_scenarios": (PageArgs, "List immutable user-supplied operating scenarios for this pinned revision (maximum 20 per page). Follow next_cursor. If none exists ask for inputs; never invent a scenario."),
+    "analyze_power": (ComponentAnalysisArgs, "Compute component dissipation from a saved scenario; anchors are component UIDs/references. User inputs are unverified and this is not a complete board budget."),
+    "analyze_thermal": (ComponentAnalysisArgs, "Estimate steady-state junction temperature using saved power/ambient/theta-JA assumptions. Returns missing inputs; a scenario threshold is not a verified device limit."),
+    "analyze_trace": (TraceAnalysisArgs, "Compute trace resistance, signed voltage drop and dissipation using canonical geometry and a saved current/material scenario. Does not evaluate safe current or impedance."),
     "finish_answer": (AssistantResponse, "Return the final DCP response with evidence IDs from actual successful tool calls. This does not edit the board."),
 }
 
@@ -126,10 +140,10 @@ class TurnBudget:
 
 
 class Orchestrator:
-    def __init__(self, projection: BoardProjection, adapter: ModelAdapter, cursors: CursorCodec, budget: TurnBudget):
+    def __init__(self, projection: BoardProjection, adapter: ModelAdapter, cursors: CursorCodec, budget: TurnBudget, scenarios=None):
         self.projection = projection
         self.adapter = adapter
-        self.tools = ReadTools(projection, cursors)
+        self.tools = ReadTools(projection, cursors, scenarios)
         self.budget = budget
 
     async def run(self, *, request_id, session_id, text, selected, viewport_um, history, check, record, progress):
@@ -186,7 +200,10 @@ class Orchestrator:
                         payload = args.model_dump(mode="json")
                         if call.name == "get_connected_subgraph":
                             payload["limit"] = payload.pop("max_nodes")
-                        request = ReadRequest(expected_rev=self.projection.rev, tool=call.name, **payload)
+                        try:
+                            request = ReadRequest(expected_rev=self.projection.rev, tool=call.name, **payload)
+                        except ValidationError as error:
+                            raise TurnError("invalid_tool_arguments") from error
                         started = time.monotonic()
                         await progress("tool_started", {"call_id": call.id, "tool": call.name})
                         result = await asyncio.to_thread(self.tools.execute, request, call_id=call.id)

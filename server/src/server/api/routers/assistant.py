@@ -25,8 +25,10 @@ from server.database import SessionLocal
 from server.services.redis_client import get_redis_client
 from server.assistant.providers import PROVIDERS, ProviderError, provider_binding, resolve_config
 from urllib.parse import urlparse
-from server.models import AssistantMessage, AssistantSession, AssistantToolRun, PcbBoard
+from server.models import AssistantMessage, AssistantSession, AssistantToolRun, AssistantScenario, PcbBoard, PcbBoardRevision
 from sqlalchemy import select
+from server.assistant.engineering import ScenarioInput
+from server.assistant.scenarios import create_scenario, scenario_snapshot
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
 
@@ -69,7 +71,31 @@ def get_context(board_id: uuid.UUID, body: ContextRequest, current_user: Current
 @router.post("/boards/{board_id}/tools")
 def read_tool(board_id: uuid.UUID, body: ReadRequest, current_user: CurrentUser, db: DbSession, limiter: RateLimiterDependency):
     projection = authorized_snapshot(board_id, current_user, db, limiter, body.expected_rev)
-    return packet(ReadTools(projection, CursorCodec(settings.jwt_secret_key)).execute(body))
+    revision = db.scalar(select(PcbBoardRevision).where(PcbBoardRevision.board_id == board_id, PcbBoardRevision.revision == body.expected_rev))
+    if revision is None:
+        raise HTTPException(404, "Board revision no longer exists")
+    return packet(ReadTools(projection, CursorCodec(settings.jwt_secret_key), scenario_snapshot(db, revision.revision_id)).execute(body))
+
+
+class CreateScenarioRequest(DcpModel):
+    expected_rev: Revision
+    inputs: ScenarioInput
+
+
+@router.post("/boards/{board_id}/scenarios", status_code=201)
+def save_scenario(board_id: uuid.UUID, body: CreateScenarioRequest, current_user: CurrentUser, db: DbSession, limiter: RateLimiterDependency):
+    authorized_snapshot(board_id, current_user, db, limiter, body.expected_rev)
+    row = create_scenario(db, board_id, current_user.user_id, body.expected_rev, body.inputs)
+    return {"scenario_id": str(row.scenario_id), "expected_rev": body.expected_rev, "input_sha256": row.input_sha256, "inputs": row.inputs, "input_provenance": "user_supplied_unverified"}
+
+
+@router.get("/boards/{board_id}/scenarios/{scenario_id}")
+def inspect_scenario(board_id: uuid.UUID, scenario_id: uuid.UUID, expected_rev: int, current_user: CurrentUser, db: DbSession, limiter: RateLimiterDependency):
+    authorized_snapshot(board_id, current_user, db, limiter, expected_rev)
+    row = db.scalar(select(AssistantScenario).join(PcbBoardRevision, PcbBoardRevision.revision_id == AssistantScenario.board_revision_id).where(AssistantScenario.scenario_id == scenario_id, PcbBoardRevision.board_id == board_id, PcbBoardRevision.revision == expected_rev))
+    if row is None:
+        raise HTTPException(404, "Scenario not found for this revision")
+    return {"scenario_id": str(row.scenario_id), "input_sha256": row.input_sha256, "inputs": row.inputs, "input_provenance": "user_supplied_unverified", "revision": expected_rev}
 
 
 class CreateSessionRequest(DcpModel):

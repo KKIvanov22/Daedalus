@@ -14,11 +14,12 @@ from server.domain.validation import validate_board
 
 from .context import BoardProjection
 from .dcp import DcpModel, Rect, Revision, ToolResult, packet
+from .engineering import ScenarioInput, analyze_components, analyze_trace
 
 
 class ReadRequest(DcpModel):
     expected_rev: Revision
-    tool: Literal["get_board_overview", "get_component", "get_net", "get_connected_subgraph", "get_geometry_slice", "get_stackup", "get_design_constraints", "run_erc", "run_drc"]
+    tool: Literal["get_board_overview", "get_component", "get_net", "get_connected_subgraph", "get_geometry_slice", "get_stackup", "get_design_constraints", "run_erc", "run_drc", "get_scenarios", "analyze_power", "analyze_thermal", "analyze_trace"]
     target: Annotated[str, Field(max_length=255)] | None = None
     anchors: Annotated[list[str], Field(max_length=100)] = Field(default_factory=list)
     hops: Annotated[int, Field(strict=True, ge=0, le=8)] = 1
@@ -27,6 +28,7 @@ class ReadRequest(DcpModel):
     area_um: Rect | None = None
     layers: Annotated[list[str], Field(max_length=64)] = Field(default_factory=list)
     nets: Annotated[list[str], Field(max_length=100)] = Field(default_factory=list)
+    scenario_id: uuid.UUID | None = None
 
 
 class CursorCodec:
@@ -49,9 +51,10 @@ class CursorCodec:
 
 
 class ReadTools:
-    def __init__(self, projection: BoardProjection, cursors: CursorCodec):
+    def __init__(self, projection: BoardProjection, cursors: CursorCodec, scenarios: dict[str, ScenarioInput] | None = None):
         self.projection = projection
         self.cursors = cursors
+        self.scenarios = scenarios or {}
 
     def execute(self, request: ReadRequest, *, call_id: str | None = None) -> ToolResult:
         projection = self.projection
@@ -69,11 +72,31 @@ class ReadTools:
         projection = self.projection
         board = projection._board
         tool = request.tool
-        if request.cursor and tool not in {"get_net", "run_erc", "run_drc", "get_geometry_slice"}:
+        if request.cursor and tool not in {"get_net", "run_erc", "run_drc", "get_geometry_slice", "get_scenarios"}:
             raise ValueError("This tool does not accept a cursor")
         binding = {"board_id": projection.board_id, "rev": projection.rev, "tool": tool, "target": request.target, "limit": request.limit}
         if tool == "get_board_overview":
             return projection.overview(), True
+        if tool == "get_scenarios":
+            offset = self.cursors.offset(request.cursor, binding)
+            entries = list(self.scenarios.items())
+            if offset > len(entries):
+                raise ValueError("Cursor is outside this result")
+            end = min(offset + min(request.limit, 20), len(entries))
+            complete = end == len(entries)
+            return {"scenarios": [{"scenario_id": key, "name": value.name, "component_count": len(value.components), "trace_count": len(value.traces)} for key, value in entries[offset:end]], "input_provenance": "user_supplied_unverified", "complete": complete, "next_cursor": None if complete else self.cursors.next(end, binding)}, complete
+        if tool in {"analyze_power", "analyze_thermal", "analyze_trace"}:
+            scenario = self.scenarios.get(str(request.scenario_id))
+            if scenario is None:
+                raise ValueError("Select a saved scenario belonging to this board revision; ask the user to supply operating assumptions if none exists")
+            if tool == "analyze_trace":
+                if not request.target:
+                    raise ValueError("Trace UID is required")
+                data = analyze_trace(board, scenario, request.target)
+            else:
+                targets = [projection.component(target).uid for target in request.anchors]
+                data = analyze_components(board, scenario, targets, thermal=tool == "analyze_thermal")
+            return {"scenario_id": str(request.scenario_id), **data}, data.get("complete", data.get("status") == "estimated")
         if tool == "get_geometry_slice":
             from .geometry import geometry_page
             if request.area_um is None:

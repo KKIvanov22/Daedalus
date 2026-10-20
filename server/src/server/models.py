@@ -332,3 +332,15 @@ class AssistantDailyUsage(Base):
     day: Mapped[date] = mapped_column(Date, primary_key=True)
     used_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
     reserved_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
+
+
+class AssistantScenario(Base):
+    """Append-only user operating assumptions bound to one immutable revision."""
+    __tablename__ = "assistant_scenarios"
+    __table_args__ = (UniqueConstraint("board_revision_id", "input_sha256", name="uq_assistant_scenario_input"),)
+    scenario_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    board_revision_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("pcb_board_revisions.revision_id", ondelete="CASCADE"), nullable=False, index=True)
+    owner_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False)
+    input_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    inputs: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())

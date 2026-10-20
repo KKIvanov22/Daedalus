@@ -8,6 +8,11 @@
 .pcb-assistant select,.pcb-assistant textarea { background:#0e1916; border:1px solid #49685b; border-radius:.3rem; color:#f1f7f4; font:inherit; min-width:0; padding:.55rem; width:100%; }
 .pcb-assistant textarea { min-height:6rem; resize:vertical; }
 .pcb-assistant textarea::placeholder { color:#a9bfb3; }
+.pcb-assistant-scenario-dialog .field { display:grid; gap:.3rem; margin:.65rem 0; }
+.pcb-assistant-scenario-dialog input,.pcb-assistant-scenario-dialog select,.pcb-assistant-scenario-dialog textarea { background:#0e1916; border:1px solid #49685b; border-radius:.3rem; color:#f1f7f4; font:inherit; min-width:0; padding:.55rem; width:100%; }
+.pcb-assistant-scenario-dialog .pcb-assistant-consent input { width:auto; }
+.pcb-assistant-scenario-dialog fieldset { border:1px solid #49685b; margin:1rem 0; min-width:0; padding:.75rem; }
+.pcb-assistant-scenario-grid { display:grid; gap:.65rem; grid-template-columns:repeat(auto-fit,minmax(12rem,1fr)); }
 .pcb-assistant-messages { display:grid; gap:1rem; min-width:0; }
 .pcb-assistant-empty { color:#b8cbc1; margin:.5rem 0; }
 .pcb-assistant-turn { border:1px solid #385b4e; border-radius:.45rem; min-width:0; overflow-wrap:anywhere; }
@@ -41,7 +46,7 @@
 .pcb-assistant-controls { display:flex; gap:.5rem; }
 .pcb-assistant-tier { margin-left:auto; max-width:7rem; min-width:0; }
 .pcb-assistant-tier>span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
-.pcb-assistant-evidence-dialog { background:#15231f; border:1px solid #8be3b1; border-radius:.6rem; color:#e9f4ee; max-height:90vh; padding:1.25rem; width:min(56rem,calc(100% - 2rem)); }
+.pcb-assistant-evidence-dialog { background:#15231f; border:1px solid #8be3b1; border-radius:.6rem; color:#e9f4ee; margin:auto; max-height:90dvh; overflow:auto; overscroll-behavior:contain; padding:1.25rem; width:min(56rem,calc(100% - 2rem)); }
 .pcb-assistant-evidence-dialog::backdrop { background:#06100dcc; }
 .pcb-assistant-evidence-dialog>button { float:right; }
 .pcb-assistant-evidence-dialog h2 { margin:0 0 1rem; }

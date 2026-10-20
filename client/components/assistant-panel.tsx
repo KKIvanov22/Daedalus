@@ -8,6 +8,7 @@ import { ClientApiError } from "@/lib/client-api";
 import { assistantErrorMessage, mergeAssistantMessages } from "@/lib/assistant-state";
 import type { AssistantCapabilities, AssistantEntityType, AssistantEvidence, AssistantHighlight, AssistantMessage, AssistantSession } from "@/lib/assistant-contracts";
 import "./assistant-panel.css";
+import { AssistantScenarioEditor } from "./assistant-scenario-editor";
 
 export type AssistantContext = { revision: number; selected: string[]; viewport_um: [number, number, number, number] | null };
 export type AssistantEntityInfo = ReadonlyMap<string, { label: string; type: AssistantEntityType }>;
@@ -204,6 +205,7 @@ export function AssistantPanel({ boardId, revision, dirty, saving, selectionCoun
   return <section className="pcb-assistant" aria-label="Board assistant">
     <div className="pcb-assistant-heading"><h2>Assistant</h2><button type="button" className="pcb-tool" onClick={() => chooseSession("")} disabled={submitting}>New conversation</button><button type="button" className="pcb-tool" disabled={saving || submitting} onClick={() => { void onRefresh().catch(cause => setError(cause instanceof Error ? cause.message : "Unable to refresh the board.")); }}>Refresh board</button></div>
     <p className="pcb-assistant-context">Saved revision {revision} · {selectionCount ? `${selectionCount} selected` : "Board overview"}</p>
+    <AssistantScenarioEditor boardId={boardId} revision={revision} entities={entities} prepareContext={prepareContext} disabled={active || submitting || saving || observedRevision > revision} />
     {dirty ? <p className="pcb-assistant-notice">Your pending changes will be saved before asking. Earlier board actions are paused while you edit.</p> : null}
     {observedRevision > revision ? <div className="pcb-assistant-notice"><p>The saved board is now revision {observedRevision}. Refresh before asking or using earlier board actions.</p><button type="button" className="pcb-tool" onClick={() => { void onRefresh().catch(cause => setError(cause instanceof Error ? cause.message : "Unable to refresh the saved board.")); }}>Refresh saved board</button></div> : null}
     {sessions.length ? <label className="field"><span>Recent conversations</span><select aria-label="Assistant conversation" value={sessionId} onChange={event => chooseSession(event.target.value)} disabled={submitting}><option value="">New conversation</option>{sessions.map((session, index) => <option key={session.session_id} value={session.session_id}>{session.created_at ? new Date(session.created_at).toLocaleString() : `Conversation ${index + 1}`}</option>)}</select></label> : null}

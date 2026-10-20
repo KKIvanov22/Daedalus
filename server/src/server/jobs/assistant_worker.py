@@ -18,6 +18,7 @@ from server.assistant.providers import ProviderError, adapter_for, provider_bind
 from server.assistant.reads import CursorCodec
 from server.assistant.sessions import SessionStore, WAKE_QUEUE, digest
 from server.assistant.quotas import settle
+from server.assistant.scenarios import scenario_snapshot
 from server.core.config import settings
 from server.database import SessionLocal
 from server.domain.serialization import from_payload
@@ -151,6 +152,7 @@ async def execute(message_id):
                 raise TurnError("provider_consent_required")
             revision = db.get(PcbBoardRevision, message.board_revision_id)
             projection = BoardProjection(from_payload(revision.canonical_payload))
+            scenarios = scenario_snapshot(db, revision.revision_id)
             request = message.request
             config = resolve_config(request.get("tier", "standard"))
             if session.provider_binding != provider_binding(config):
@@ -161,7 +163,7 @@ async def execute(message_id):
             session_id = str(session.session_id)
             db.commit()
         budget = TurnBudget(max_tool_calls=settings.assistant_max_tool_calls, max_model_steps=settings.assistant_max_model_steps, max_output_tokens=settings.assistant_max_output_tokens, max_total_tokens=settings.assistant_max_total_tokens, max_context_bytes=settings.assistant_max_context_bytes, max_tool_bytes=settings.assistant_max_tool_bytes, wall_seconds=settings.assistant_turn_seconds)
-        orchestrator = Orchestrator(projection, adapter_for(config), CursorCodec(settings.jwt_secret_key), budget)
+        orchestrator = Orchestrator(projection, adapter_for(config), CursorCodec(settings.jwt_secret_key), budget, scenarios)
 
         async def check():
             await asyncio.to_thread(control, message_id)
