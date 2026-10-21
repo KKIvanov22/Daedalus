@@ -72,3 +72,16 @@ class EditorBodyLimitTests(unittest.IsolatedAsyncioTestCase):
         output, app_body, _ = await self.invoke(path="/assistant/boards/b/tools", chunks=[b"x" * (128 * 1024), b"x"])
         self.assertEqual(output[0]["status"], 413)
         self.assertEqual(app_body, [])
+
+    async def test_only_exact_scenario_route_has_a_larger_transport_budget(self):
+        base = "/assistant/boards/12345678-1234-1234-1234-123456789012/"
+        large = b"x"*(128*1024+1)
+        accepted, body, _ = await self.invoke(path=base+"scenarios", chunks=[large])
+        self.assertEqual(accepted[0]["status"], 200)
+        self.assertEqual(body, [large])
+        for suffix in ("tools", "context", "analyses", "scenarios/other", "scenarios//"):
+            rejected, _, _ = await self.invoke(path=base+suffix, chunks=[large])
+            self.assertEqual(rejected[0]["status"], 413)
+        rejected, _, reads = await self.invoke(path=base+"scenarios", chunks=[], headers=[(b"content-length", str(8*1024*1024+1).encode())])
+        self.assertEqual(rejected[0]["status"], 413)
+        self.assertEqual(reads, 0)

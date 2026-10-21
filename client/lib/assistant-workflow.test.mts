@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assistantProxyPath } from "./assistant-proxy-path.ts";
+import { assistantEventStream, assistantProxyPath, assistantRequestBodyLimit } from "./assistant-proxy-path.ts";
 import { consumeAssistantEvents } from "./assistant-events.ts";
 import { mergeAssistantMessages } from "./assistant-state.ts";
 import type { AssistantEvent, AssistantMessage } from "./assistant-contracts.ts";
@@ -11,6 +11,17 @@ test("assistant gateway rejects path traversal, arbitrary endpoints and unsuppor
   for (const parts of [["..", "auth"], ["sessions", id, "..", "..", "auth"], ["sessions", "not-an-id"], ["http:", "evil.example"], ["settings"]]) assert.equal(assistantProxyPath(parts, "GET", new URLSearchParams()), null);
   assert.equal(assistantProxyPath(["sessions", id], "DELETE", new URLSearchParams()), null);
   assert.equal(assistantProxyPath(["sessions", id, "events"], "GET", new URLSearchParams("after=4&provider=evil&url=https://evil.example")), `/assistant/sessions/${id}/events?after=4`);
+});
+
+test("analysis gateway keeps audit JSON separate from SSE and model uploads from chat", () => {
+  for (const suffix of [[], ["events"], ["artifact"]]) assert.equal(assistantProxyPath(["analyses", id, ...suffix], "GET", new URLSearchParams()), `/assistant/analyses/${id}${suffix.length ? "/"+suffix[0] : ""}`);
+  for (const suffix of ["window", "cancel"]) assert.equal(assistantProxyPath(["analyses", id, suffix], "POST", new URLSearchParams()), `/assistant/analyses/${id}/${suffix}`);
+  assert.equal(assistantProxyPath(["analyses", id, "artifact"], "POST", new URLSearchParams()), null);
+  assert.equal(assistantProxyPath(["boards", id, "analyses"], "GET", new URLSearchParams("rev=3&url=evil")), `/assistant/boards/${id}/analyses?rev=3`);
+  assert.equal(assistantEventStream(["sessions", id, "events"]), true);
+  assert.equal(assistantEventStream(["analyses", id, "events"]), false);
+  assert.equal(assistantRequestBodyLimit(["boards", id, "scenarios"]), 8*1024*1024);
+  for (const parts of [["boards", id, "tools"], ["boards", id, "analyses"], ["boards", "invalid", "scenarios"], ["boards", id, "scenarios", "extra"]]) assert.equal(assistantRequestBodyLimit(parts), 128*1024);
 });
 
 test("chunked SSE preserves Unicode and CRLF framing without treating heartbeats as data", async () => {

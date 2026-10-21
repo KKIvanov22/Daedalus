@@ -40,9 +40,11 @@ def artifact_summary(outcome: SolverOutcome):
         representation = "magnitude" if artifact.analysis == "ac" else "real"
         values = represented_values(row, representation)
         stats = waveform_window(axis, values, start=axis[0], stop=axis[-1], max_points=4)["summary"]
-        rows.append({"signal_id": signal_id(row), "entity_type": row["entity_type"], "id": row["id"], "unit": row["unit"], "representation": representation, "summary": stats})
+        rows.append({"signal_id": signal_id(row), "entity_type": row["entity_type"], "id": row["id"], "unit": row["unit"], "representation": representation, "summary": stats,
+                     **{key: row[key] for key in ("label", "direction") if key in row}})
     return {"analysis": artifact.analysis, "solver": artifact.solver, "axis": {"name": artifact.axis_name, "unit": artifact.axis_unit, "start": axis[0], "stop": axis[-1], "samples": len(axis), "scale": "log" if artifact.analysis == "ac" else "linear"}, "signals": rows, "warnings": list(outcome.warnings), "provenance": outcome.provenance,
-            "limitations": ["Simulated behavior depends on the explicit primitive models and scenario assumptions; these are not physical measurements or verified device ratings."]}
+            "limitations": ["Simulated behavior depends on the explicit primitive models and scenario assumptions; these are not physical measurements or verified device ratings."],
+            **({"circuit_reference": artifact.circuit_reference} if artifact.circuit_reference is not None else {})}
 
 
 def encode_artifact(outcome: SolverOutcome, binding: dict, *, max_bytes: int):
@@ -103,4 +105,6 @@ def artifact_window(payload, *, selected_signal: str, start: float, stop: float,
     else:
         window = waveform_window(axis, values, start=start, stop=stop, max_points=max_points)
     return {"signal_id": selected_signal, "entity_type": row["entity_type"], "id": row["id"], "unit": "degrees" if representation == "phase_degrees" else row["unit"], "representation": representation,
-            "axis_unit": data["axis"]["unit"], "axis_scale": "log" if data["analysis"] == "ac" else "linear", **window}
+            "axis_unit": data["axis"]["unit"], "axis_scale": "log" if data["analysis"] == "ac" else "linear", **window,
+            **{key: row[key] for key in ("label", "direction") if key in row},
+            **({"circuit_reference": data["circuit_reference"]} if "circuit_reference" in data else {})}

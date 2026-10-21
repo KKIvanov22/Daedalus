@@ -14,9 +14,10 @@ from .context import BoardProjection
 from .dcp import AssistantResponse, DcpModel, packet
 from .providers import ModelAdapter, ProviderError
 from .reads import CursorCodec, ReadRequest, ReadTools
+from .analysis_tools import ANALYSIS_TOOLS
 
 
-PROMPT_VERSION = "dcp-engineering-v3"
+PROMPT_VERSION = "dcp-engineering-v4"
 INSTRUCTIONS = """You are Daedalus, an engineering assistant in a PCB editor.
 Use only the pinned board and revision. Begin with the supplied scoped DCP context;
 fetch exact facts with tools. Never infer connectivity from proximity or labels.
@@ -37,6 +38,14 @@ use insufficient_evidence and state what is missing. You may answer general ques
 without board evidence but must not attach confirmed/estimated engineering claims.
 Use component references and net names in prose. Keep immutable UIDs in the typed
 highlight/action fields rather than printing identifiers in the explanation.
+For SPICE, discover an existing saved scenario with explicit models. Queue a solve,
+then use get_analysis with a bounded wait for its actual completed summary. A queued
+job is not a result. Never present historical, failed or pending runs as simulated
+evidence. State that ideal user models are unverified and results depend on their
+assumptions. Waveform signal IDs and axis bounds must come from completed evidence.
+Match the requested net/component to its exact signal label and stable ID. If a
+historical result lacks labels, resolve IDs with get_net/get_component. Never infer
+signal identity from array order or from equal numeric values.
 """
 
 
@@ -93,6 +102,7 @@ TOOL_MODELS = {
     "analyze_power": (ComponentAnalysisArgs, "Compute component dissipation from a saved scenario; anchors are component UIDs/references. User inputs are unverified and this is not a complete board budget."),
     "analyze_thermal": (ComponentAnalysisArgs, "Estimate steady-state junction temperature using saved power/ambient/theta-JA assumptions. Returns missing inputs; a scenario threshold is not a verified device limit."),
     "analyze_trace": (TraceAnalysisArgs, "Compute trace resistance, signed voltage drop and dissipation using canonical geometry and a saved current/material scenario. Does not evaluate safe current or impedance."),
+    **ANALYSIS_TOOLS,
     "finish_answer": (AssistantResponse, "Return the final DCP response with evidence IDs from actual successful tool calls. This does not edit the board."),
 }
 
@@ -107,8 +117,19 @@ def strict_schema(model):
         if not isinstance(value, dict):
             return value
         if "$ref" in value:
-            return expand(deepcopy(definitions[value["$ref"].split("/")[-1]]))
-        result = {key: expand(item) for key, item in value.items() if key not in {"title", "default"}}
+            referenced = deepcopy(definitions[value["$ref"].split("/")[-1]])
+            referenced.update({key: item for key, item in value.items() if key != "$ref"})
+            return expand(referenced)
+        result = {}
+        for key, item in value.items():
+            if key in {"title", "default", "discriminator"}:
+                continue
+            if key in {"properties", "$defs", "definitions", "patternProperties", "dependentSchemas"}:
+                result[key] = {name: expand(child) for name, child in item.items()}
+            elif key in {"enum", "const", "examples"}:
+                result[key] = deepcopy(item)
+            else:
+                result["anyOf" if key == "oneOf" else key] = expand(item)
         if "const" in result:
             result["enum"] = [result.pop("const")]
         if result.get("type") == "object":
@@ -136,22 +157,25 @@ class TurnBudget:
     max_total_tokens: int = 40000
     max_context_bytes: int = 100000
     max_tool_bytes: int = 32000
+    max_analysis_jobs: int = 2
     wall_seconds: float = 120
 
 
 class Orchestrator:
-    def __init__(self, projection: BoardProjection, adapter: ModelAdapter, cursors: CursorCodec, budget: TurnBudget, scenarios=None):
+    def __init__(self, projection: BoardProjection, adapter: ModelAdapter, cursors: CursorCodec, budget: TurnBudget, scenarios=None, analyses=None):
         self.projection = projection
         self.adapter = adapter
         self.tools = ReadTools(projection, cursors, scenarios)
         self.budget = budget
+        self.analyses = analyses
 
     async def run(self, *, request_id, session_id, text, selected, viewport_um, history, check, record, progress):
         context = self.projection.context(request_id=request_id, session_id=session_id, text=text, selected=selected, viewport_um=viewport_um)
-        conversation = [{"role": "user", "content": json.dumps({"historical_conversation": history, "context": packet(context), "overview": self.projection.overview()}, separators=(",", ":"))}]
+        conversation = [{"role": "user", "content": json.dumps({"historical_conversation": history, "context": packet(context), "overview": self.projection.overview(), "turn_limits": {"analysis_submissions": self.budget.max_analysis_jobs}}, separators=(",", ":"))}]
         usage = {"input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0, "cached_input_tokens": 0, "total_tokens": 0, "model_steps": 0, "tool_calls": 0, "prompt_version": PROMPT_VERSION}
         evidence = {}
         seen_calls = set()
+        analysis_submissions = 0
         tool_declarations = declarations()
         fixed_bytes = len(INSTRUCTIONS.encode()) + len(json.dumps(tool_declarations, separators=(",", ":")).encode())
         try:
@@ -200,13 +224,22 @@ class Orchestrator:
                         payload = args.model_dump(mode="json")
                         if call.name == "get_connected_subgraph":
                             payload["limit"] = payload.pop("max_nodes")
-                        try:
-                            request = ReadRequest(expected_rev=self.projection.rev, tool=call.name, **payload)
-                        except ValidationError as error:
-                            raise TurnError("invalid_tool_arguments") from error
                         started = time.monotonic()
                         await progress("tool_started", {"call_id": call.id, "tool": call.name})
-                        result = await asyncio.to_thread(self.tools.execute, request, call_id=call.id)
+                        if call.name in ANALYSIS_TOOLS:
+                            if self.analyses is None:
+                                raise TurnError("analysis_tools_unavailable")
+                            if call.name == "run_spice":
+                                analysis_submissions += 1
+                                if analysis_submissions > self.budget.max_analysis_jobs:
+                                    raise TurnError("analysis_job_budget_exceeded")
+                            result = await self.analyses.execute(call.name, args, call_id=call.id, check=check)
+                        else:
+                            try:
+                                request = ReadRequest(expected_rev=self.projection.rev, tool=call.name, **payload)
+                            except ValidationError as error:
+                                raise TurnError("invalid_tool_arguments") from error
+                            result = await asyncio.to_thread(self.tools.execute, request, call_id=call.id)
                         output = packet(result)
                         if len(json.dumps(output, separators=(",", ":")).encode()) > self.budget.max_tool_bytes:
                             # Never silently truncate authoritative data or mark a partial result complete.
@@ -229,6 +262,8 @@ class Orchestrator:
             raise TurnError("response_unknown_evidence")
         if response.certainty in {"confirmed", "estimated"} and not response.evidence_ids:
             raise TurnError("response_missing_evidence")
+        if response.certainty in {"confirmed", "estimated"} and all(evidence[key]["status"] == "queued" for key in response.evidence_ids):
+            raise TurnError("response_pending_evidence")
         board = projection._board
         valid = {"component": set(projection.components), "net": set(projection.nets), "trace": {str(item.id) for item in board.traces}, "via": {str(item.id) for item in board.vias}, "pad": {str(item.id) for item in board.terminals}, "rule_violation": {violation["id"] for result in evidence.values() for violation in result["data"].get("violations", [])}, "area": set()}
 

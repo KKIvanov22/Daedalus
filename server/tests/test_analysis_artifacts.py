@@ -9,10 +9,10 @@ from server.assistant.spice_runner import SolverOutcome
 
 class AnalysisArtifactTests(unittest.TestCase):
     def outcome(self, *, ac=False):
-        signal = {"entity_type": "net", "id": "net-uid", "unit": "V", "real": [0, 5, -3, 0]}
+        signal = {"entity_type": "net", "id": "net-uid", "label": "OUT", "unit": "V", "real": [0, 5, -3, 0]}
         if ac:
             signal["imaginary"] = [0, 0, 4, 0]
-        artifact = SpiceArtifact("ac" if ac else "tran", "ngspice fixture", "frequency" if ac else "time", "Hz" if ac else "s", [1, 2, 3, 4], {"v(n1)": signal})
+        artifact = SpiceArtifact("ac" if ac else "tran", "ngspice fixture", "frequency" if ac else "time", "Hz" if ac else "s", [1, 2, 3, 4], {"v(n1)": signal}, {"id": "ground-uid", "label": "GND"})
         return SolverOutcome(artifact, {"executable_sha256": "recorded-hash"}, ("Explicit input assumptions",), "Owned fixture log")
 
     def test_immutable_codec_roundtrip_and_actual_full_sample_window(self):
@@ -23,6 +23,9 @@ class AnalysisArtifactTests(unittest.TestCase):
         window = artifact_window(payload, selected_signal="net:net-uid:V", start=1, stop=4, max_points=4, representation="real")
         self.assertEqual(window["points"], [[1, 0], [2, 5], [3, -3], [4, 0]])
         self.assertEqual(window["summary"]["max"]["value"], 5)
+        self.assertEqual(window["label"], "OUT")
+        self.assertEqual(window["circuit_reference"], {"id": "ground-uid", "label": "GND"})
+        self.assertEqual(artifact_summary(outcome)["signals"][0]["label"], "OUT")
         self.assertEqual(artifact_summary(outcome)["signals"][0]["summary"]["min"]["value"], -3)
 
     def test_tampering_decompression_bombs_and_wrong_signal_are_rejected(self):

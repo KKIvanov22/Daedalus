@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { apiError, assertSameOrigin, readJsonObject } from "@/lib/http";
 import { authorizedBackendFetch } from "@/lib/session";
-import { assistantProxyPath } from "@/lib/assistant-proxy-path";
+import { assistantEventStream, assistantProxyPath, assistantRequestBodyLimit } from "@/lib/assistant-proxy-path";
 
 export const dynamic = "force-dynamic";
 
@@ -12,21 +12,27 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
   if (!target) return NextResponse.json({ error: "Assistant route not found." }, { status: 404 });
   const sessionResponse = NextResponse.json({});
   try {
-    const stream = request.method === "GET" && path.at(-1) === "events";
+    const stream = request.method === "GET" && assistantEventStream(path);
+    const download = request.method === "GET" && path.at(-1) === "artifact";
     const headers = new Headers({ Accept: stream ? "text/event-stream" : "application/json" });
     const lastId = request.headers.get("last-event-id");
     if (stream && lastId) headers.set("Last-Event-ID", lastId);
     let body: string | undefined;
     if (request.method === "POST") {
-      body = JSON.stringify(await readJsonObject(request, 128 * 1024));
+      body = JSON.stringify(await readJsonObject(request, assistantRequestBodyLimit(path)));
       headers.set("Content-Type", "application/json");
     }
     const upstream = await authorizedBackendFetch(target, { method: request.method, headers, body, signal: request.signal }, sessionResponse);
     const responseHeaders = new Headers(sessionResponse.headers);
     responseHeaders.set("Cache-Control", "no-store");
-    if (stream) {
-      responseHeaders.set("Content-Type", "text/event-stream");
-      responseHeaders.set("X-Accel-Buffering", "no");
+    if (stream || download) {
+      responseHeaders.set("Content-Type", stream ? "text/event-stream" : "application/gzip");
+      if (stream) responseHeaders.set("X-Accel-Buffering", "no");
+      if (download) {
+        responseHeaders.set("Content-Disposition", `attachment; filename="analysis-${path[1]}.json.gz"`);
+        const length = upstream.headers.get("content-length");
+        if (length) responseHeaders.set("Content-Length", length);
+      }
       return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
     }
     return NextResponse.json(await upstream.json(), { status: upstream.status, headers: responseHeaders });

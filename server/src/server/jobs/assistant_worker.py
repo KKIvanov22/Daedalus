@@ -19,6 +19,8 @@ from server.assistant.reads import CursorCodec
 from server.assistant.sessions import SessionStore, WAKE_QUEUE, digest
 from server.assistant.quotas import settle
 from server.assistant.scenarios import scenario_snapshot
+from server.assistant.analysis_tools import AnalysisTools
+from server.assistant.analysis_store import WAKE_QUEUE as ANALYSIS_WAKE_QUEUE
 from server.core.config import settings
 from server.database import SessionLocal
 from server.domain.serialization import from_payload
@@ -152,7 +154,7 @@ async def execute(message_id):
                 raise TurnError("provider_consent_required")
             revision = db.get(PcbBoardRevision, message.board_revision_id)
             projection = BoardProjection(from_payload(revision.canonical_payload))
-            scenarios = scenario_snapshot(db, revision.revision_id)
+            scenarios = scenario_snapshot(db, revision.revision_id, session_factory=SessionLocal)
             request = message.request
             config = resolve_config(request.get("tier", "standard"))
             if session.provider_binding != provider_binding(config):
@@ -161,9 +163,16 @@ async def execute(message_id):
             history_rows = list(db.scalars(select(AssistantMessage).where(AssistantMessage.session_id == session.session_id, AssistantMessage.status == "completed").order_by(AssistantMessage.created_at.desc()).limit(settings.assistant_history_turns)))
             history = [{"user": item.request["text"], "assistant": item.response, "historical": True} for item in reversed(history_rows)]
             session_id = str(session.session_id)
+            analysis_scope = dict(board_id=session.board_id, revision_id=revision.revision_id, revision=revision.revision, user_id=session.owner_user_id, message_id=message_id)
             db.commit()
-        budget = TurnBudget(max_tool_calls=settings.assistant_max_tool_calls, max_model_steps=settings.assistant_max_model_steps, max_output_tokens=settings.assistant_max_output_tokens, max_total_tokens=settings.assistant_max_total_tokens, max_context_bytes=settings.assistant_max_context_bytes, max_tool_bytes=settings.assistant_max_tool_bytes, wall_seconds=settings.assistant_turn_seconds)
-        orchestrator = Orchestrator(projection, adapter_for(config), CursorCodec(settings.jwt_secret_key), budget, scenarios)
+        budget = TurnBudget(max_tool_calls=settings.assistant_max_tool_calls, max_analysis_jobs=settings.assistant_max_analysis_jobs, max_model_steps=settings.assistant_max_model_steps, max_output_tokens=settings.assistant_max_output_tokens, max_total_tokens=settings.assistant_max_total_tokens, max_context_bytes=settings.assistant_max_context_bytes, max_tool_bytes=settings.assistant_max_tool_bytes, wall_seconds=settings.assistant_turn_seconds)
+        def wake_analysis(job_id):
+            redis = get_redis_client()
+            redis.lpush(ANALYSIS_WAKE_QUEUE, job_id)
+            redis.ltrim(ANALYSIS_WAKE_QUEUE, 0, 999)
+
+        analyses = AnalysisTools(session_factory=SessionLocal, wake=wake_analysis, **analysis_scope)
+        orchestrator = Orchestrator(projection, adapter_for(config), CursorCodec(settings.jwt_secret_key), budget, scenarios, analyses)
 
         async def check():
             await asyncio.to_thread(control, message_id)

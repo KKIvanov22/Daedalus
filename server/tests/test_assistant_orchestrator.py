@@ -2,8 +2,8 @@ from dataclasses import replace
 import unittest
 
 from server.assistant.context import BoardProjection
-from server.assistant.dcp import packet
-from server.assistant.orchestrator import Orchestrator, TurnBudget, TurnError, declarations
+from server.assistant.dcp import DcpModel, packet
+from server.assistant.orchestrator import Orchestrator, TurnBudget, TurnError, declarations, strict_schema
 from server.assistant.providers import ModelTurn, ToolCall
 from server.assistant.reads import CursorCodec
 from test_assistant_context import fixture
@@ -20,6 +20,19 @@ class ScriptedAdapter:
 
 
 class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
+    def test_schema_projection_preserves_keyword_named_tool_arguments(self):
+        from typing import Literal
+        class KeywordArgs(DcpModel):
+            title: str
+            default: int
+            format: str
+            const: str
+            type: Literal["literal-value"]
+        schema = strict_schema(KeywordArgs)
+        self.assertEqual(set(schema["properties"]), {"title", "default", "format", "const", "type"})
+        self.assertEqual(schema["properties"]["type"]["enum"], ["literal-value"])
+        self.assertEqual(set(schema["required"]), set(schema["properties"]))
+
     def setUp(self):
         self.projection = BoardProjection(fixture())
         self.records = []

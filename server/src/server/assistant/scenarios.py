@@ -1,6 +1,6 @@
 """Storage for immutable, explicitly user-supplied operating assumptions."""
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from server.domain.serialization import from_payload
 from server.models import AssistantScenario
@@ -10,9 +10,41 @@ from .engineering import ScenarioInput, scenario_digest, scenario_payload, valid
 MAX_SCENARIOS_PER_REVISION = 100
 
 
-def scenario_snapshot(db, revision_id):
-    return {str(row.scenario_id): ScenarioInput.model_validate(row.inputs) for row in db.scalars(
-        select(AssistantScenario).where(AssistantScenario.board_revision_id == revision_id).order_by(AssistantScenario.created_at, AssistantScenario.scenario_id).limit(MAX_SCENARIOS_PER_REVISION))}
+class ScenarioCatalog:
+    """Small immutable discovery snapshot; resolve one selected input on demand."""
+    def __init__(self, summaries, load):
+        self.summaries = summaries
+        self.load = load
+
+    def get(self, key):
+        return self.load(key) if key in self.summaries else None
+
+
+def scenario_snapshot(db, revision_id, *, session_factory=None):
+    inputs = AssistantScenario.inputs
+    query = select(AssistantScenario.scenario_id, AssistantScenario.input_sha256,
+                   inputs["name"].as_string(), func.coalesce(func.jsonb_array_length(inputs["components"]), 0),
+                   func.coalesce(func.jsonb_array_length(inputs["traces"]), 0), inputs["spice"]["schema_version"].as_string(),
+                   func.coalesce(func.jsonb_array_length(inputs["spice"]["elements"]), 0),
+                   func.coalesce(func.jsonb_array_length(inputs["spice"]["excluded_devices"]), 0),
+                   func.jsonb_typeof(inputs["spice"]["scope_component_ids"]) == "array").where(AssistantScenario.board_revision_id == revision_id).order_by(AssistantScenario.created_at, AssistantScenario.scenario_id).limit(MAX_SCENARIOS_PER_REVISION)
+    summaries, hashes = {}, {}
+    for key, sha, name, components, traces, version, models, exclusions, scope in db.execute(query):
+        hashes[str(key)] = sha
+        summaries[str(key)] = {"scenario_id": str(key), "name": name, "component_count": components, "trace_count": traces,
+                               "has_spice": bool(version), "spice_model_count": models, "spice_exclusion_count": exclusions,
+                               "spice_scope": "subcircuit" if version and scope else "whole_board" if version else None}
+
+    def read(connection, key):
+        row = connection.scalar(select(AssistantScenario).where(AssistantScenario.scenario_id == key, AssistantScenario.board_revision_id == revision_id, AssistantScenario.input_sha256 == hashes[key]))
+        return ScenarioInput.model_validate(row.inputs) if row else None
+
+    def load(key):
+        if session_factory:
+            with session_factory() as connection:
+                return read(connection, key)
+        return read(db, key)
+    return ScenarioCatalog(summaries, load)
 
 
 def create_scenario(db, board_id, user_id, expected_rev, inputs):
@@ -34,7 +66,7 @@ def create_scenario(db, board_id, user_id, expected_rev, inputs):
     existing = db.scalar(query.where(AssistantScenario.input_sha256 == digest))
     if existing:
         return existing
-    if len(list(db.scalars(query.limit(MAX_SCENARIOS_PER_REVISION)))) >= MAX_SCENARIOS_PER_REVISION:
+    if db.scalar(select(func.count()).select_from(AssistantScenario).where(AssistantScenario.board_revision_id == revision.revision_id)) >= MAX_SCENARIOS_PER_REVISION:
         raise HTTPException(409, "Scenario limit reached for this revision")
     row = AssistantScenario(board_revision_id=revision.revision_id, owner_user_id=user_id, input_sha256=digest, inputs=scenario_payload(inputs))
     db.add(row)

@@ -3,10 +3,35 @@ import unittest
 
 import httpx
 
-from server.assistant.providers import CompatibleAdapter, GeminiAdapter, OpenAIAdapter, ProviderConfig, ProviderError, resolve_config
+from server.assistant.providers import CompatibleAdapter, GeminiAdapter, OpenAIAdapter, ProviderConfig, ProviderError, gemini_schema, resolve_config
 
 
 class ProviderConfigurationTests(unittest.TestCase):
+    def test_gemini_projection_preserves_schema_keyword_property_names_and_enum_data(self):
+        schema = {"type": "object", "properties": {"format": {"type": "string", "maxLength": 8}, "maximum": {"type": "number", "maximum": 4}}, "enum": [{"maximum": 4, "format": "data"}]}
+        projected = gemini_schema(schema)
+        self.assertEqual(set(projected["properties"]), {"format", "maximum"})
+        self.assertEqual(projected["properties"]["format"]["type"], "string")
+        self.assertEqual(projected["properties"]["maximum"]["type"], "number")
+        self.assertEqual(projected["enum"], schema["enum"])
+
+    def test_gemini_grammar_projection_keeps_structure_and_server_validation(self):
+        from server.assistant.orchestrator import TOOL_MODELS, declarations
+        from pydantic import ValidationError
+        original = next(tool["parameters"] for tool in declarations() if tool["name"] == "get_waveform_window")
+        before = json.dumps(original, sort_keys=True)
+        projected = gemini_schema(original)
+        self.assertEqual(json.dumps(original, sort_keys=True), before)
+        self.assertFalse(projected["additionalProperties"])
+        self.assertEqual(projected["required"], original["required"])
+        self.assertEqual(projected["properties"]["representation"], original["properties"]["representation"])
+        points = projected["properties"]["max_points"]
+        self.assertEqual(points["type"], "integer")
+        self.assertNotIn("maximum", points)
+        self.assertIn('"maximum":500', points["description"])
+        with self.assertRaises(ValidationError):
+            TOOL_MODELS["get_waveform_window"][0](job_id="12345678-1234-1234-1234-123456789012", signal_id="s", start=0, stop=1, max_points=501)
+
     def test_raw_environment_key_whitespace_is_normalized_without_accepting_injection(self):
         env = {"GEMINI_API_KEY": " test-key \r\n", "GEMINI_MODEL_STANDARD": "test-model"}
         self.assertEqual(resolve_config(env=env).api_key, "test-key")

@@ -54,7 +54,7 @@ class ReadTools:
     def __init__(self, projection: BoardProjection, cursors: CursorCodec, scenarios: dict[str, ScenarioInput] | None = None):
         self.projection = projection
         self.cursors = cursors
-        self.scenarios = scenarios or {}
+        self.scenarios = scenarios if scenarios is not None else {}
 
     def execute(self, request: ReadRequest, *, call_id: str | None = None) -> ToolResult:
         projection = self.projection
@@ -79,12 +79,17 @@ class ReadTools:
             return projection.overview(), True
         if tool == "get_scenarios":
             offset = self.cursors.offset(request.cursor, binding)
-            entries = list(self.scenarios.items())
+            catalog = getattr(self.scenarios, "summaries", None)
+            entries = list(catalog.items() if catalog is not None else self.scenarios.items())
             if offset > len(entries):
                 raise ValueError("Cursor is outside this result")
             end = min(offset + min(request.limit, 20), len(entries))
             complete = end == len(entries)
-            return {"scenarios": [{"scenario_id": key, "name": value.name, "component_count": len(value.components), "trace_count": len(value.traces)} for key, value in entries[offset:end]], "input_provenance": "user_supplied_unverified", "complete": complete, "next_cursor": None if complete else self.cursors.next(end, binding)}, complete
+            return {"scenarios": [value if catalog is not None else {"scenario_id": key, "name": value.name, "component_count": len(value.components), "trace_count": len(value.traces),
+                                   "has_spice": value.spice is not None, "spice_model_count": len(value.spice.elements) if value.spice else 0,
+                                   "spice_exclusion_count": len(value.spice.excluded_devices) if value.spice else 0,
+                                   "spice_scope": "subcircuit" if value.spice and value.spice.scope_component_ids is not None else "whole_board" if value.spice else None}
+                                  for key, value in entries[offset:end]], "input_provenance": "user_supplied_unverified", "complete": complete, "next_cursor": None if complete else self.cursors.next(end, binding)}, complete
         if tool in {"analyze_power", "analyze_thermal", "analyze_trace"}:
             scenario = self.scenarios.get(str(request.scenario_id))
             if scenario is None:

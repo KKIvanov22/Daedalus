@@ -1,6 +1,15 @@
 const uuid = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
-const reads = [new RegExp(`^sessions/${uuid}$`), new RegExp(`^sessions/${uuid}/events$`), new RegExp(`^sessions/${uuid}/messages/${uuid}/evidence$`), new RegExp(`^boards/${uuid}/sessions$`), new RegExp(`^boards/${uuid}/scenarios/${uuid}$`), /^capabilities$/];
-const writes = [/^sessions$/, new RegExp(`^sessions/${uuid}/(?:messages|cancel|consent)$`), new RegExp(`^boards/${uuid}/(?:context|tools|scenarios)$`)];
+const reads = [new RegExp(`^sessions/${uuid}$`), new RegExp(`^sessions/${uuid}/events$`), new RegExp(`^sessions/${uuid}/messages/${uuid}/evidence$`), new RegExp(`^boards/${uuid}/sessions$`), new RegExp(`^boards/${uuid}/scenarios/${uuid}$`), new RegExp(`^boards/${uuid}/analyses$`), new RegExp(`^analyses/${uuid}(?:/(?:events|artifact))?$`), /^capabilities$/];
+const writes = [/^sessions$/, new RegExp(`^sessions/${uuid}/(?:messages|cancel|consent)$`), new RegExp(`^boards/${uuid}/(?:context|tools|scenarios|analyses)$`), new RegExp(`^analyses/${uuid}/(?:cancel|window)$`)];
+
+/** Large explicit model sets have a separate budget; chat/read bodies stay small. */
+export function assistantRequestBodyLimit(parts: string[]): number {
+  return new RegExp(`^boards/${uuid}/scenarios$`).test(parts.join("/")) ? 8 * 1024 * 1024 : 128 * 1024;
+}
+
+export function assistantEventStream(parts: string[]): boolean {
+  return new RegExp(`^sessions/${uuid}/events$`).test(parts.join("/"));
+}
 
 /** Closed gateway: browsers cannot turn this route into an arbitrary backend proxy. */
 export function assistantProxyPath(parts: string[], method: string, search: URLSearchParams): string | null {
@@ -8,7 +17,7 @@ export function assistantProxyPath(parts: string[], method: string, search: URLS
   const allowed = method === "GET" ? reads : method === "POST" ? writes : [];
   if (!allowed.some(pattern => pattern.test(path))) return null;
   const query = new URLSearchParams();
-  for (const key of ["after", "before", "limit", "call_id", "expected_rev"]) {
+  for (const key of ["after", "before", "limit", "call_id", "expected_rev", "rev"]) {
     const value = search.get(key);
     if (value !== null) query.set(key, value);
   }

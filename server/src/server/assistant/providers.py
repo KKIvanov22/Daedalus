@@ -6,6 +6,7 @@ ModelAdapter and registering a factory; no CAD, protocol or UI change is needed.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from copy import deepcopy
 import json
 import hashlib
 import os
@@ -120,6 +121,35 @@ class OpenAIAdapter(HttpAdapter):
         return ModelTurn(calls, {"role": "assistant", "native": native}, {"input_tokens": _count(usage, "input_tokens"), "output_tokens": _count(usage, "output_tokens"), "total_tokens": _count(usage, "total_tokens"), "reasoning_tokens": _count(_details(usage, "output_tokens_details"), "reasoning_tokens"), "cached_input_tokens": _count(_details(usage, "input_tokens_details"), "cached_tokens")})
 
 
+def gemini_schema(schema):
+    """Project validation bounds into guidance for Gemini's finite grammar.
+
+    Large numeric/array matchers across unions can exceed Gemini's serving
+    state budget. Types, closed objects, enums and required fields remain in
+    the grammar. The original Pydantic schema still validates every tool call
+    before execution; these hints never grant authority or relax validation.
+    """
+    if isinstance(schema, list):
+        return [gemini_schema(item) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+    hints = {key: value for key, value in schema.items() if key in {"minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "minItems", "maxItems", "minLength", "maxLength", "format"}}
+    result = {}
+    for key, value in schema.items():
+        if key in hints:
+            continue
+        if key in {"properties", "$defs", "definitions", "patternProperties", "dependentSchemas"}:
+            # Property names are data, even when named "format" or "maximum".
+            result[key] = {name: gemini_schema(child) for name, child in value.items()}
+        elif key in {"enum", "const", "examples", "default"}:
+            result[key] = deepcopy(value)
+        else:
+            result[key] = gemini_schema(value)
+    if hints:
+        result["description"] = (result.get("description", "")+" Server validation: "+json.dumps(hints, separators=(",", ":"))).strip()
+    return result
+
+
 class GeminiAdapter(HttpAdapter):
     async def complete(self, *, instructions, conversation, tools, max_output_tokens):
         contents = []
@@ -138,7 +168,7 @@ class GeminiAdapter(HttpAdapter):
                     contents.append({"role": "user", "parts": [part]})
             else:
                 contents.append({"role": "user", "parts": [{"text": message["content"]}]})
-        data = await self.post(f"/models/{quote(self.config.model, safe='')}:generateContent", {"systemInstruction": {"parts": [{"text": instructions}]}, "contents": contents, "tools": [{"functionDeclarations": [{"name": tool["name"], "description": tool["description"], "parametersJsonSchema": tool["parameters"]} for tool in tools]}], "toolConfig": {"functionCallingConfig": {"mode": "ANY"}}, "generationConfig": {"maxOutputTokens": max_output_tokens}}, {"x-goog-api-key": self.config.api_key})
+        data = await self.post(f"/models/{quote(self.config.model, safe='')}:generateContent", {"systemInstruction": {"parts": [{"text": instructions}]}, "contents": contents, "tools": [{"functionDeclarations": [{"name": tool["name"], "description": tool["description"], "parametersJsonSchema": gemini_schema(tool["parameters"])} for tool in tools]}], "toolConfig": {"functionCallingConfig": {"mode": "ANY"}}, "generationConfig": {"maxOutputTokens": max_output_tokens}}, {"x-goog-api-key": self.config.api_key})
         try:
             candidate = data["candidates"][0]
             if candidate.get("finishReason") not in (None, "STOP"):

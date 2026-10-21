@@ -56,11 +56,14 @@ class Settings:
         if self.assistant_message_rate_limit < 1:
             raise RuntimeError("ASSISTANT_MESSAGE_RATE_LIMIT must be positive.")
         self.assistant_max_tool_calls = int(os.environ.get("ASSISTANT_MAX_TOOL_CALLS", "20"))
+        self.assistant_max_analysis_jobs = int(os.environ.get("ASSISTANT_MAX_ANALYSIS_JOBS", "2"))
         self.assistant_max_model_steps = int(os.environ.get("ASSISTANT_MAX_MODEL_STEPS", "10"))
         self.assistant_max_output_tokens = int(os.environ.get("ASSISTANT_MAX_OUTPUT_TOKENS", "4000"))
         self.assistant_max_total_tokens = int(os.environ.get("ASSISTANT_MAX_TOTAL_TOKENS", "40000"))
         self.assistant_max_context_bytes = int(os.environ.get("ASSISTANT_MAX_CONTEXT_BYTES", "100000"))
         self.assistant_max_tool_bytes = int(os.environ.get("ASSISTANT_MAX_TOOL_BYTES", "32000"))
+        if not 0 <= self.assistant_max_analysis_jobs <= 20:
+            raise ValueError("ASSISTANT_MAX_ANALYSIS_JOBS must be between 0 and 20")
         self.assistant_turn_seconds = int(os.environ.get("ASSISTANT_TURN_SECONDS", "120"))
         self.assistant_history_turns = int(os.environ.get("ASSISTANT_HISTORY_TURNS", "6"))
         self.assistant_user_daily_tokens = int(os.environ.get("ASSISTANT_USER_DAILY_TOKENS", "1000000"))

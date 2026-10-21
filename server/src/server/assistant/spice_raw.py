@@ -15,10 +15,12 @@ class SpiceArtifact:
     axis_unit: str
     axis: list[float]
     signals: dict[str, dict]
+    circuit_reference: dict | None = None
 
     def payload(self):
         return {"schema": "spice-artifact/1", "analysis": self.analysis, "solver": self.solver,
-                "axis": {"name": self.axis_name, "unit": self.axis_unit, "values": self.axis}, "signals": self.signals}
+                "axis": {"name": self.axis_name, "unit": self.axis_unit, "values": self.axis}, "signals": self.signals,
+                **({"circuit_reference": self.circuit_reference} if self.circuit_reference is not None else {})}
 
 
 def parse_raw(raw: bytes, circuit: GeneratedCircuit, request: SpiceRunInput, *, max_bytes=16*1024*1024, max_points=1000000) -> SpiceArtifact:
@@ -113,4 +115,4 @@ def parse_raw(raw: bytes, circuit: GeneratedCircuit, request: SpiceRunInput, *, 
     else:
         axis_name, raw_unit = variables[0]
         axis_unit = {"time": "s", "frequency": "Hz", "voltage": "V", "current": "A"}[raw_unit]
-    return SpiceArtifact(kind, header.get("Command", "unknown"), axis_name, axis_unit, axis, signals)
+    return SpiceArtifact(kind, header.get("Command", "unknown"), axis_name, axis_unit, axis, signals, circuit.circuit_reference)

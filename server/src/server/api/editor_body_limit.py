@@ -2,6 +2,7 @@
 
 from collections.abc import Awaitable, Callable
 from typing import Any
+import re
 
 from starlette.responses import JSONResponse
 
@@ -10,13 +11,15 @@ from starlette.responses import JSONResponse
 MAX_COMMIT_BODY_BYTES = 8 * 1024 * 1024
 MAX_PREVIEW_BODY_BYTES = 32 * 1024 * 1024
 MAX_ASSISTANT_BODY_BYTES = 128 * 1024
+MAX_SCENARIO_BODY_BYTES = 8 * 1024 * 1024
+SCENARIO_PATH = re.compile(r"^/assistant/boards/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/scenarios/?$")
 
 
 def _editor_limit(path: str, method: str, commit_limit: int, preview_limit: int) -> int | None:
     if method != "POST":
         return None
     if path == "/assistant" or path.startswith("/assistant/"):
-        return MAX_ASSISTANT_BODY_BYTES
+        return MAX_SCENARIO_BODY_BYTES if SCENARIO_PATH.fullmatch(path) else MAX_ASSISTANT_BODY_BYTES
     parts = path.rstrip("/").split("/")
     if len(parts) != 4 or parts[0] != "" or parts[1] != "boards" or not parts[2]:
         return None

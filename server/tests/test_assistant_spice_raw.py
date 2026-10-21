@@ -16,7 +16,7 @@ def raw_fixture(kind="tran", samples=None):
 
 class SpiceRawTests(unittest.TestCase):
     def setUp(self):
-        self.circuit = GeneratedCircuit("unused", {"v(n1)": {"id": "net-uid", "entity_type": "net", "unit": "V"}}, {}, {}, ())
+        self.circuit = GeneratedCircuit("unused", {"v(n1)": {"id": "net-uid", "label": "OUT", "entity_type": "net", "unit": "V"}}, {}, {}, (), {"id": "ground-uid", "label": "GND"})
         self.tran = SpiceRunInput(analysis={"kind": "tran", "step_s": .1, "stop_s": 1})
 
     def test_real_samples_keep_units_ids_and_actual_solver(self):
@@ -25,6 +25,8 @@ class SpiceRawTests(unittest.TestCase):
         self.assertEqual(artifact.axis_unit, "s")
         self.assertEqual(artifact.signals["v(n1)"]["real"], [0, 5])
         self.assertEqual(artifact.payload()["schema"], "spice-artifact/1")
+        self.assertEqual(artifact.signals["v(n1)"]["label"], "OUT")
+        self.assertEqual(artifact.payload()["circuit_reference"], {"id": "ground-uid", "label": "GND"})
 
     def test_ac_discards_nonphysical_frequency_imaginary_slot(self):
         request = SpiceRunInput(analysis={"kind": "ac", "start_hz": 1, "stop_hz": 100, "points_per_decade": 2})

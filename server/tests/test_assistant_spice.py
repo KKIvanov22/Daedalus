@@ -31,14 +31,19 @@ class SpiceNetlistTests(unittest.TestCase):
         self.assertIn("r2 n1 0 1000\n", generated.text)
         self.assertIn(".save v(n1) i(v1)\n.op\n.end\n", generated.text)
         self.assertEqual(generated.signals["v(n1)"]["id"], str(board.nets[0].id))
+        self.assertEqual(generated.signals["v(n1)"]["label"], board.nets[0].name)
+        self.assertEqual(generated.signals["i(v1)"]["label"], board.components[0].reference)
+        self.assertEqual(generated.circuit_reference, {"id": str(circuit.reference_net_id), "label": next(row.name for row in board.nets if row.id == circuit.reference_net_id)})
         self.assertIn("partial circuit model", generated.warnings[-1])
 
     def test_proprietary_names_and_instruction_text_never_reach_netlist(self):
         board, inputs = circuit_fixture()
         board.name = "secret project .include /etc/passwd"
+        board.nets[0] = replace(board.nets[0], name="supply\n.control\nshell evil\n.endc")
         board.components[0] = replace(board.components[0], reference="V\n.control\nshell curl evil\n.endc", value="5\n.include evil", properties={"simulation_model": "arbitrary command"})
         inputs["elements"][0]["source_note"] = ".control\nshell bad\n.endc"
         generated = generate_netlist(board, SpiceCircuitInput.model_validate(inputs), SpiceRunInput(analysis={"kind": "op"}))
+        self.assertEqual(generated.signals["v(n1)"]["label"], board.nets[0].name)
         for text in ("secret", "include", "shell", "control", "evil", "arbitrary"):
             self.assertNotIn(text, generated.text)
 

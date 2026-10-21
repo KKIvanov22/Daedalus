@@ -192,6 +192,7 @@ class GeneratedCircuit:
     node_ids: dict[str, str]
     element_ids: dict[str, str]
     warnings: tuple[str, ...]
+    circuit_reference: dict | None = None
 
 
 def _number(value: float) -> str:
@@ -210,6 +211,7 @@ def generate_netlist(board: Board, circuit: SpiceCircuitInput, request: SpiceRun
     components = {row.id: row for row in board.components}
     definitions = {row.id: row for row in board.component_definitions}
     nets = {row.id for row in board.nets}
+    net_labels = {row.id: row.name for row in board.nets}
     if circuit.reference_net_id not in nets:
         raise ValueError("Reference net does not belong to the pinned board")
     specified = {row.component_id for row in (*circuit.elements, *circuit.excluded_devices)}
@@ -277,12 +279,12 @@ def generate_netlist(board: Board, circuit: SpiceCircuitInput, request: SpiceRun
             raise ValueError("Observed net is outside the modeled circuit")
         if net_id == circuit.reference_net_id:
             raise ValueError("Reference voltage is defined as zero; choose a non-reference voltage or source-current observation")
-        signals[f"v({nodes[net_id]})"] = {"entity_type": "net", "id": str(net_id), "unit": "V"}
+        signals[f"v({nodes[net_id]})"] = {"entity_type": "net", "id": str(net_id), "label": net_labels[net_id], "unit": "V"}
     for component_id in circuit.observe_voltage_source_ids:
         row = next((item for item in circuit.elements if item.component_id == component_id), None)
         if not isinstance(row, VoltageSourceModel):
             raise ValueError("Current observations require a modeled voltage source")
-        signals[f"i({symbols[component_id]})"] = {"entity_type": "component", "id": str(component_id), "unit": "A", "direction": "positive pin into source"}
+        signals[f"i({symbols[component_id]})"] = {"entity_type": "component", "id": str(component_id), "label": components[component_id].reference, "unit": "A", "direction": "positive pin into source"}
     statements.append(".save "+" ".join(signals))
     analysis = request.analysis
     if isinstance(analysis, OperatingPoint):
@@ -304,4 +306,5 @@ def generate_netlist(board: Board, circuit: SpiceCircuitInput, request: SpiceRun
         warnings.append("Explicit device exclusions make this a partial circuit model; excluded-device loading and behavior are absent.")
     if circuit.scope_component_ids is not None:
         warnings.append("Explicit subcircuit scope: devices outside the scope are absent; boundary/loading assumptions must be validated independently.")
-    return GeneratedCircuit("\n".join(statements)+"\n", signals, {str(key): value for key, value in nodes.items()}, {str(key): value for key, value in symbols.items()}, tuple(warnings))
+    return GeneratedCircuit("\n".join(statements)+"\n", signals, {str(key): value for key, value in nodes.items()}, {str(key): value for key, value in symbols.items()}, tuple(warnings),
+                            {"id": str(circuit.reference_net_id), "label": net_labels[circuit.reference_net_id]})
