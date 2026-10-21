@@ -9,6 +9,11 @@ import { assistantErrorMessage, mergeAssistantMessages } from "@/lib/assistant-s
 import type { AssistantCapabilities, AssistantEntityType, AssistantEvidence, AssistantHighlight, AssistantMessage, AssistantSession } from "@/lib/assistant-contracts";
 import "./assistant-panel.css";
 import { AssistantScenarioEditor } from "./assistant-scenario-editor";
+import dynamic from "next/dynamic";
+import type { SpiceBoardChoices } from "@/lib/assistant-spice-board";
+
+const SpiceScenarioEditor = dynamic(() => import("./assistant-spice-scenario-editor").then(module => module.AssistantSpiceScenarioEditor), { ssr: false });
+const AnalysisDialog = dynamic(() => import("./assistant-analysis-dialog").then(module => module.AssistantAnalysisDialog), { ssr: false });
 
 export type AssistantContext = { revision: number; selected: string[]; viewport_um: [number, number, number, number] | null };
 export type AssistantEntityInfo = ReadonlyMap<string, { label: string; type: AssistantEntityType }>;
@@ -18,11 +23,12 @@ type Props = {
   onFocus: (type: AssistantEntityType, id: string, revision: number) => void;
   onHighlight: (highlights: AssistantHighlight[], revision: number) => void;
   entities: AssistantEntityInfo;
+  spiceBoard: SpiceBoardChoices | null;
   onRefresh: () => Promise<void>;
 };
 const terminal = new Set(["completed", "cancelled", "failed", "stale"]);
 
-export function AssistantPanel({ boardId, revision, dirty, saving, selectionCount, prepareContext, onFocus, onHighlight, entities, onRefresh }: Props) {
+export function AssistantPanel({ boardId, revision, dirty, saving, selectionCount, prepareContext, onFocus, onHighlight, entities, spiceBoard, onRefresh }: Props) {
   const [capabilities, setCapabilities] = useState<AssistantCapabilities | null>(null);
   const [sessions, setSessions] = useState<AssistantSession[]>([]);
   const [sessionId, setSessionId] = useState("");
@@ -40,9 +46,27 @@ export function AssistantPanel({ boardId, revision, dirty, saving, selectionCoun
   const [evidence, setEvidence] = useState<AssistantEvidence[] | null>(null);
   const [evidenceLoading, setEvidenceLoading] = useState(false);
   const [observedRevision, setObservedRevision] = useState(revision);
+  const [spiceOpen, setSpiceOpen] = useState(false);
+  const [spiceInitialized, setSpiceInitialized] = useState(false);
+  const [spiceInitialRevision, setSpiceInitialRevision] = useState(revision);
+  const [spiceSelected, setSpiceSelected] = useState<string[]>([]);
+  const [preparingSpice, setPreparingSpice] = useState(false);
+  const [analysisOpen, setAnalysisOpen] = useState(false);
+  const [analysisInitialized, setAnalysisInitialized] = useState(false);
+  const [preferredScenario, setPreferredScenario] = useState<string | null>(null);
+  const [preferredJob, setPreferredJob] = useState<string | null>(null);
+  const analysisButton = useRef<HTMLButtonElement>(null);
   const retry = useRef<{ sessionId: string; payload: Parameters<typeof assistantApi.send>[1] } | null>(null);
   const active = messages.some(message => !terminal.has(message.status));
   const storageKey = `pcb-assistant-session-v1:${boardId}`;
+  async function openSpice() {
+    if (!spiceBoard || preparingSpice) return;
+    setPreparingSpice(true); setError("");
+    try { const context = await prepareContext(); if (!spiceInitialized) setSpiceInitialRevision(context.revision); setSpiceSelected(context.selected); setSpiceInitialized(true); setSpiceOpen(true); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to prepare the model scenario."); }
+    finally { setPreparingSpice(false); }
+  }
+  function openAnalysis(jobId: string | null = null) { setPreferredJob(jobId); setAnalysisInitialized(true); setAnalysisOpen(true); }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -205,7 +229,9 @@ export function AssistantPanel({ boardId, revision, dirty, saving, selectionCoun
   return <section className="pcb-assistant" aria-label="Board assistant">
     <div className="pcb-assistant-heading"><h2>Assistant</h2><button type="button" className="pcb-tool" onClick={() => chooseSession("")} disabled={submitting}>New conversation</button><button type="button" className="pcb-tool" disabled={saving || submitting} onClick={() => { void onRefresh().catch(cause => setError(cause instanceof Error ? cause.message : "Unable to refresh the board.")); }}>Refresh board</button></div>
     <p className="pcb-assistant-context">Saved revision {revision} · {selectionCount ? `${selectionCount} selected` : "Board overview"}</p>
-    <AssistantScenarioEditor boardId={boardId} revision={revision} entities={entities} prepareContext={prepareContext} disabled={active || submitting || saving || observedRevision > revision} />
+    <div className="pcb-assistant-engineering-tools"><AssistantScenarioEditor boardId={boardId} revision={revision} entities={entities} prepareContext={prepareContext} disabled={active || submitting || saving || observedRevision > revision} /><button type="button" className="pcb-tool" disabled={!spiceBoard || preparingSpice || active || submitting || saving || observedRevision > revision} onClick={() => void openSpice()}>{preparingSpice ? "Preparing models…" : "SPICE scenarios"}</button><button ref={analysisButton} type="button" className="pcb-tool" onClick={() => openAnalysis()}>Analyses</button></div>
+    {spiceInitialized && spiceBoard ? <SpiceScenarioEditor boardId={boardId} revision={revision} initialRevision={spiceInitialRevision} board={spiceBoard} open={spiceOpen} disabled={active || submitting || saving || observedRevision > revision} dirty={dirty} selected={spiceSelected} prepareContext={prepareContext} onClose={() => setSpiceOpen(false)} onSaved={scenario => setPreferredScenario(scenario.scenario_id)} /> : null}
+    {analysisInitialized ? <AnalysisDialog boardId={boardId} revision={revision} board={spiceBoard} open={analysisOpen} dirty={dirty} disabled={active || submitting || saving || observedRevision > revision} preferredScenarioId={preferredScenario} preferredJobId={preferredJob} prepareContext={prepareContext} onClose={() => { setAnalysisOpen(false); analysisButton.current?.focus(); }} onFocus={(kind, id, rev) => { setAnalysisOpen(false); onFocus(kind, id, rev); }} /> : null}
     {dirty ? <p className="pcb-assistant-notice">Your pending changes will be saved before asking. Earlier board actions are paused while you edit.</p> : null}
     {observedRevision > revision ? <div className="pcb-assistant-notice"><p>The saved board is now revision {observedRevision}. Refresh before asking or using earlier board actions.</p><button type="button" className="pcb-tool" onClick={() => { void onRefresh().catch(cause => setError(cause instanceof Error ? cause.message : "Unable to refresh the saved board.")); }}>Refresh saved board</button></div> : null}
     {sessions.length ? <label className="field"><span>Recent conversations</span><select aria-label="Assistant conversation" value={sessionId} onChange={event => chooseSession(event.target.value)} disabled={submitting}><option value="">New conversation</option>{sessions.map((session, index) => <option key={session.session_id} value={session.session_id}>{session.created_at ? new Date(session.created_at).toLocaleString() : `Conversation ${index + 1}`}</option>)}</select></label> : null}
@@ -239,6 +265,6 @@ export function AssistantPanel({ boardId, revision, dirty, saving, selectionCoun
       <div className="pcb-assistant-controls"><button type="submit" className="pcb-tool" disabled={loading || submitting || active || saving || observedRevision > revision || !consent || !capabilities?.ready || !text.trim()}>{submitting ? "Sending…" : "Ask assistant"}</button><button type="button" className="pcb-tool" disabled={!active || !sessionId} onClick={() => { void assistantApi.cancel(sessionId).catch(cause => setError(cause instanceof Error ? cause.message : "Unable to stop this turn.")); }}>Stop</button><label className="pcb-assistant-tier"><span>Reasoning tier</span><select value={tier} onChange={event => setTier(event.target.value as typeof tier)} disabled={submitting || active}><option value="fast">Fast</option><option value="standard">Standard</option><option value="deep">Deep</option></select></label></div>
       <p className="pcb-assistant-connection" role="status">{sessionId ? connection : "New conversation"}{capabilities?.model ? ` · ${capabilities.model}` : ""}</p>
     </form>
-    {evidence ? <dialog className="pcb-assistant-evidence-dialog" aria-label="Assistant evidence inspector" ref={node => { if (node && !node.open) node.showModal(); }} onClose={() => setEvidence(null)}><button type="button" className="pcb-tool" autoFocus onClick={event => event.currentTarget.closest("dialog")?.close()}>Close evidence</button><h2>Evidence</h2>{!evidence.length ? <p>No tool results were recorded for this turn.</p> : evidence.map(run => <article key={run.call_id}><h3>{run.tool.replaceAll("_", " ")}</h3><p>Revision {run.result.rev} · {run.result.status} · {run.duration_ms} ms</p>{run.result.warnings.map((warning, index) => <p key={index}>{warning}</p>)}<pre>{JSON.stringify(run.result.data, null, 2)}</pre></article>)}</dialog> : null}
+    {evidence ? <dialog className="pcb-assistant-evidence-dialog" aria-label="Assistant evidence inspector" ref={node => { if (node && !node.open) node.showModal(); }} onClose={() => setEvidence(null)}><button type="button" className="pcb-tool" autoFocus onClick={event => event.currentTarget.closest("dialog")?.close()}>Close evidence</button><h2>Evidence</h2>{!evidence.length ? <p>No tool results were recorded for this turn.</p> : evidence.map(run => <article key={run.call_id}><h3>{run.tool.replaceAll("_", " ")}</h3><p>Revision {run.result.rev} · {run.result.status} · {run.duration_ms} ms</p>{run.result.warnings.map((warning, index) => <p key={index}>{warning}</p>)}{["run_spice", "get_analysis", "get_waveform_window"].includes(run.tool) && typeof run.result.data.job_id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(run.result.data.job_id) ? <button type="button" className="pcb-tool" onClick={() => { setEvidence(null); openAnalysis(String(run.result.data.job_id)); }}>View analysis and waveforms</button> : null}<pre>{JSON.stringify(run.result.data, null, 2)}</pre></article>)}</dialog> : null}
   </section>;
 }

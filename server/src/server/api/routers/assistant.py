@@ -43,16 +43,20 @@ class ContextRequest(DcpModel):
     max_nodes: Annotated[int, Field(strict=True, ge=1, le=1000)] = 100
 
 
+def read_limit(current_user, limiter):
+    try:
+        limiter.check(namespace="assistant:read", subject=str(current_user.user_id), limit=settings.assistant_read_rate_limit, window_seconds=60)
+    except RateLimitExceeded as error:
+        raise HTTPException(429, "Assistant read limit exceeded", headers={"Retry-After": str(error.retry_after_seconds)}) from error
+
+
 def authorized_snapshot(board_id, current_user, db, limiter, expected_rev):
     service = PcbService(db)
     board = service.board_for_owner(board_id, current_user.user_id)
     revision = service.revision_for_board(board) if board else None
     if revision is None:
         raise HTTPException(404, "Board not found")
-    try:
-        limiter.check(namespace="assistant:read", subject=str(current_user.user_id), limit=settings.assistant_read_rate_limit, window_seconds=60)
-    except RateLimitExceeded as error:
-        raise HTTPException(429, "Assistant read limit exceeded", headers={"Retry-After": str(error.retry_after_seconds)}) from error
+    read_limit(current_user, limiter)
     if revision.revision != expected_rev:
         raise HTTPException(409, {"code": "stale_revision", "current_rev": revision.revision})
     return BoardProjection(from_payload(revision.canonical_payload))
@@ -90,12 +94,20 @@ def save_scenario(board_id: uuid.UUID, body: CreateScenarioRequest, current_user
 
 
 @router.get("/boards/{board_id}/scenarios/{scenario_id}")
-def inspect_scenario(board_id: uuid.UUID, scenario_id: uuid.UUID, expected_rev: int, current_user: CurrentUser, db: DbSession, limiter: RateLimiterDependency):
-    authorized_snapshot(board_id, current_user, db, limiter, expected_rev)
-    row = db.scalar(select(AssistantScenario).join(PcbBoardRevision, PcbBoardRevision.revision_id == AssistantScenario.board_revision_id).where(AssistantScenario.scenario_id == scenario_id, PcbBoardRevision.board_id == board_id, PcbBoardRevision.revision == expected_rev))
+def inspect_scenario(board_id: uuid.UUID, scenario_id: uuid.UUID, current_user: CurrentUser, db: DbSession, limiter: RateLimiterDependency, expected_rev: Annotated[int | None, Query(ge=1)] = None, rev: Annotated[int | None, Query(ge=1)] = None):
+    board = PcbService(db).board_for_owner(board_id, current_user.user_id)
+    if board is None:
+        raise HTTPException(404, "Board not found")
+    read_limit(current_user, limiter)
+    if (expected_rev is None) == (rev is None):
+        raise HTTPException(422, "Choose exactly one current expected_rev or explicit historical rev")
+    if expected_rev is not None and board.current_revision != expected_rev:
+        raise HTTPException(409, {"code": "stale_revision", "current_rev": board.current_revision})
+    requested = rev if rev is not None else expected_rev
+    row = db.scalar(select(AssistantScenario).join(PcbBoardRevision, PcbBoardRevision.revision_id == AssistantScenario.board_revision_id).where(AssistantScenario.scenario_id == scenario_id, PcbBoardRevision.board_id == board_id, PcbBoardRevision.revision == requested))
     if row is None:
         raise HTTPException(404, "Scenario not found for this revision")
-    return {"scenario_id": str(row.scenario_id), "input_sha256": row.input_sha256, "inputs": row.inputs, "input_provenance": "user_supplied_unverified", "revision": expected_rev}
+    return {"scenario_id": str(row.scenario_id), "input_sha256": row.input_sha256, "inputs": row.inputs, "input_provenance": "user_supplied_unverified", "revision": requested, "board_current_revision": board.current_revision}
 
 
 class CreateSessionRequest(DcpModel):

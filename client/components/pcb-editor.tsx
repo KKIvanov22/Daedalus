@@ -63,6 +63,7 @@ import { zoneGeometryIssue } from "./zone-authoring";
 import { circleInViewport, segmentInViewport } from "./canvas-visibility";
 import type { AssistantContext, AssistantEntityInfo } from "./assistant-panel";
 import type { AssistantEntityType, AssistantHighlight } from "@/lib/assistant-contracts";
+import { spiceBoardChoices } from "@/lib/assistant-spice-board";
 
 type Tool = "select" | "route" | "place" | "via" | "graphic" | "measure" | "outline" | "zone" | "erase";
 type HistoryItem = { board: CanonicalBoard; operations: PcbOperation[]; forward?: PcbOperation[]; inverse?: PcbOperation[]; committed?: boolean; committedForwardIds?: string[]; undoOperationIds?: string[] };
@@ -1030,6 +1031,7 @@ export function PcbEditor({
     return entities;
   }, [envelope]);
   const objectMatches = useMemo(() => envelope ? searchBoardObjects(envelope.board, objectQuery) : [], [envelope, objectQuery]);
+  const assistantSpiceBoard = useMemo(() => envelope && leftTab === "assistant" ? spiceBoardChoices(envelope.board) : null, [envelope, leftTab]);
   useEffect(() => {
     if (envelope && !outlineTextDirty) setOutlineVerticesText(JSON.stringify(envelope.board.outline.vertices, null, 2));
   }, [envelope, outlineTextDirty]);
@@ -3629,7 +3631,7 @@ export function PcbEditor({
           </section>
         ) : null}
         </div> : null}
-        {leftTab === "assistant" ? <div id="pcb-panel-assistant" role="tabpanel" aria-labelledby="pcb-tab-assistant" className="pcb-sidebar-panel"><AssistantPanel key={boardId} boardId={boardId} revision={envelope.revision} dirty={pending.length > 0} saving={saving} selectionCount={assistantSelectedIds().length} prepareContext={prepareAssistantContext} onFocus={focusAssistantEntity} onHighlight={highlightAssistantEntities} entities={assistantEntities} onRefresh={refreshAssistantBoard} /></div> : null}
+        {leftTab === "assistant" ? <div id="pcb-panel-assistant" role="tabpanel" aria-labelledby="pcb-tab-assistant" className="pcb-sidebar-panel"><AssistantPanel key={boardId} boardId={boardId} revision={envelope.revision} dirty={pending.length > 0} saving={saving} selectionCount={assistantSelectedIds().length} prepareContext={prepareAssistantContext} onFocus={focusAssistantEntity} onHighlight={highlightAssistantEntities} entities={assistantEntities} spiceBoard={assistantSpiceBoard} onRefresh={refreshAssistantBoard} /></div> : null}
       </aside>
       <section id="pcb-editor-canvas" ref={canvasWrapRef} className="pcb-canvas-wrap" aria-label="Board canvas" tabIndex={-1} inert={Boolean(conflict)}>
         {viewMode === "2_5d" ? (

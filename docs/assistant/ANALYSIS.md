@@ -14,7 +14,7 @@ Implemented calculations (`scenario-calculators/1`):
 
 Missing inputs produce structured `insufficient_inputs` results, not numeric substitutes. Results record the scenario SHA-256, engine version, input provenance, formulas and limitations. Model tool results are persisted with the normal revision-bound conversation evidence. These scoped component estimates do not establish a complete board power budget.
 
-Waveform windows compute sample min/max, sample-weighted mean/RMS, first/last values from full window samples. Their bounded views retain actual endpoint samples and per-bucket extrema of both polarities. Downsampled points never feed calculations. Signal IDs retain pinned canonical names, the circuit reference and source-current direction in artifact/summary/window metadata; these labels are data and never enter executable SPICE text. Array order and equal values do not establish signal identity. Historical results without labels require an explicit ID lookup. Adaptive solver steps mean sample-weighted statistics are not time integrals. AC views distinguish real, imaginary, magnitude and wrapped phase; zero-amplitude phase is undefined and remains a gap. Circular phase means are not fabricated. The editor chart integration remains tracked under A06.
+Waveform windows compute sample min/max, sample-weighted mean/RMS, first/last values from full window samples. Their bounded views retain actual endpoint samples and per-bucket extrema of both polarities. Downsampled points never feed calculations. Signal IDs retain pinned canonical names, the circuit reference and source-current direction in artifact/summary/window metadata; these labels are data and never enter executable SPICE text. Array order and equal values do not establish signal identity. Historical results without labels require an explicit ID lookup. Adaptive solver steps mean sample-weighted statistics are not time integrals. AC views distinguish real, imaginary, magnitude and wrapped phase; zero-amplitude phase is undefined and remains a gap. Circular phase means are not fabricated. The editor Analyses dialog displays actual bounded windows and full-sample statistics, with accessible sample tables and full artifact downloads. Wrapped phase uses unconnected points and reports undefined samples explicitly.
 
 The SPICE engine implementation uses explicit `spice/1` model bindings to canonical component and logical-pin IDs. It generates primitive statements from validated numeric fields, never from board value/reference strings or arbitrary SPICE text. Whole-board coverage requires every fitted device to have a model or an explicit exclusion. Subcircuit scope requires explicit boundary assumptions and reports absent external loading. Unsupported multi-pin device models require additional model support rather than substitution by a guessed two-pin model.
 
@@ -45,3 +45,19 @@ Real engine check (owned fixtures, no credentials required):
 docker build --target analysis-worker -t pcb-analysis-worker ./server
 docker run --rm --network none --memory 768m --cpus 1 --pids-limit 64 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,size=64m pcb-analysis-worker .venv/bin/python tools/verify_spice_engine.py
 ```
+
+
+The editor SPICE scenarios dialog binds explicit R/C/L and independent V/I source parameters to canonical logical pins. It supports DC, pulse and sine excitations, explicit whole-board/subcircuit coverage, exclusions, reference nets and observations. It requires source/assumption notes and never parses nominal board values into models. Search and review views are bounded. Loading a combined operating/SPICE case for review preserves its calculator inputs when saving a new immutable case. In-memory drafts survive closing the dialog, and are discarded when the assistant tab/page closes.
+
+The Analyses dialog submits OP/DC/AC/transient jobs, polls active jobs while visible, requests cancellation, displays persisted history/audit/provenance and downloads full private artifacts. Submission retries preserve their request identity after ambiguous transport failures. Waveform reads are bound to the selected job and actual signal; changing jobs cannot reuse a prior window query. Charts honor requested axis bounds, use logarithmic frequency axes, preserve full-sample summaries and expose keyboard-scrollable axes on narrow screens.
+
+`GET /assistant/boards/{board_id}/scenarios/{scenario_id}` requires exactly one of `expected_rev` (current-only) or explicit `rev` (owned historical inspection). Historical inputs retain their original digest and include the current board revision for stale-action guards. This read does not allow historical execution or automatically rebind assumptions. The UI disables board focus and new runs when it knows the saved board has advanced.
+
+Reproduce the real editor workflow against the local Docker stack from `client`:
+
+```powershell
+$env:PCB_E2E_ORIGIN='http://127.0.0.1:3000'
+node node_modules/@playwright/test/cli.js test e2e/assistant-spice-editor.spec.ts --workers=1 --reporter=line
+```
+
+This creates owned QA accounts/boards and calls the real API and solver. It requires local Chrome and configured database/private artifact storage; it does not require an inference key. Historical ownership/stale-execution checks can also be reproduced from `server` with `.venv/Scripts/python.exe tools/verify_scenario_history.py`.
