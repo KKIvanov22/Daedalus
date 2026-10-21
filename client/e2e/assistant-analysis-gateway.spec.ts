@@ -55,6 +55,31 @@ test("browser gateway handles real large model scenarios, durable solves, audit 
     return { status: response.status, data: await response.json() };
   }, { boardId, scenarioBody });
   expect(scenario.status).toBe(201);
+  const discovered = await page.evaluate(async ({ boardId, rev, scenarioId }) => {
+    const read = async (values: object) => {
+      const response = await fetch(`/api/assistant/boards/${boardId}/tools`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ expected_rev: rev, tool: "get_scenario_inputs", scenario_id: scenarioId, scenario_section: "spice_models", limit: 10, ...values }) });
+      const text = await response.text();
+      return { status: response.status, bytes: new TextEncoder().encode(text).length, result: JSON.parse(text) };
+    };
+    const ids: string[] = [], bytes: number[] = [];
+    let cursor: string | null = null;
+    do {
+      const page = await read({ cursor });
+      if (page.status !== 200 || !["ok", "partial"].includes(page.result.status)) throw new Error("Scenario model page failed");
+      ids.push(...page.result.data.rows.map((row: { component_id: string }) => row.component_id));
+      bytes.push(page.bytes);
+      cursor = page.result.data.next_cursor;
+      if (ids.length > 130) throw new Error("Discovery repeated scenario rows");
+    } while (cursor);
+    const sources = await read({ sources_only: true });
+    return { ids, bytes, sources: sources.result.data.rows };
+  }, { boardId, rev: saved.revision, scenarioId: scenario.data.scenario_id });
+  expect(discovered.ids).toHaveLength(130);
+  expect(new Set(discovered.ids)).toEqual(new Set(saved.board.components.map(row => row.id)));
+  expect(discovered.bytes.every(bytes => bytes < 32_000)).toBe(true);
+  expect(discovered.sources).toHaveLength(1);
+  expect(discovered.sources[0].waveform_v).toEqual({ kind: "dc", value: 2.5 });
+  expect(discovered.sources[0].connections[0].nets).toEqual([{ net_id: nets.signal, name: "signal" }]);
   const queued = await page.evaluate(async ({ boardId, rev, scenarioId, requestId }) => {
     const response = await fetch(`/api/assistant/boards/${boardId}/analyses`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_request_id: requestId, expected_rev: rev, scenario_id: scenarioId, run: { analysis: { kind: "op" } } }) });
     return { status: response.status, data: await response.json() };

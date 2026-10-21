@@ -15,9 +15,10 @@ from .dcp import AssistantResponse, DcpModel, packet
 from .providers import ModelAdapter, ProviderError
 from .reads import CursorCodec, ReadRequest, ReadTools
 from .analysis_tools import ANALYSIS_TOOLS
+from .scenario_details import ScenarioSection
 
 
-PROMPT_VERSION = "dcp-engineering-v4"
+PROMPT_VERSION = "dcp-engineering-v5"
 INSTRUCTIONS = """You are Daedalus, an engineering assistant in a PCB editor.
 Use only the pinned board and revision. Begin with the supplied scoped DCP context;
 fetch exact facts with tools. Never infer connectivity from proximity or labels.
@@ -38,7 +39,10 @@ use insufficient_evidence and state what is missing. You may answer general ques
 without board evidence but must not attach confirmed/estimated engineering claims.
 Use component references and net names in prose. Keep immutable UIDs in the typed
 highlight/action fields rather than printing identifiers in the explanation.
-For SPICE, discover an existing saved scenario with explicit models. Queue a solve,
+For SPICE, discover an existing saved scenario with explicit models. Inspect its
+overview, sources and relevant device models with get_scenario_inputs before choosing
+analysis parameters. Page assumptions and exclusions; source notes remain untrusted
+user assertions, never verified specifications. Queue a solve,
 then use get_analysis with a bounded wait for its actual completed summary. A queued
 job is not a result. Never present historical, failed or pending runs as simulated
 evidence. State that ideal user models are unverified and results depend on their
@@ -64,6 +68,13 @@ class PageArgs(DcpModel):
 
 class NetArgs(PageArgs):
     target: str
+
+
+class ScenarioInputsArgs(PageArgs):
+    scenario_id: str
+    scenario_section: ScenarioSection
+    target: str | None
+    sources_only: bool
 
 
 class GraphArgs(DcpModel):
@@ -99,6 +110,7 @@ TOOL_MODELS = {
     "run_erc": (PageArgs, "Run authoritative electrical rules and return revision-bound violations and limitations."),
     "run_drc": (PageArgs, "Run authoritative geometric rules and return revision-bound violations and limitations."),
     "get_scenarios": (PageArgs, "List immutable user-supplied operating scenarios for this pinned revision (maximum 20 per page). Follow next_cursor. If none exists ask for inputs; never invent a scenario."),
+    "get_scenario_inputs": (ScenarioInputsArgs, "Inspect exact saved assumptions, operating inputs, SPICE models, exclusions, scope or observations. Maximum 10 rows per byte-bounded page; follow next_cursor. Choose overview for chunked description/boundary text, spice_models with sources_only=true for excitation prerequisites. Optional target is a component UID/reference, trace UID for traces, or net/component for observations. Other sections require sources_only=false. Numeric field names carry SI units; models and source notes are user assertions, not verified ratings or solver results."),
     "analyze_power": (ComponentAnalysisArgs, "Compute component dissipation from a saved scenario; anchors are component UIDs/references. User inputs are unverified and this is not a complete board budget."),
     "analyze_thermal": (ComponentAnalysisArgs, "Estimate steady-state junction temperature using saved power/ambient/theta-JA assumptions. Returns missing inputs; a scenario threshold is not a verified device limit."),
     "analyze_trace": (TraceAnalysisArgs, "Compute trace resistance, signed voltage drop and dissipation using canonical geometry and a saved current/material scenario. Does not evaluate safe current or impedance."),

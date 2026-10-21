@@ -2,7 +2,7 @@
 
 Creates an owned RC board on the local stack; never prints credentials. Requires
 the configured inference provider and all Docker workers. No model or solver
-responses are mocked. This checks tools, not the pending SPICE editor form.
+responses are mocked. Editor workflows have separate real-browser checks.
 """
 import asyncio
 import json
@@ -28,16 +28,20 @@ def main():
     assert missing["data"]["results"][0]["status"] == "insufficient_inputs"
     session = api.request("/assistant/sessions", {"board_id": bid, "expected_rev": rev, "provider_consent": True}, owner, 201)
     path = "/assistant/sessions/"+session["session_id"]
-    queued = api.request(path+"/messages", {"client_request_id": str(uuid.uuid4()), "expected_rev": rev, "text": "Discover the saved explicit SPICE scenario using get_scenarios. Use run_spice for its operating point. Use get_analysis with wait_seconds=10 to obtain the actual completed summary; poll again within budget if it is still pending. Then use get_waveform_window for the OUT voltage with the signal ID and exact axis bounds from that summary (real representation, max_points=20). Explain the actual OUT result, its model assumptions, and limits. Cite the executed result evidence. Do not substitute hand calculations for the real solver."}, owner, 202)
+    queued = api.request(path+"/messages", {"client_request_id": str(uuid.uuid4()), "expected_rev": rev, "text": "Discover the saved explicit SPICE scenario using get_scenarios. Inspect its exact saved spice_models with get_scenario_inputs (sources_only=false, limit=10) before selecting the analysis. Use run_spice for its operating point. Use get_analysis with wait_seconds=10 to obtain the actual completed summary; poll again within budget if it is still pending. Then use get_waveform_window for the OUT voltage with the signal ID and exact axis bounds from that summary (real representation, max_points=20). Explain the actual OUT result, its model assumptions, and limits. Cite the executed result evidence. Do not substitute hand calculations for the real solver."}, owner, 202)
     deadline = time.monotonic()+180
     while time.monotonic() < deadline:
         turn = next(row for row in api.request(path, token=owner)["messages"] if row["message_id"] == queued["message_id"])
         if turn["status"] not in {"pending", "running"}:
             break
         time.sleep(1)
-    assert turn["status"] == "completed", (turn["status"], turn["error_code"])
     runs = api.request(path+f"/messages/{queued['message_id']}/evidence", token=owner)["runs"]
-    assert {"get_scenarios", "run_spice", "get_analysis", "get_waveform_window"} <= {row["tool"] for row in runs}, [row["tool"] for row in runs]
+    if turn["status"] != "completed":
+        print(json.dumps({"status": turn["status"], "error_code": turn["error_code"], "board_id": bid, "message_id": queued["message_id"], "actual_tools": [{"tool": row["tool"], "status": row["result"]["status"]} for row in runs]}, indent=2))
+        raise AssertionError("The model-backed verification did not produce a completed answer")
+    assert {"get_scenarios", "get_scenario_inputs", "run_spice", "get_analysis", "get_waveform_window"} <= {row["tool"] for row in runs}, [row["tool"] for row in runs]
+    models = [row for run in runs if run["tool"] == "get_scenario_inputs" for row in run["result"]["data"].get("rows", [])]
+    assert any(row.get("model") == "voltage_source" and row["waveform_v"]["value"] == 5 for row in models)
     completed = next(row for row in runs if row["tool"] == "get_analysis" and row["result"]["data"].get("status") == "completed")
     data = completed["result"]["data"]
     assert data["rev"] == rev and data["scenario_id"] == fixture["scenario_id"]

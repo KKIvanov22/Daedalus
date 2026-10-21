@@ -61,3 +61,8 @@ node node_modules/@playwright/test/cli.js test e2e/assistant-spice-editor.spec.t
 ```
 
 This creates owned QA accounts/boards and calls the real API and solver. It requires local Chrome and configured database/private artifact storage; it does not require an inference key. Historical ownership/stale-execution checks can also be reproduced from `server` with `.venv/Scripts/python.exe tools/verify_scenario_history.py`.
+
+
+`get_scenario_inputs` inspects one immutable revision-bound scenario with sections `overview`, `components`, `traces`, `spice_models`, `spice_exclusions`, `spice_scope` and `spice_observations`. Model rows preserve exact SI fields/source notes, component references, logical polarity and canonical net identities. `sources_only=true` filters only the model section; an optional exact UID/reference narrows a component section, while traces use trace IDs and observations accept net/component identities. No assumptions become verified specifications.
+
+Pages contain at most ten rows and a 24,000-byte escaped-JSON budget before adding the cursor, leaving room for the DCP envelope/cursor under the model's default 32,000-byte tool budget. Long description/boundary text is returned losslessly in ordered chunks with character ranges and total lengths. A page is `partial` until its query-bound cursor is exhausted. Cursors bind owner-authorized board/revision, scenario ID/digest, section, target, source filter and requested limit. Output materializes only selected SPICE model rows. The new tool has the existing read authentication, rate, body and stale-revision checks; the model cannot use it to create or alter scenarios.
