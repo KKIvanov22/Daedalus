@@ -11,14 +11,15 @@ from typing import Annotated
 from pydantic import Field, ValidationError
 
 from .context import BoardProjection
-from .dcp import AssistantResponse, DcpModel, packet
+from .dcp import AssistantResponse, DcpModel, ToolResult, packet
 from .providers import ModelAdapter, ProviderError
 from .reads import CursorCodec, ReadRequest, ReadTools
 from .analysis_tools import ANALYSIS_TOOLS
 from .scenario_details import ScenarioSection
+from .toolsets import SelectToolsetArgs, SELECTOR_DESCRIPTION, tool_names
 
 
-PROMPT_VERSION = "dcp-engineering-v5"
+PROMPT_VERSION = "dcp-engineering-v6"
 INSTRUCTIONS = """You are Daedalus, an engineering assistant in a PCB editor.
 Use only the pinned board and revision. Begin with the supplied scoped DCP context;
 fetch exact facts with tools. Never infer connectivity from proximity or labels.
@@ -31,7 +32,13 @@ A check that was not run is not passed. A passing ERC/DRC does not prove a desig
 works or is manufacturable. Ask for missing data instead of inventing defaults.
 No board edits are possible without a validated immutable proposal and explicit
 user approval. Use available tools only. Page large results and respect complete,
-omitted and next_cursor. Previous conversation refers to historical revisions and
+omitted and next_cursor.
+Use select_toolset to discover/switch schemas for another task. Start in navigation;
+select scenarios to inspect assumptions, simulation for jobs/results, geometry for
+physical details or checks for ERC/DRC. Call the selector alone, then use the newly
+declared tools on the next step. A selection is not engineering evidence. All earlier
+executed evidence remains valid for this pinned revision when switching toolsets.
+Previous conversation refers to historical revisions and
 is not evidence for the current revision. Never claim a tool ran unless its result
 is present. Finish by calling finish_answer with a concise answer, actual evidence
 call IDs and stable object IDs. No arbitrary UI commands. If evidence is inadequate,
@@ -100,6 +107,7 @@ class TraceAnalysisArgs(DcpModel):
 
 
 TOOL_MODELS = {
+    "select_toolset": (SelectToolsetArgs, SELECTOR_DESCRIPTION),
     "get_board_overview": (EmptyArgs, "Read inventory and geometry conventions for the pinned revision."),
     "get_component": (ComponentArgs, "Read exact component, logical pins and physical pad identities by UID or unique reference."),
     "get_net": (NetArgs, "Read paginated logical net membership. This does not establish routing completeness."),
@@ -151,8 +159,8 @@ def strict_schema(model):
     return expand(schema)
 
 
-def declarations():
-    return [{"name": name, "description": description, "parameters": strict_schema(model)} for name, (model, description) in TOOL_MODELS.items()]
+def declarations(names=None):
+    return [{"name": name, "description": description, "parameters": strict_schema(model)} for name, (model, description) in TOOL_MODELS.items() if names is None or name in names]
 
 
 class TurnError(RuntimeError):
@@ -184,16 +192,21 @@ class Orchestrator:
     async def run(self, *, request_id, session_id, text, selected, viewport_um, history, check, record, progress):
         context = self.projection.context(request_id=request_id, session_id=session_id, text=text, selected=selected, viewport_um=viewport_um)
         conversation = [{"role": "user", "content": json.dumps({"historical_conversation": history, "context": packet(context), "overview": self.projection.overview(), "turn_limits": {"analysis_submissions": self.budget.max_analysis_jobs}}, separators=(",", ":"))}]
-        usage = {"input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0, "cached_input_tokens": 0, "total_tokens": 0, "model_steps": 0, "tool_calls": 0, "prompt_version": PROMPT_VERSION}
+        usage = {"input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0, "cached_input_tokens": 0, "total_tokens": 0, "model_steps": 0, "tool_calls": 0, "prompt_version": PROMPT_VERSION, "toolset_switches": 0, "tool_schema_bytes": 0, "active_toolset": "navigation"}
         evidence = {}
         seen_calls = set()
         analysis_submissions = 0
-        tool_declarations = declarations()
-        fixed_bytes = len(INSTRUCTIONS.encode()) + len(json.dumps(tool_declarations, separators=(",", ":")).encode())
+        active_toolset = "navigation"
         try:
             async with asyncio.timeout(self.budget.wall_seconds):
                 for step in range(self.budget.max_model_steps):
                     await check()
+                    # Freeze declarations for this provider step. A model cannot
+                    # switch groups and execute an undeclared function in a batch.
+                    active_names = tool_names(active_toolset)
+                    tool_declarations = declarations(active_names)
+                    schema_bytes = len(json.dumps(tool_declarations, separators=(",", ":")).encode())
+                    fixed_bytes = len(INSTRUCTIONS.encode()) + schema_bytes
                     if fixed_bytes + len(json.dumps(conversation, separators=(",", ":")).encode()) > self.budget.max_context_bytes:
                         raise TurnError("context_budget_exceeded")
                     await progress("thinking", {"step": step + 1})
@@ -202,6 +215,7 @@ class Orchestrator:
                     if not isinstance(turn.usage, dict) or type(turn.usage.get("total_tokens")) is not int or turn.usage["total_tokens"] <= 0:
                         raise TurnError("provider_missing_usage")
                     usage["model_steps"] += 1
+                    usage["tool_schema_bytes"] += schema_bytes
                     for key in ("input_tokens", "output_tokens", "reasoning_tokens", "cached_input_tokens", "total_tokens"):
                         amount = turn.usage.get(key, 0)
                         if type(amount) is not int or amount < 0:
@@ -215,6 +229,8 @@ class Orchestrator:
                         raise TurnError("provider_missing_tool_call")
                     if any(call.name == "finish_answer" for call in turn.calls) and len(turn.calls) != 1:
                         raise TurnError("invalid_final_call_batch")
+                    if any(call.name == "select_toolset" for call in turn.calls) and len(turn.calls) != 1:
+                        raise TurnError("invalid_toolset_call_batch")
                     conversation.append(turn.message)
                     for call in turn.calls:
                         await check()
@@ -223,6 +239,8 @@ class Orchestrator:
                         seen_calls.add(call.id)
                         if call.name not in TOOL_MODELS:
                             raise TurnError("tool_not_allowed")
+                        if call.name not in active_names:
+                            raise TurnError("tool_not_active")
                         try:
                             args = TOOL_MODELS[call.name][0].model_validate(call.arguments)
                         except ValidationError as error:
@@ -238,7 +256,13 @@ class Orchestrator:
                             payload["limit"] = payload.pop("max_nodes")
                         started = time.monotonic()
                         await progress("tool_started", {"call_id": call.id, "tool": call.name})
-                        if call.name in ANALYSIS_TOOLS:
+                        if call.name == "select_toolset":
+                            active_toolset = args.toolset
+                            usage["toolset_switches"] += 1
+                            usage["active_toolset"] = active_toolset
+                            result = ToolResult(call_id=call.id, tool=call.name, board_id=self.projection.board_id, rev=self.projection.rev,
+                                                status="ok", data={"active_toolset": active_toolset, "tools": sorted(tool_names(active_toolset)), "engineering_evidence": False}, evidence=[], warnings=[])
+                        elif call.name in ANALYSIS_TOOLS:
                             if self.analyses is None:
                                 raise TurnError("analysis_tools_unavailable")
                             if call.name == "run_spice":
@@ -260,7 +284,8 @@ class Orchestrator:
                             output = packet(result)
                         await check()
                         await record(call, output, round((time.monotonic() - started) * 1000))
-                        evidence[call.id] = output
+                        if call.name != "select_toolset":
+                            evidence[call.id] = output
                         conversation.append({"role": "tool", "call_id": call.id, "provider_call_id": call.provider_call_id, "name": call.name, "result": output})
                 raise TurnError("model_step_budget_exceeded")
         except TimeoutError as error:

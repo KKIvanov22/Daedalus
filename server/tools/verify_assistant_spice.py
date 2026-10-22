@@ -13,6 +13,7 @@ import uuid
 from analysis_qa import Api, create_fixture
 from server.assistant.analysis_tools import AnalysisHistoryArgs, AnalysisStatusArgs, AnalysisTools, AnalysisWindowArgs
 from server.database import SessionLocal
+from server.core.config import settings
 from server.models import AnalysisJob
 
 
@@ -40,6 +41,11 @@ def main():
         print(json.dumps({"status": turn["status"], "error_code": turn["error_code"], "board_id": bid, "message_id": queued["message_id"], "actual_tools": [{"tool": row["tool"], "status": row["result"]["status"]} for row in runs]}, indent=2))
         raise AssertionError("The model-backed verification did not produce a completed answer")
     assert {"get_scenarios", "get_scenario_inputs", "run_spice", "get_analysis", "get_waveform_window"} <= {row["tool"] for row in runs}, [row["tool"] for row in runs]
+    switches = [row for row in runs if row["tool"] == "select_toolset"]
+    assert len(switches) >= 2 and all(row["result"]["evidence"] == [] for row in switches)
+    assert not {row["call_id"] for row in switches}.intersection(turn["response"]["evidence_ids"])
+    assert turn["usage"]["total_tokens"] <= settings.assistant_max_total_tokens
+    assert turn["usage"]["tool_schema_bytes"] > 0
     models = [row for run in runs if run["tool"] == "get_scenario_inputs" for row in run["result"]["data"].get("rows", [])]
     assert any(row.get("model") == "voltage_source" and row["waveform_v"]["value"] == 5 for row in models)
     completed = next(row for row in runs if row["tool"] == "get_analysis" and row["result"]["data"].get("status") == "completed")

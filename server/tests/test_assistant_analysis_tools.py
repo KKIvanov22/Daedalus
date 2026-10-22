@@ -92,7 +92,10 @@ class AnalysisToolTests(unittest.IsolatedAsyncioTestCase):
         load.assert_called_once_with(key)
 
     async def test_submission_budget_prevents_an_extra_job_and_pending_claim_is_rejected(self):
-        calls = [[ToolCall("a", "run_spice", {"scenario_id": str(uuid.uuid4()), "run": {"analysis": {"kind": "op"}}})],
+        calls = [[ToolCall("select", "select_toolset", {"toolset": "simulation"})],
+                 [ToolCall("a", "run_spice", {"scenario_id": str(uuid.uuid4()), "run": {"analysis": {"kind": "op"}}})],
+                 [ToolCall("navigate", "select_toolset", {"toolset": "navigation"})],
+                 [ToolCall("return", "select_toolset", {"toolset": "simulation"})],
                  [ToolCall("b", "run_spice", {"scenario_id": str(uuid.uuid4()), "run": {"analysis": {"kind": "op"}}})]]
         bridge = SimpleNamespace(execute=Mock())
         outputs = []

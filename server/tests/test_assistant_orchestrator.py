@@ -1,9 +1,11 @@
 from dataclasses import replace
+import json
 import unittest
 
 from server.assistant.context import BoardProjection
 from server.assistant.dcp import DcpModel, packet
-from server.assistant.orchestrator import Orchestrator, TurnBudget, TurnError, declarations, strict_schema
+from server.assistant.orchestrator import Orchestrator, TurnBudget, TurnError, TOOL_MODELS, declarations, strict_schema
+from server.assistant.toolsets import COMMON_TOOLS, TOOLSETS, tool_names
 from server.assistant.providers import ModelTurn, ToolCall
 from server.assistant.reads import CursorCodec
 from test_assistant_context import fixture
@@ -20,6 +22,50 @@ class ScriptedAdapter:
 
 
 class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
+    def test_every_tool_is_discoverable_without_sending_the_full_catalog(self):
+        registered = set(COMMON_TOOLS).union(*(set(names) for names in TOOLSETS.values()))
+        self.assertEqual(registered, set(TOOL_MODELS))
+        complete = len(json.dumps(declarations(), separators=(",", ":")).encode())
+        for group in TOOLSETS:
+            active = declarations(tool_names(group))
+            self.assertEqual({row["name"] for row in active}, tool_names(group))
+            self.assertLess(len(json.dumps(active, separators=(",", ":")).encode()), complete*.7)
+
+    async def test_switch_replaces_schemas_and_preserves_actual_evidence(self):
+        calls = [[ToolCall("c1", "get_board_overview", {})],
+                 [ToolCall("switch", "select_toolset", {"toolset": "checks"})],
+                 [ToolCall("erc", "run_erc", {"limit": 20, "cursor": None})],
+                 [ToolCall("finish", "finish_answer", self.final(evidence_ids=["c1", "erc"]))]]
+        (response, usage), adapter = await self.run_calls(calls)
+        self.assertEqual(response.evidence_ids, ["c1", "erc"])
+        self.assertIn("get_component", {row["name"] for row in adapter.inputs[0]["tools"]})
+        self.assertNotIn("get_component", {row["name"] for row in adapter.inputs[2]["tools"]})
+        self.assertIn("run_erc", {row["name"] for row in adapter.inputs[2]["tools"]})
+        self.assertEqual(self.records[1][1]["evidence"], [])
+        self.assertEqual(usage["toolset_switches"], 1)
+        self.assertEqual(usage["active_toolset"], "checks")
+        self.assertEqual(usage["tool_schema_bytes"], sum(len(json.dumps(row["tools"], separators=(",", ":")).encode()) for row in adapter.inputs))
+
+    async def test_selection_cannot_be_cited_as_engineering_evidence(self):
+        with self.assertRaises(TurnError) as error:
+            await self.run_calls([[ToolCall("switch", "select_toolset", {"toolset": "checks"})], [ToolCall("finish", "finish_answer", self.final(evidence_ids=["switch"]))]])
+        self.assertEqual(error.exception.code, "response_unknown_evidence")
+
+    async def test_inactive_calls_and_selection_batches_cannot_execute(self):
+        for calls, code in [([ToolCall("check", "run_erc", {"cursor": None, "limit": 20})], "tool_not_active"),
+                            ([ToolCall("switch", "select_toolset", {"toolset": "checks"}), ToolCall("c1", "get_board_overview", {})], "invalid_toolset_call_batch"),
+                            ([ToolCall("switch", "select_toolset", {"toolset": "shell"})], "invalid_tool_arguments")]:
+            self.records.clear()
+            with self.assertRaises(TurnError) as error:
+                await self.run_calls([calls])
+            self.assertEqual(error.exception.code, code)
+            self.assertEqual(self.records, [])
+
+    async def test_selection_counts_toward_existing_tool_budget(self):
+        with self.assertRaises(TurnError) as error:
+            await self.run_calls([[ToolCall("switch", "select_toolset", {"toolset": "checks"})]], replace(TurnBudget(), max_tool_calls=0))
+        self.assertEqual(error.exception.code, "tool_budget_exceeded")
+
     def test_schema_projection_preserves_keyword_named_tool_arguments(self):
         from typing import Literal
         class KeywordArgs(DcpModel):

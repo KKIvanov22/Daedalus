@@ -7,10 +7,10 @@ Provider credentials live in ignored `server/.env`. Keep API and worker configur
 ```dotenv
 ASSISTANT_PROVIDER=gemini
 GEMINI_API_KEY=your-key
-GEMINI_MODEL_STANDARD=gemini-2.5-flash
+GEMINI_MODEL_STANDARD=your-accessible-tool-capable-model
 ```
 
-Gemini 2.5 Flash passed a live tool-calling test and a complete saved-board turn in this environment. Gemini 3.8 Flash appeared in the account's model list but returned HTTP 503 during verification. Model access and service availability must be checked with the actual account.
+Model access and service availability must be checked with the actual account. On 2026-10-22 the replacement key could list Gemini 2.5 Flash, but inference returned HTTP 404 stating that it was unavailable to new users. The configured Gemini 3.8 Flash then passed the real tool-calling capability check after an initial HTTP 503. Listing a model is not proof that the account can generate with it. Model identifiers remain configuration, with no automatic substitution.
 
 ## OpenAI
 
@@ -56,6 +56,8 @@ Configure per-turn call, step, token, byte and wall-time limits in `.env.example
 Implement `ModelAdapter.complete` in `server/assistant/providers.py` (or a dedicated adapter module) and call `register_provider` with its factory, key environment variable and endpoint. Return normalized `ModelTurn`/`ToolCall` values and actual usage. Preserve provider-native context required for multi-step function calling. The adapter translates messages; it has no database or CAD authority. Add transport-contract tests and run the capability/turn scripts with the target account.
 
 The orchestrator owns the allowed tools, revision scope, budgets, evidence/reference validation and final response validation. It accepts a final response only through a typed `finish_answer` tool call. Adapters retain provider-native reasoning/signature data only in the current in-memory execution context; it is not exposed in chat history or logged.
+
+Each turn starts with navigation schemas. The typed `select_toolset` control switches to scenarios, simulation, geometry or checks for the next model step, replacing the previous schemas while retaining executed evidence and native conversation context. All tools remain discoverable through the selector description; there is no provider-specific or keyword-based routing. The selector must run alone and supplies no engineering evidence. It counts against the existing tool/step/token/time budgets and cannot reset the analysis submission limit. Unknown or currently undeclared calls fail closed. Usage records include the prompt version, switch count, active group and cumulative canonical tool-schema JSON bytes; these bytes are a transport diagnostic, not a token or billing estimate. The normal provider usage remains authoritative for token accounting.
 
 Gemini's serving grammar rejected the expanded analysis declarations with `too many states` when numeric/length matchers were compiled across the analysis union. Its adapter preserves closed object shapes, required fields, types and enums while moving numeric, length and format constraints into field descriptions. Every returned call still passes the original strict Pydantic validation before execution; HTTP and domain limits are unchanged. Provider grammar acceptance is not an authorization or validation boundary. The real capability check accepted the projected declarations; the full turn check exercises their actual use.
 

@@ -1,0 +1,36 @@
+"""Discoverable tool schemas, independent of provider and user wording.
+
+Groups control which schemas are sent, never ownership or mutation permission.
+Every group retains the selector and typed final response.
+"""
+from typing import Literal
+
+from .dcp import DcpModel
+
+ToolsetName = Literal["navigation", "scenarios", "simulation", "geometry", "checks"]
+
+
+class SelectToolsetArgs(DcpModel):
+    toolset: ToolsetName
+
+
+COMMON_TOOLS = ("select_toolset", "finish_answer")
+TOOLSETS = {
+    "navigation": ("get_board_overview", "get_component", "get_net", "get_connected_subgraph"),
+    "scenarios": ("get_scenarios", "get_scenario_inputs", "analyze_power", "analyze_thermal", "analyze_trace"),
+    "simulation": ("run_spice", "get_analysis", "list_analyses", "get_waveform_window"),
+    "geometry": ("get_geometry_slice", "get_stackup", "get_design_constraints"),
+    "checks": ("run_erc", "run_drc"),
+}
+SELECTOR_DESCRIPTION = (
+    "Switch the tool schemas for the next step; call this alone. Replaces the current set, keeping earlier evidence. "
+    "navigation: board inventory, exact components/nets and electrical subgraphs. "
+    "scenarios: saved assumptions/model bindings and power/thermal/trace calculators. "
+    "simulation: submit SPICE jobs, inspect actual status/history and waveform windows. "
+    "geometry: physical copper slices, stackup and design constraints. checks: ERC/DRC. "
+    "Selection runs no analysis, supplies no engineering evidence and grants no permissions."
+)
+
+
+def tool_names(name: ToolsetName) -> frozenset[str]:
+    return frozenset((*COMMON_TOOLS, *TOOLSETS[name]))
