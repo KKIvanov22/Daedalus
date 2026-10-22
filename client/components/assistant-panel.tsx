@@ -170,7 +170,7 @@ export function AssistantPanel({ boardId, revision, dirty, saving, selectionCoun
   }, [sessionId, storageKey, capabilities?.provider_binding, capabilities?.retention_policy.default_days, setSessionId]);
 
   function chooseSession(id: string) {
-    setMessages([]); setOlder(null); setError(""); setPrivacyNotice(""); setProgress(""); setConsent(false); setGrantedBinding(null); setSessionId(id); setPrivacyOpen(false); retry.current = null;
+    setMessages([]); setOlder(null); setError(""); setPrivacyNotice(""); setProgress(""); setConsent(false); setGrantedBinding(null); setSessionId(id); setPrivacyOpen(false); setEvidence(null); retry.current = null;
     if (!id && capabilities) setDraftRetention(String(capabilities.retention_policy.default_days));
     if (!id) { try { sessionStorage.removeItem(storageKey); } catch { /* Optional tab preference only. */ } }
     onHighlight([], revision);
@@ -223,9 +223,13 @@ export function AssistantPanel({ boardId, revision, dirty, saving, selectionCoun
 
   async function showEvidence(messageId: string, callId?: string) {
     if (!sessionId) return;
+    const requestedSession = sessionId;
     setEvidenceLoading(true); setError("");
-    try { setEvidence((await assistantApi.evidence(sessionId, messageId, callId)).runs); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to load evidence."); }
+    try {
+      const result = await assistantApi.evidence(requestedSession, messageId, callId);
+      if (currentSession.current === requestedSession) setEvidence(result.runs);
+    }
+    catch (cause) { if (currentSession.current === requestedSession) setError(cause instanceof Error ? cause.message : "Unable to load evidence."); }
     finally { setEvidenceLoading(false); }
   }
 
