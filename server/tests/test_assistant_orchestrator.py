@@ -51,6 +51,16 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
             await self.run_calls([[ToolCall("switch", "select_toolset", {"toolset": "checks"})], [ToolCall("finish", "finish_answer", self.final(evidence_ids=["switch"]))]])
         self.assertEqual(error.exception.code, "response_unknown_evidence")
 
+    async def test_inventory_search_and_scoped_routing_are_available_through_normal_tool_loop(self):
+        calls = [[ToolCall("inventory", "search_components", {"query": "U1", "component_kind": None, "side": None, "fitted": False, "nets": [], "limit": 5, "cursor": None})],
+                 [ToolCall("switch", "select_toolset", {"toolset": "geometry"})],
+                 [ToolCall("routes", "get_routing_summary", {"target": "shared", "layers": [], "area_um": None, "limit": 5, "cursor": None})],
+                 [ToolCall("finish", "finish_answer", self.final(evidence_ids=["inventory", "routes"]))]]
+        await self.run_calls(calls)
+        self.assertEqual(self.records[0][1]["data"]["total_matches"], 0)
+        self.assertEqual(self.records[2][1]["data"]["totals"]["centerline_length_mm"], 0)
+        self.assertEqual(self.records[2][1]["data"]["routing_status"], "not_evaluated")
+
     async def test_inactive_calls_and_selection_batches_cannot_execute(self):
         for calls, code in [([ToolCall("check", "run_erc", {"cursor": None, "limit": 20})], "tool_not_active"),
                             ([ToolCall("switch", "select_toolset", {"toolset": "checks"}), ToolCall("c1", "get_board_overview", {})], "invalid_toolset_call_batch"),

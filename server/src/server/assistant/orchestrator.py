@@ -6,7 +6,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 import json
 import time
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field, ValidationError
 
@@ -19,7 +19,7 @@ from .scenario_details import ScenarioSection
 from .toolsets import SelectToolsetArgs, SELECTOR_DESCRIPTION, tool_names
 
 
-PROMPT_VERSION = "dcp-engineering-v6"
+PROMPT_VERSION = "dcp-engineering-v7"
 INSTRUCTIONS = """You are Daedalus, an engineering assistant in a PCB editor.
 Use only the pinned board and revision. Begin with the supplied scoped DCP context;
 fetch exact facts with tools. Never infer connectivity from proximity or labels.
@@ -33,6 +33,9 @@ works or is manufacturable. Ask for missing data instead of inventing defaults.
 No board edits are possible without a validated immutable proposal and explicit
 user approval. Use available tools only. Page large results and respect complete,
 omitted and next_cursor.
+Use search_components to discover saved inventory without dumping all pins. For
+net geometry, request scoped routing aggregates before detailed geometry pages.
+Geometric lengths/counts alone do not prove copper connectivity or safe current.
 Use select_toolset to discover/switch schemas for another task. Start in navigation;
 select scenarios to inspect assumptions, simulation for jobs/results, geometry for
 physical details or checks for ERC/DRC. Call the selector alone, then use the newly
@@ -77,6 +80,20 @@ class NetArgs(PageArgs):
     target: str
 
 
+class SearchComponentsArgs(PageArgs):
+    query: Annotated[str, Field(max_length=200)]
+    component_kind: Annotated[str, Field(min_length=1, max_length=100)] | None
+    side: Literal["top", "bottom"] | None
+    fitted: Annotated[bool, Field(strict=True)] | None
+    nets: Annotated[list[str], Field(max_length=100)]
+
+
+class RoutingSummaryArgs(PageArgs):
+    target: str
+    layers: Annotated[list[str], Field(max_length=64)]
+    area_um: Annotated[list[Annotated[int, Field(strict=True)]], Field(min_length=4, max_length=4)] | None
+
+
 class ScenarioInputsArgs(PageArgs):
     scenario_id: str
     scenario_section: ScenarioSection
@@ -109,10 +126,12 @@ class TraceAnalysisArgs(DcpModel):
 TOOL_MODELS = {
     "select_toolset": (SelectToolsetArgs, SELECTOR_DESCRIPTION),
     "get_board_overview": (EmptyArgs, "Read inventory and geometry conventions for the pinned revision."),
+    "search_components": (SearchComponentsArgs, "Find saved components with case-insensitive literal substring terms across inventory metadata. Empty query lists filtered inventory. Optional exact kind/side/fitted filters; nets matches any listed net. Maximum 50 rows per byte-bounded page; follow next_cursor. Library metadata is unverified; use returned UIDs for exact reads."),
     "get_component": (ComponentArgs, "Read exact component, logical pins and physical pad identities by UID or unique reference."),
     "get_net": (NetArgs, "Read paginated logical net membership. This does not establish routing completeness."),
     "get_connected_subgraph": (GraphArgs, "Read a bounded authoritative electrical neighborhood. Check complete/omitted."),
     "get_geometry_slice": (GeometryArgs, "Read paginated copper in an area and explicit layers/net filters; dimensions use integer micrometers."),
+    "get_routing_summary": (RoutingSummaryArgs, "Measure one exact net's trace centerline length, canonical width extrema, unique via/pad counts and unioned derived zone-fill area. Empty layers selects enabled copper; optional region uses integer micrometers. Totals cover all selected layers; layer details page at most 20 rows. This is not a connectivity, clearance, impedance or safe-current check."),
     "get_stackup": (EmptyArgs, "Read actual physical stackup; missing values remain unknown."),
     "get_design_constraints": (EmptyArgs, "Read explicit board design constraints and net classes."),
     "run_erc": (PageArgs, "Run authoritative electrical rules and return revision-bound violations and limitations."),

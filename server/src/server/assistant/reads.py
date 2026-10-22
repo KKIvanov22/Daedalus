@@ -20,7 +20,7 @@ from .scenario_details import ScenarioSection, scenario_page
 
 class ReadRequest(DcpModel):
     expected_rev: Revision
-    tool: Literal["get_board_overview", "get_component", "get_net", "get_connected_subgraph", "get_geometry_slice", "get_stackup", "get_design_constraints", "run_erc", "run_drc", "get_scenarios", "get_scenario_inputs", "analyze_power", "analyze_thermal", "analyze_trace"]
+    tool: Literal["get_board_overview", "search_components", "get_component", "get_net", "get_connected_subgraph", "get_geometry_slice", "get_routing_summary", "get_stackup", "get_design_constraints", "run_erc", "run_drc", "get_scenarios", "get_scenario_inputs", "analyze_power", "analyze_thermal", "analyze_trace"]
     target: Annotated[str, Field(max_length=255)] | None = None
     anchors: Annotated[list[str], Field(max_length=100)] = Field(default_factory=list)
     hops: Annotated[int, Field(strict=True, ge=0, le=8)] = 1
@@ -32,6 +32,10 @@ class ReadRequest(DcpModel):
     scenario_id: uuid.UUID | None = None
     scenario_section: ScenarioSection = "overview"
     sources_only: Annotated[bool, Field(strict=True)] = False
+    query: Annotated[str, Field(max_length=200)] = ""
+    component_kind: Annotated[str, Field(min_length=1, max_length=100)] | None = None
+    side: Literal["top", "bottom"] | None = None
+    fitted: Annotated[bool, Field(strict=True)] | None = None
 
 
 class CursorCodec:
@@ -75,11 +79,14 @@ class ReadTools:
         projection = self.projection
         board = projection._board
         tool = request.tool
-        if request.cursor and tool not in {"get_net", "run_erc", "run_drc", "get_geometry_slice", "get_scenarios", "get_scenario_inputs"}:
+        if request.cursor and tool not in {"get_net", "run_erc", "run_drc", "get_geometry_slice", "get_routing_summary", "search_components", "get_scenarios", "get_scenario_inputs"}:
             raise ValueError("This tool does not accept a cursor")
         binding = {"board_id": projection.board_id, "rev": projection.rev, "tool": tool, "target": request.target, "limit": request.limit}
         if tool == "get_board_overview":
             return projection.overview(), True
+        if tool in {"search_components", "get_routing_summary"}:
+            from .inspection import component_search, routing_summary
+            return (component_search if tool == "search_components" else routing_summary)(projection, request, self.cursors)
         if tool == "get_scenario_inputs":
             scenario = self.scenarios.get(str(request.scenario_id))
             if scenario is None:
