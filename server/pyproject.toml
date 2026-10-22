@@ -30,6 +30,7 @@ dependencies = [
 server = "server.main:run"
 storage-cleanup = "server.jobs.storage_cleanup:run"
 assistant-worker = "server.jobs.assistant_worker:run"
+assistant-retention-worker = "server.jobs.retention_worker_entry:run"
 analysis-worker = "server.jobs.analysis_worker_entry:run"
 
 [build-system]

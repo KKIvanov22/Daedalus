@@ -15,8 +15,8 @@ export type AssistantMessage = {
   usage: { input_tokens?: number; output_tokens?: number; total_tokens?: number; billing_uncertain?: boolean };
   created_at: string;
 };
-export type AssistantSession = { session_id: string; board_id: string; provider_consent: boolean; provider_binding?: string | null; created_at?: string };
+export type AssistantSession = { session_id: string; board_id: string; provider_consent: boolean; provider_binding?: string | null; created_at: string; retention_days: number | null; expires_at: string | null; retention_policy: { default_days: number; max_days: number } };
 export type AssistantHistory = AssistantSession & { messages: AssistantMessage[]; next_cursor: string | null; event_sequence: number };
-export type AssistantCapabilities = { ready: boolean; provider?: string; model?: string; provider_host?: string; provider_binding?: string; error_code?: string; providers: string[]; requires_provider_consent: boolean };
+export type AssistantCapabilities = { ready: boolean; provider?: string; model?: string; provider_host?: string; provider_binding?: string; error_code?: string; providers: string[]; requires_provider_consent: boolean; retention_policy: { default_days: number; max_days: number } };
 export type AssistantEvent = { sequence: number; type: string; message_id: string | null; payload: Record<string, unknown> };
 export type AssistantEvidence = { call_id: string; tool: string; duration_ms: number; result: { schema: "dcp/1.0"; kind: "tool_result"; call_id: string; board_id: string; rev: number; status: string; data: Record<string, unknown>; evidence: string[]; warnings: string[] } };

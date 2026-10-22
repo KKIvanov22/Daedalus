@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { assistantApi, streamAssistantEvents } from "@/lib/assistant-api";
@@ -14,6 +14,7 @@ import type { SpiceBoardChoices } from "@/lib/assistant-spice-board";
 
 const SpiceScenarioEditor = dynamic(() => import("./assistant-spice-scenario-editor").then(module => module.AssistantSpiceScenarioEditor), { ssr: false });
 const AnalysisDialog = dynamic(() => import("./assistant-analysis-dialog").then(module => module.AssistantAnalysisDialog), { ssr: false });
+const ConversationPrivacy = dynamic(() => import("./assistant-conversation-privacy").then(module => module.AssistantConversationPrivacy), { ssr: false });
 const ScenarioRebinding = dynamic(() => import("./assistant-scenario-rebinding").then(module => module.AssistantScenarioRebinding), { ssr: false });
 
 export type AssistantContext = { revision: number; selected: string[]; viewport_um: [number, number, number, number] | null };
@@ -32,7 +33,13 @@ const terminal = new Set(["completed", "cancelled", "failed", "stale"]);
 export function AssistantPanel({ boardId, revision, dirty, saving, selectionCount, prepareContext, onFocus, onHighlight, entities, spiceBoard, onRefresh }: Props) {
   const [capabilities, setCapabilities] = useState<AssistantCapabilities | null>(null);
   const [sessions, setSessions] = useState<AssistantSession[]>([]);
-  const [sessionId, setSessionId] = useState("");
+  const [sessionId, setSessionIdValue] = useState("");
+  const [draftRetention, setDraftRetention] = useState("");
+  const currentSession = useRef("");
+  const setSessionId = useCallback((value: string) => { currentSession.current = value; setSessionIdValue(value); }, []);
+  const [privacyNotice, setPrivacyNotice] = useState("");
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const newConversationButton = useRef<HTMLButtonElement>(null);
   const [messages, setMessages] = useState<AssistantMessage[]>([]);
   const [consent, setConsent] = useState(false);
   const [grantedBinding, setGrantedBinding] = useState<string | null>(null);
@@ -76,6 +83,7 @@ export function AssistantPanel({ boardId, revision, dirty, saving, selectionCoun
     void Promise.all([assistantApi.capabilities(controller.signal), assistantApi.sessions(boardId, controller.signal)]).then(([config, list]) => {
       if (controller.signal.aborted) return;
       setCapabilities(config);
+      setDraftRetention(String(config.retention_policy.default_days));
       setSessions(list.sessions);
       let stored = "";
       try { stored = sessionStorage.getItem(storageKey) ?? ""; } catch { /* Durable history remains on the server. */ }
@@ -83,7 +91,7 @@ export function AssistantPanel({ boardId, revision, dirty, saving, selectionCoun
       setLoading(false);
     }).catch(cause => { if (!controller.signal.aborted) { setError(cause instanceof Error ? cause.message : "Unable to load the assistant."); setLoading(false); } });
     return () => controller.abort();
-  }, [boardId, storageKey]);
+  }, [boardId, storageKey, setSessionId]);
 
   useEffect(() => {
     if (!sessionId) return;
@@ -91,6 +99,17 @@ export function AssistantPanel({ boardId, revision, dirty, saving, selectionCoun
     let cursor = 0;
     let refreshing = false;
     let refreshAgain = false;
+    const unavailable = () => {
+      controller.abort();
+      if (currentSession.current !== sessionId) return;
+      setSessions(current => current.filter(item => item.session_id !== sessionId));
+      setMessages([]); setOlder(null); setConsent(false); setGrantedBinding(null); setSessionId(""); setPrivacyOpen(false); setEvidence(null); setProgress("");
+      retry.current = null;
+      try { sessionStorage.removeItem(storageKey); } catch { /* Tab storage is optional. */ }
+      setError(""); setPrivacyNotice("This conversation is no longer available.");
+      const period = capabilities?.retention_policy.default_days;
+      if (period !== undefined) setDraftRetention(String(period));
+    };
     const refresh = async () => {
       if (refreshing) { refreshAgain = true; return; }
       refreshing = true;
@@ -105,7 +124,10 @@ export function AssistantPanel({ boardId, revision, dirty, saving, selectionCoun
           setConsent(snapshot.provider_consent && snapshot.provider_binding === capabilities?.provider_binding);
         } while (refreshAgain && !controller.signal.aborted);
       } catch (cause) {
-        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Unable to load conversation history.");
+        if (!controller.signal.aborted) {
+          if (cause instanceof ClientApiError && cause.status === 404) unavailable();
+          else setError(cause instanceof Error ? cause.message : "Unable to load conversation history.");
+        }
       } finally { refreshing = false; }
     };
     void (async () => {
@@ -122,12 +144,13 @@ export function AssistantPanel({ boardId, revision, dirty, saving, selectionCoun
           try {
             setConnection("Live");
             await streamAssistantEvents(sessionId, cursor, event => {
+              if (event.type === "conversation_unavailable") { unavailable(); return; }
               if (event.type === "board_revision") { setObservedRevision(Number(event.payload.rev)); return; }
               if (event.sequence <= cursor || controller.signal.aborted) return;
               cursor = event.sequence;
               if (event.type === "thinking" || event.type === "provider_started") setProgress("Thinking with the saved board context…");
               if (event.type === "tool_started") setProgress(`Checking ${String(event.payload.tool ?? "board").replaceAll("_", " ")}…`);
-              if (event.type === "queued" || terminal.has(event.type) || event.type === "consent_changed") void refresh();
+              if (event.type === "queued" || terminal.has(event.type) || event.type === "consent_changed" || event.type === "retention_changed") void refresh();
               if (terminal.has(event.type)) setProgress("");
             }, controller.signal);
           } catch (cause) {
@@ -141,27 +164,30 @@ export function AssistantPanel({ boardId, revision, dirty, saving, selectionCoun
             controller.signal.addEventListener("abort", done, { once: true });
           });
         }
-      } catch (cause) { if (!controller.signal.aborted) { setConnection("Disconnected"); setError(cause instanceof Error ? cause.message : "Unable to connect to the conversation."); } }
+      } catch (cause) { if (!controller.signal.aborted) { if (cause instanceof ClientApiError && cause.status === 404) unavailable(); else { setConnection("Disconnected"); setError(cause instanceof Error ? cause.message : "Unable to connect to the conversation."); } } }
     })();
     return () => controller.abort();
-  }, [sessionId, storageKey, capabilities?.provider_binding]);
+  }, [sessionId, storageKey, capabilities?.provider_binding, capabilities?.retention_policy.default_days, setSessionId]);
 
   function chooseSession(id: string) {
-    setMessages([]); setOlder(null); setError(""); setProgress(""); setConsent(false); setGrantedBinding(null); setSessionId(id); retry.current = null;
+    setMessages([]); setOlder(null); setError(""); setPrivacyNotice(""); setProgress(""); setConsent(false); setGrantedBinding(null); setSessionId(id); setPrivacyOpen(false); retry.current = null;
+    if (!id && capabilities) setDraftRetention(String(capabilities.retention_policy.default_days));
     if (!id) { try { sessionStorage.removeItem(storageKey); } catch { /* Optional tab preference only. */ } }
     onHighlight([], revision);
   }
 
   async function send(question = text) {
     if (active || submitting || observedRevision > revision || !question.trim() || !consent || !capabilities?.ready) return;
-    setSubmitting(true); setError("");
+    const retentionDays = Number(draftRetention);
+    if (!sessionId && (!draftRetention || !Number.isInteger(retentionDays) || retentionDays < 1 || retentionDays > capabilities.retention_policy.max_days)) { setError(`Choose a whole retention period from 1 to ${capabilities.retention_policy.max_days} days.`); return; }
+    setSubmitting(true); setError(""); setPrivacyNotice("");
     try {
       let attempt = retry.current;
       if (!attempt || attempt.payload.text !== question || (sessionId && attempt.sessionId !== sessionId)) {
         const context = await prepareContext();
         let id = sessionId;
         if (!id) {
-          const created = await assistantApi.createSession(boardId, context.revision, true, capabilities.provider_binding);
+          const created = await assistantApi.createSession(boardId, context.revision, true, capabilities.provider_binding, retentionDays);
           id = created.session_id;
           setSessions(current => [created, ...current]);
           setSessionId(id);
@@ -174,6 +200,11 @@ export function AssistantPanel({ boardId, revision, dirty, saving, selectionCoun
         retry.current = attempt;
       }
       const queued = await assistantApi.send(attempt.sessionId, attempt.payload);
+      if (currentSession.current !== attempt.sessionId) {
+        if (retry.current === attempt) retry.current = null;
+        setText(current => current === question ? "" : current);
+        return;
+      }
       setMessages(current => mergeAssistantMessages(current, [queued]));
       setText(current => current === question ? "" : current); retry.current = null;
     } catch (cause) {
@@ -230,7 +261,9 @@ export function AssistantPanel({ boardId, revision, dirty, saving, selectionCoun
   }
 
   return <section className="pcb-assistant" aria-label="Board assistant">
-    <div className="pcb-assistant-heading"><h2>Assistant</h2><button type="button" className="pcb-tool" onClick={() => chooseSession("")} disabled={submitting}>New conversation</button><button type="button" className="pcb-tool" disabled={saving || submitting} onClick={() => { void onRefresh().catch(cause => setError(cause instanceof Error ? cause.message : "Unable to refresh the board.")); }}>Refresh board</button></div>
+    <div className="pcb-assistant-heading"><h2>Assistant</h2><button ref={newConversationButton} type="button" className="pcb-tool" onClick={() => chooseSession("")} disabled={submitting}>New conversation</button><button type="button" className="pcb-tool" disabled={saving || submitting} onClick={() => { void onRefresh().catch(cause => setError(cause instanceof Error ? cause.message : "Unable to refresh the board.")); }}>Refresh board</button></div>
+    {sessionId ? <button type="button" className="pcb-tool" disabled={submitting} onClick={() => setPrivacyOpen(true)}>Conversation privacy</button> : null}
+    {privacyOpen && sessionId ? <ConversationPrivacy key={sessionId} sessionId={sessionId} onClose={() => setPrivacyOpen(false)} onSaved={updated => setSessions(current => current.map(item => item.session_id === updated.session_id ? updated : item))} onDeleted={() => { setSessions(current => current.filter(item => item.session_id !== sessionId)); if (currentSession.current && currentSession.current !== sessionId) return; setEvidence(null); chooseSession(""); try { sessionStorage.removeItem(storageKey); } catch { /* Tab storage is optional. */ } setPrivacyNotice("Conversation deletion requested."); window.requestAnimationFrame(() => newConversationButton.current?.focus()); }} /> : null}
     <p className="pcb-assistant-context">Saved revision {revision} · {selectionCount ? `${selectionCount} selected` : "Board overview"}</p>
     <div className="pcb-assistant-engineering-tools"><AssistantScenarioEditor boardId={boardId} revision={revision} entities={entities} prepareContext={prepareContext} disabled={active || submitting || saving || observedRevision > revision} /><button type="button" className="pcb-tool" disabled={!spiceBoard || preparingSpice || active || submitting || saving || observedRevision > revision} onClick={() => void openSpice()}>{preparingSpice ? "Preparing models…" : "SPICE scenarios"}</button><button ref={analysisButton} type="button" className="pcb-tool" onClick={() => openAnalysis()}>Analyses</button></div>
     {spiceInitialized && spiceBoard ? <SpiceScenarioEditor boardId={boardId} revision={revision} initialRevision={spiceInitialRevision} board={spiceBoard} open={spiceOpen} disabled={active || submitting || saving || observedRevision > revision} dirty={dirty} selected={spiceSelected} prepareContext={prepareContext} onClose={() => setSpiceOpen(false)} onSaved={scenario => setPreferredScenario(scenario.scenario_id)} /> : null}
@@ -263,10 +296,12 @@ export function AssistantPanel({ boardId, revision, dirty, saving, selectionCoun
       })}
     </div>
     {error ? <p role="alert" className="pcb-assistant-error">{error}</p> : null}
+    {privacyNotice ? <p role="status" className="pcb-assistant-connection">{privacyNotice}</p> : null}
     {capabilities && !capabilities.ready ? <p role="status" className="pcb-assistant-notice">{assistantErrorMessage(capabilities.error_code ?? null)}</p> : null}
     <form onSubmit={(event: FormEvent) => { event.preventDefault(); void send(); }} className="pcb-assistant-form">
       <label htmlFor="pcb-assistant-question">Ask about this board</label><textarea id="pcb-assistant-question" value={text} onChange={event => setText(event.target.value)} rows={3} maxLength={16000} placeholder="What is connected to the selected component?" disabled={loading || submitting} />
       <label className="pcb-assistant-consent"><input type="checkbox" checked={consent} disabled={submitting || !capabilities?.ready} onChange={event => void changeConsent(event.target.checked)} /><span>Allow scoped board data and this conversation to be sent to {capabilities?.provider_host ?? capabilities?.provider ?? "the configured model provider"}.</span></label>
+      {!sessionId && capabilities ? <label className="field">New conversation retention (days)<input aria-label="New conversation retention (days)" aria-describedby="pcb-conversation-retention-help" type="number" min={1} max={capabilities.retention_policy.max_days} step={1} required value={draftRetention} onChange={event => setDraftRetention(event.target.value)} disabled={submitting} /><small id="pcb-conversation-retention-help">Stored messages and tool traces expire after conversation activity. Service maximum: {capabilities.retention_policy.max_days} days.</small></label> : null}
       <div className="pcb-assistant-controls"><button type="submit" className="pcb-tool" disabled={loading || submitting || active || saving || observedRevision > revision || !consent || !capabilities?.ready || !text.trim()}>{submitting ? "Sending…" : "Ask assistant"}</button><button type="button" className="pcb-tool" disabled={!active || !sessionId} onClick={() => { void assistantApi.cancel(sessionId).catch(cause => setError(cause instanceof Error ? cause.message : "Unable to stop this turn.")); }}>Stop</button><label className="pcb-assistant-tier"><span>Reasoning tier</span><select value={tier} onChange={event => setTier(event.target.value as typeof tier)} disabled={submitting || active}><option value="fast">Fast</option><option value="standard">Standard</option><option value="deep">Deep</option></select></label></div>
       <p className="pcb-assistant-connection" role="status">{sessionId ? connection : "New conversation"}{capabilities?.model ? ` · ${capabilities.model}` : ""}</p>
     </form>

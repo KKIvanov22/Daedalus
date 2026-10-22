@@ -5,11 +5,11 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
-from server.core.config import settings
 from server.models import AssistantDailyUsage
 
 
 def reserve(db, message, user_id, project_id):
+    from server.core.config import settings
     instant = datetime.now(timezone.utc)
     day = instant.date()
     # The last allowed request can exceed the cumulative cap by its input and

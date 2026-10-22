@@ -20,6 +20,7 @@ export async function consumeAssistantEvents(response: Response, onEvent: (event
         if (!data) continue;
         const event = JSON.parse(data) as AssistantEvent;
         if (event.type === "board_revision" && event.sequence === 0 && Number.isSafeInteger(event.payload?.rev)) { onEvent(event); continue; }
+        if (event.type === "conversation_unavailable" && event.sequence === 0) { onEvent(event); continue; }
         if (Number.isSafeInteger(event.sequence) && event.sequence > 0 && typeof event.type === "string") onEvent(event);
       }
     }

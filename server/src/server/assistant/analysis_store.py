@@ -20,6 +20,7 @@ from .analysis_config import AnalysisSettings
 from .dcp import DcpModel, Revision
 from .engineering import ScenarioInput, scenario_digest
 from .spice import NETLIST_VERSION, SpiceRunInput, generate_netlist
+from .retention_policy import visible
 
 ACTIVE = ("pending", "running")
 WAKE_QUEUE = "pcb:analysis:wake"
@@ -104,7 +105,7 @@ class AnalysisStore:
         if revision is None or scenario is None or scenario.board_revision_id != revision.revision_id:
             raise HTTPException(404, "Scenario not found for this revision")
         if message_id:
-            message = self.db.scalar(select(AssistantMessage).join(AssistantSession, AssistantSession.session_id == AssistantMessage.session_id).where(AssistantMessage.message_id == message_id, AssistantMessage.board_revision_id == revision.revision_id, AssistantSession.owner_user_id == user_id, AssistantSession.board_id == board_id))
+            message = self.db.scalar(select(AssistantMessage).join(AssistantSession, AssistantSession.session_id == AssistantMessage.session_id).where(AssistantMessage.message_id == message_id, AssistantMessage.board_revision_id == revision.revision_id, AssistantSession.owner_user_id == user_id, AssistantSession.board_id == board_id, visible()))
             if message is None or message.status != "running" or message.cancel_requested:
                 raise HTTPException(409, "Parent assistant turn is not running")
         inputs = ScenarioInput.model_validate(scenario.inputs)

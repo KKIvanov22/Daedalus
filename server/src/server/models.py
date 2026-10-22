@@ -262,11 +262,21 @@ class StorageCleanupJob(Base):
 
 class AssistantSession(Base):
     __tablename__ = "assistant_sessions"
+    __table_args__ = (
+        CheckConstraint("(retention_days IS NULL AND expires_at IS NULL) OR (retention_days BETWEEN 1 AND 3650 AND expires_at IS NOT NULL)", name="ck_assistant_session_retention"),
+        Index("ix_assistant_sessions_expiry", "expires_at", "session_id", postgresql_where=text("expires_at IS NOT NULL")),
+        Index("ix_assistant_sessions_deletion", "deleted_at", "session_id", postgresql_where=text("deleted_at IS NOT NULL")),
+    )
     session_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     board_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("pcb_boards.board_id", ondelete="CASCADE"), nullable=False, index=True)
     owner_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False, index=True)
     provider_consent: Mapped[bool] = mapped_column(nullable=False, default=False)
     provider_binding: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    retention_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cleanup_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cleanup_error: Mapped[str | None] = mapped_column(String(64), nullable=True)
     event_sequence: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())

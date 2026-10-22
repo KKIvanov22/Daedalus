@@ -28,7 +28,7 @@ class AssistantSessionTests(unittest.TestCase):
         from server.jobs.assistant_worker import control
         from server.assistant.orchestrator import TurnError
         db = Mock()
-        db.get.side_effect = [SimpleNamespace(status="running", session_id=uuid.uuid4()), SimpleNamespace(provider_consent=False)]
+        db.get.side_effect = [SimpleNamespace(status="running", session_id=uuid.uuid4()), SimpleNamespace(provider_consent=False, deleted_at=None, expires_at=None)]
         with patch("server.jobs.assistant_worker.SessionLocal") as connection:
             connection.return_value.__enter__.return_value = db
             with self.assertRaises(TurnError) as error:

@@ -8,6 +8,7 @@ import signal
 import time
 import traceback
 import uuid
+from fastapi import HTTPException
 
 from sqlalchemy import exists, select
 
@@ -18,6 +19,7 @@ from server.assistant.providers import ProviderError, adapter_for, provider_bind
 from server.assistant.reads import CursorCodec
 from server.assistant.sessions import SessionStore, WAKE_QUEUE, digest
 from server.assistant.quotas import settle
+from server.assistant.retention_policy import visible, unavailable
 from server.assistant.scenarios import scenario_snapshot
 from server.assistant.analysis_tools import AnalysisTools
 from server.assistant.analysis_store import WAKE_QUEUE as ANALYSIS_WAKE_QUEUE
@@ -37,7 +39,7 @@ def now():
 def claim():
     with SessionLocal() as db:
         pending = exists(select(AssistantMessage.message_id).where(AssistantMessage.session_id == AssistantSession.session_id, AssistantMessage.status == "pending"))
-        session = db.scalar(select(AssistantSession).where(pending).order_by(AssistantSession.updated_at).with_for_update(skip_locked=True).limit(1))
+        session = db.scalar(select(AssistantSession).where(pending, visible()).order_by(AssistantSession.updated_at).with_for_update(skip_locked=True).limit(1))
         if session is None:
             return None
         message = db.scalar(select(AssistantMessage).where(AssistantMessage.session_id == session.session_id, AssistantMessage.status == "pending").with_for_update().limit(1))
@@ -57,7 +59,7 @@ def recover_expired():
         if session is None:
             return
         message = db.scalar(select(AssistantMessage).where(AssistantMessage.session_id == session.session_id, AssistantMessage.status == "running").with_for_update())
-        message.status = "cancelled" if message.cancel_requested else "failed"
+        message.status = "cancelled" if message.cancel_requested or unavailable(session) else "failed"
         message.error_code = "worker_lease_expired"
         message.finished_at = now()
         message.lease_expires_at = None
@@ -74,9 +76,14 @@ def control(message_id, *, heartbeat=False):
         session = db.get(AssistantSession, message.session_id)
         if session is None:
             raise TurnError("session_deleted")
+        if unavailable(session):
+            raise TurnError("cancelled")
         if not session.provider_consent:
             raise TurnError("provider_consent_required")
-        SessionStore(db).owned(session.session_id, session.owner_user_id)
+        try:
+            SessionStore(db).owned(session.session_id, session.owner_user_id)
+        except HTTPException as error:
+            raise TurnError("session_deleted") from error
         if message.cancel_requested:
             raise TurnError("cancelled")
         revision = db.get(PcbBoardRevision, message.board_revision_id)
@@ -94,8 +101,10 @@ def update(message_id, event_type, payload, call=None, duration_ms=0):
         if message is None:
             raise TurnError("session_deleted")
         session = db.scalar(select(AssistantSession).where(AssistantSession.session_id == message.session_id).with_for_update())
+        if session is None:
+            raise TurnError("session_deleted")
         db.refresh(message)
-        if message.status != "running" or message.cancel_requested:
+        if message.status != "running" or ((message.cancel_requested or unavailable(session)) and event_type != "usage"):
             raise TurnError("cancelled")
         if call:
             db.add(AssistantToolRun(message_id=message_id, call_id=call.id, tool=call.name, arguments_digest=digest(call.arguments), result=payload, duration_ms=duration_ms))
@@ -123,7 +132,7 @@ def finish(message_id, response=None, usage=None, error=None):
             return
         board = db.scalar(select(PcbBoard).where(PcbBoard.board_id == session.board_id).with_for_update().execution_options(populate_existing=True))
         revision = db.get(PcbBoardRevision, message.board_revision_id)
-        if message.cancel_requested:
+        if message.cancel_requested or unavailable(session):
             error = "cancelled"
         elif board is None or revision is None or board.current_revision != revision.revision:
             error = "stale_revision"
@@ -148,7 +157,11 @@ async def execute(message_id):
     try:
         with SessionLocal() as db:
             message = db.get(AssistantMessage, message_id)
+            if message is None:
+                raise TurnError("session_deleted")
             session = db.get(AssistantSession, message.session_id)
+            if session is None or unavailable(session):
+                raise TurnError("cancelled")
             SessionStore(db).owned(session.session_id, session.owner_user_id)
             if not session.provider_consent:
                 raise TurnError("provider_consent_required")
@@ -201,6 +214,8 @@ async def execute(message_id):
         await asyncio.to_thread(finish, message_id, response, usage)
     except (TurnError, ProviderError) as error:
         await asyncio.to_thread(finish, message_id, error=error.code)
+    except HTTPException:
+        await asyncio.to_thread(finish, message_id, error="session_deleted")
     except asyncio.CancelledError:
         await asyncio.to_thread(finish, message_id, error="worker_stopped")
         raise

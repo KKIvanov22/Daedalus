@@ -24,6 +24,21 @@ test("analysis gateway keeps audit JSON separate from SSE and model uploads from
   for (const parts of [["boards", id, "tools"], ["boards", id, "analyses"], ["boards", "invalid", "scenarios"], ["boards", id, "scenarios", "extra"]]) assert.equal(assistantRequestBodyLimit(parts), 128*1024);
 });
 
+test("privacy controls expose only owned retention reads and explicit write actions", () => {
+  assert.equal(assistantProxyPath(["sessions", id, "retention"], "GET", new URLSearchParams()), `/assistant/sessions/${id}/retention`);
+  for (const suffix of ["retention", "delete"]) assert.equal(assistantProxyPath(["sessions", id, suffix], "POST", new URLSearchParams()), `/assistant/sessions/${id}/${suffix}`);
+  assert.equal(assistantProxyPath(["sessions", id, "delete"], "GET", new URLSearchParams()), null);
+  assert.equal(assistantProxyPath(["sessions", id, "purge"], "POST", new URLSearchParams()), null);
+  assert.equal(assistantEventStream(["sessions", id, "retention"]), false);
+});
+
+test("deleted conversation notification closes access without advancing the durable replay cursor", async () => {
+  const data = 'event: conversation_unavailable\ndata: {"sequence":0,"type":"conversation_unavailable","message_id":null,"payload":{}}\n\n';
+  const events: AssistantEvent[] = [];
+  await consumeAssistantEvents(new Response(data), event => events.push(event));
+  assert.deepEqual(events.map(event => [event.type, event.sequence]), [["conversation_unavailable", 0]]);
+});
+
 test("scenario reuse gateway exposes exact routes and bounded queries only", () => {
   const id = "00000000-0000-0000-0000-000000000001";
   for (const parts of [["boards", id, "scenarios"], ["boards", id, "scenarios", id, "rebindings"]]) {

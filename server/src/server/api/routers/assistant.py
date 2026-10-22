@@ -30,8 +30,11 @@ from sqlalchemy import select, tuple_
 from server.assistant.engineering import ScenarioInput
 from server.assistant.scenarios import create_scenario, scenario_snapshot, scenario_metadata_query, scenario_metadata
 from server.assistant.scenario_rebinding import HistoryCursor, preview as preview_rebinding, confirm as confirm_rebinding
+from server.assistant.retention_policy import RetentionSettings, WAKE_QUEUE as RETENTION_WAKE_QUEUE, session_payload, visible
+from server.assistant.conversation_retention import RetentionStore
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
+retention_policy = RetentionSettings.from_environment()
 
 
 class ContextRequest(DcpModel):
@@ -198,6 +201,7 @@ class CreateSessionRequest(DcpModel):
     expected_rev: Revision
     provider_consent: bool = False
     provider_binding: Annotated[str, Field(min_length=64, max_length=64)] | None = None
+    retention_days: Annotated[int, Field(strict=True, ge=1, le=3650)] | None = None
 
 
 class MessageRequest(DcpModel):
@@ -226,23 +230,63 @@ def conversation_limit(limiter, user_id):
 @router.post("/sessions", status_code=201)
 def create_session(body: CreateSessionRequest, current_user: CurrentUser, db: DbSession, limiter: RateLimiterDependency):
     conversation_limit(limiter, current_user.user_id)
-    session = SessionStore(db).create(body.board_id, current_user.user_id, body.expected_rev, body.provider_consent, body.provider_binding)
-    return {"session_id": str(session.session_id), "board_id": str(session.board_id), "provider_consent": session.provider_consent, "provider_binding": session.provider_binding}
+    session = SessionStore(db).create(body.board_id, current_user.user_id, body.expected_rev, body.provider_consent, body.provider_binding, body.retention_days)
+    return session_payload(session, retention_policy)
 
 
 @router.get("/boards/{board_id}/sessions")
 def board_sessions(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession, limit: Annotated[int, Query(ge=1, le=100)] = 50):
     if PcbService(db).board_for_owner(board_id, current_user.user_id) is None:
         raise HTTPException(404, "Board not found")
-    rows = db.scalars(select(AssistantSession).where(AssistantSession.board_id == board_id, AssistantSession.owner_user_id == current_user.user_id).order_by(AssistantSession.updated_at.desc()).limit(limit))
-    return {"sessions": [{"session_id": str(item.session_id), "board_id": str(item.board_id), "provider_consent": item.provider_consent, "provider_binding": item.provider_binding, "created_at": item.created_at.isoformat()} for item in rows]}
+    rows = db.scalars(select(AssistantSession).where(AssistantSession.board_id == board_id, AssistantSession.owner_user_id == current_user.user_id, visible()).order_by(AssistantSession.updated_at.desc()).limit(limit))
+    return {"sessions": [session_payload(item, retention_policy) for item in rows]}
 
 
 @router.get("/sessions/{session_id}")
 def get_session(session_id: uuid.UUID, current_user: CurrentUser, db: DbSession, before: uuid.UUID | None = None, limit: Annotated[int, Query(ge=1, le=100)] = 50):
     store = SessionStore(db)
     session = store.owned(session_id, current_user.user_id)
-    return {"session_id": str(session_id), "board_id": str(session.board_id), "provider_consent": session.provider_consent, "provider_binding": session.provider_binding, "event_sequence": session.event_sequence, **store.messages(session_id, current_user.user_id, before, limit)}
+    return {**session_payload(session, retention_policy), "event_sequence": session.event_sequence, **store.messages(session_id, current_user.user_id, before, limit)}
+
+
+class ConversationRetentionRequest(DcpModel):
+    days: Annotated[int, Field(strict=True, ge=1, le=3650)]
+
+
+class ConversationDeletionRequest(DcpModel):
+    acknowledge: Annotated[bool, Field(strict=True)]
+
+    @field_validator("acknowledge")
+    @classmethod
+    def require_acknowledgement(cls, value):
+        if not value:
+            raise ValueError("Explicit deletion acknowledgement is required")
+        return value
+
+
+@router.post("/sessions/{session_id}/retention")
+def conversation_retention(session_id: uuid.UUID, body: ConversationRetentionRequest, current_user: CurrentUser, db: DbSession, limiter: RateLimiterDependency):
+    conversation_limit(limiter, current_user.user_id)
+    return session_payload(RetentionStore(db, retention_policy).set_policy(session_id, current_user.user_id, body.days), retention_policy)
+
+
+@router.get("/sessions/{session_id}/retention")
+def get_conversation_retention(session_id: uuid.UUID, current_user: CurrentUser, db: DbSession, limiter: RateLimiterDependency):
+    read_limit(current_user, limiter)
+    return session_payload(SessionStore(db).owned(session_id, current_user.user_id), retention_policy)
+
+
+@router.post("/sessions/{session_id}/delete", status_code=202)
+def delete_conversation(session_id: uuid.UUID, body: ConversationDeletionRequest, current_user: CurrentUser, db: DbSession, limiter: RateLimiterDependency):
+    conversation_limit(limiter, current_user.user_id)
+    result = RetentionStore(db, retention_policy).request_deletion(session_id, current_user.user_id)
+    try:
+        queue = get_redis_client()
+        queue.lpush(RETENTION_WAKE_QUEUE, str(session_id))
+        queue.ltrim(RETENTION_WAKE_QUEUE, 0, 999)
+    except Exception:
+        pass  # The durable tombstone is also discovered by the periodic sweep.
+    return result
 
 
 class ConsentRequest(DcpModel):
@@ -253,7 +297,7 @@ class ConsentRequest(DcpModel):
 @router.post("/sessions/{session_id}/consent")
 def session_consent(session_id: uuid.UUID, body: ConsentRequest, current_user: CurrentUser, db: DbSession):
     session = SessionStore(db).consent(session_id, current_user.user_id, body.provider_consent, body.provider_binding)
-    return {"session_id": str(session.session_id), "board_id": str(session.board_id), "provider_consent": session.provider_consent, "provider_binding": session.provider_binding}
+    return session_payload(session, retention_policy)
 
 
 @router.post("/sessions/{session_id}/messages", status_code=202)
@@ -275,9 +319,9 @@ def submit_message(session_id: uuid.UUID, body: MessageRequest, current_user: Cu
 def capabilities(current_user: CurrentUser):
     try:
         config = resolve_config()
-        return {"ready": True, "provider": config.provider, "model": config.model, "provider_host": urlparse(config.base_url).hostname, "provider_binding": provider_binding(config), "providers": list(PROVIDERS), "requires_provider_consent": True}
+        return {"ready": True, "provider": config.provider, "model": config.model, "provider_host": urlparse(config.base_url).hostname, "provider_binding": provider_binding(config), "providers": list(PROVIDERS), "requires_provider_consent": True, "retention_policy": retention_policy.public()}
     except ProviderError as error:
-        return {"ready": False, "error_code": error.code, "providers": list(PROVIDERS), "requires_provider_consent": True}
+        return {"ready": False, "error_code": error.code, "providers": list(PROVIDERS), "requires_provider_consent": True, "retention_policy": retention_policy.public()}
 
 
 @router.get("/sessions/{session_id}/messages/{message_id}/evidence")
@@ -327,7 +371,7 @@ def session_events(session_id: uuid.UUID, request: Request, current_user: Curren
             try:
                 events, board_rev = await asyncio.to_thread(read_events, cursor)
             except HTTPException:
-                yield "event: unavailable\ndata: {}\n\n"
+                yield 'event: conversation_unavailable\ndata: {"sequence":0,"type":"conversation_unavailable","message_id":null,"payload":{}}\n\n'
                 return
             if board_rev != observed_revision:
                 observed_revision = board_rev

@@ -1,6 +1,6 @@
 const uuid = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
-const reads = [new RegExp(`^sessions/${uuid}$`), new RegExp(`^sessions/${uuid}/events$`), new RegExp(`^sessions/${uuid}/messages/${uuid}/evidence$`), new RegExp(`^boards/${uuid}/sessions$`), new RegExp(`^boards/${uuid}/scenarios(?:/${uuid}(?:/rebindings)?)?$`), new RegExp(`^boards/${uuid}/analyses$`), new RegExp(`^analyses/${uuid}(?:/(?:events|artifact))?$`), /^capabilities$/];
-const writes = [/^sessions$/, new RegExp(`^sessions/${uuid}/(?:messages|cancel|consent)$`), new RegExp(`^boards/${uuid}/(?:context|tools|scenarios|analyses)$`), new RegExp(`^boards/${uuid}/scenarios/${uuid}/rebind(?:/preview)?$`), new RegExp(`^analyses/${uuid}/(?:cancel|window)$`)];
+const reads = [new RegExp(`^sessions/${uuid}(?:/retention)?$`), new RegExp(`^sessions/${uuid}/events$`), new RegExp(`^sessions/${uuid}/messages/${uuid}/evidence$`), new RegExp(`^boards/${uuid}/sessions$`), new RegExp(`^boards/${uuid}/scenarios(?:/${uuid}(?:/rebindings)?)?$`), new RegExp(`^boards/${uuid}/analyses$`), new RegExp(`^analyses/${uuid}(?:/(?:events|artifact))?$`), /^capabilities$/];
+const writes = [/^sessions$/, new RegExp(`^sessions/${uuid}/(?:messages|cancel|consent|retention|delete)$`), new RegExp(`^boards/${uuid}/(?:context|tools|scenarios|analyses)$`), new RegExp(`^boards/${uuid}/scenarios/${uuid}/rebind(?:/preview)?$`), new RegExp(`^analyses/${uuid}/(?:cancel|window)$`)];
 
 /** Large explicit model sets have a separate budget; chat/read bodies stay small. */
 export function assistantRequestBodyLimit(parts: string[]): number {

@@ -21,11 +21,14 @@ export const assistantApi = {
   saveScenario: (boardId: string, revision: number, inputs: OperatingScenarioInput) => request<CreatedScenario>(`/boards/${boardId}/scenarios`, { expected_rev: revision, inputs }),
   capabilities: (signal?: AbortSignal) => request<AssistantCapabilities>("/capabilities", undefined, signal),
   sessions: (boardId: string, signal?: AbortSignal) => request<{ sessions: AssistantSession[] }>(`/boards/${boardId}/sessions`, undefined, signal),
-  createSession: (boardId: string, revision: number, consent: boolean, binding?: string) => request<AssistantSession>("/sessions", { board_id: boardId, expected_rev: revision, provider_consent: consent, provider_binding: binding }),
+  createSession: (boardId: string, revision: number, consent: boolean, binding?: string, retentionDays?: number) => request<AssistantSession>("/sessions", { board_id: boardId, expected_rev: revision, provider_consent: consent, provider_binding: binding, retention_days: retentionDays }),
   consent: (sessionId: string, consent: boolean, binding?: string) => request<AssistantSession>(`/sessions/${sessionId}/consent`, { provider_consent: consent, provider_binding: binding }),
   history: (sessionId: string, before?: string, signal?: AbortSignal) => request<AssistantHistory>(`/sessions/${sessionId}${before ? `?before=${encodeURIComponent(before)}` : ""}`, undefined, signal),
   send: (sessionId: string, payload: { client_request_id: string; expected_rev: number; text: string; selected: string[]; viewport_um: [number, number, number, number] | null; tier: "fast" | "standard" | "deep" }) => request<AssistantMessage>(`/sessions/${sessionId}/messages`, payload),
   cancel: (sessionId: string) => request<{ status: string }>(`/sessions/${sessionId}/cancel`, {}),
+  retention: (sessionId: string, signal?: AbortSignal) => request<AssistantSession>(`/sessions/${sessionId}/retention`, undefined, signal),
+  setRetention: (sessionId: string, days: number) => request<AssistantSession>(`/sessions/${sessionId}/retention`, { days }),
+  deleteConversation: (sessionId: string) => request<{ session_id: string; status: "deletion_requested"; deletion_requested_at: string }>(`/sessions/${sessionId}/delete`, { acknowledge: true }),
   evidence: (sessionId: string, messageId: string, callId?: string) => request<{ runs: AssistantEvidence[] }>(`/sessions/${sessionId}/messages/${messageId}/evidence${callId ? `?call_id=${encodeURIComponent(callId)}` : ""}`),
 };
 

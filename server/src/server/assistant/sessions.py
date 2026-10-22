@@ -16,6 +16,7 @@ from server.domain.serialization import from_payload
 from .context import BoardProjection
 from .quotas import reserve, settle
 from .providers import ProviderError, provider_binding, resolve_config
+from .retention_policy import RetentionSettings, now, touch, visible
 
 
 ACTIVE = ("pending", "running")
@@ -38,7 +39,7 @@ class SessionStore:
         self.db = db
 
     def owned(self, session_id, user_id, *, lock=False):
-        query = select(AssistantSession).join(PcbBoard, PcbBoard.board_id == AssistantSession.board_id).where(AssistantSession.session_id == session_id, AssistantSession.owner_user_id == user_id, PcbBoard.project.has(owner_user_id=user_id))
+        query = select(AssistantSession).join(PcbBoard, PcbBoard.board_id == AssistantSession.board_id).where(AssistantSession.session_id == session_id, AssistantSession.owner_user_id == user_id, PcbBoard.project.has(owner_user_id=user_id), visible())
         if lock:
             query = query.with_for_update(of=AssistantSession).execution_options(populate_existing=True)
         session = self.db.scalar(query)
@@ -48,12 +49,13 @@ class SessionStore:
 
     def publish(self, session, event_type, payload, message_id=None):
         """Caller holds the session lock until commit, including first creation."""
+        touch(session)
         session.event_sequence += 1
         event = AssistantEvent(session_id=session.session_id, sequence=session.event_sequence, message_id=message_id, event_type=event_type, payload=payload)
         self.db.add(event)
         return event
 
-    def create(self, board_id, user_id, expected_rev, provider_consent, expected_provider=None):
+    def create(self, board_id, user_id, expected_rev, provider_consent, expected_provider=None, retention_days=None):
         service = PcbService(self.db)
         board = service.board_for_owner(board_id, user_id)
         revision = service.revision_for_board(board) if board else None
@@ -64,7 +66,12 @@ class SessionStore:
         binding = configured_binding() if provider_consent else None
         if expected_provider is not None and binding != expected_provider:
             raise HTTPException(409, {"code": "provider_changed"})
-        session = AssistantSession(session_id=uuid.uuid4(), board_id=board_id, owner_user_id=user_id, provider_consent=provider_consent, provider_binding=binding, event_sequence=0)
+        from datetime import timedelta
+        policy = RetentionSettings.from_environment()
+        days = policy.default_days if retention_days is None else retention_days
+        if type(days) is not int or not 1 <= days <= policy.max_days:
+            raise HTTPException(422, {"code": "invalid_retention_days", "max_days": policy.max_days})
+        session = AssistantSession(session_id=uuid.uuid4(), board_id=board_id, owner_user_id=user_id, provider_consent=provider_consent, provider_binding=binding, event_sequence=0, retention_days=days, expires_at=now()+timedelta(days=days))
         self.db.add(session)
         self.db.flush()
         self.publish(session, "session_created", {"board_id": str(board_id), "rev": expected_rev})

@@ -5,7 +5,7 @@ import uuid
 from fastapi import HTTPException
 from sqlalchemy import select
 
-from server.models import AnalysisArtifact, AnalysisJob, AssistantMessage, AssistantScenario, PcbBoard, PcbBoardRevision, Project
+from server.models import AnalysisArtifact, AnalysisJob, AssistantMessage, AssistantSession, AssistantScenario, PcbBoard, PcbBoardRevision, Project
 from server.domain.serialization import from_payload
 from .analysis_config import AnalysisSettings
 from .analysis_store import AnalysisStore, analysis_input_digest, artifact_usable, digest, now
@@ -13,6 +13,7 @@ from .engineering import ScenarioInput
 from .spice import SpiceRunInput, generate_netlist
 from .spice_runner import SolverError, SolverLimits
 from .solver_diagnostics import SolverDiagnostic
+from .retention_policy import unavailable
 
 
 class AnalysisWorkerStore(AnalysisStore):
@@ -81,7 +82,10 @@ class AnalysisWorkerStore(AnalysisStore):
         if not job.assistant_message_id:
             return False
         parent = self.db.get(AssistantMessage, job.assistant_message_id)
-        return parent is None or parent.cancel_requested or parent.status in {"cancelled", "failed", "stale"}
+        if parent is None or parent.cancel_requested or parent.status in {"cancelled", "failed", "stale"}:
+            return True
+        session = self.db.get(AssistantSession, parent.session_id)
+        return session is None or unavailable(session)
 
     def control(self, job_id, attempt, *, heartbeat=False):
         job = self.db.scalar(select(AnalysisJob).where(AnalysisJob.job_id == job_id).with_for_update())
