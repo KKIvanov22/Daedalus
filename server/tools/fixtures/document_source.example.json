@@ -1,0 +1,11 @@
+{
+  "source_id": "texas_instruments",
+  "label": "Texas Instruments public datasheets (explicit QA example)",
+  "origins": [
+    {
+      "host": "www.ti.com",
+      "path_prefixes": ["/lit/ds/"],
+      "query_keys": []
+    }
+  ]
+}

@@ -1,0 +1,122 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "datasheet_fetch/1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "source_id": {
+      "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+      "title": "Source Id",
+      "type": "string"
+    },
+    "source_policy_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Source Policy Sha256",
+      "type": "string"
+    },
+    "fetcher_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Fetcher Sha256",
+      "type": "string"
+    },
+    "requested_url": {
+      "maxLength": 2048,
+      "minLength": 1,
+      "title": "Requested Url",
+      "type": "string"
+    },
+    "final_url": {
+      "maxLength": 2048,
+      "minLength": 1,
+      "title": "Final Url",
+      "type": "string"
+    },
+    "redirects": {
+      "items": {
+        "maxLength": 2048,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 5,
+      "title": "Redirects",
+      "type": "array"
+    },
+    "fetched_at": {
+      "format": "date-time",
+      "title": "Fetched At",
+      "type": "string"
+    },
+    "sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Sha256",
+      "type": "string"
+    },
+    "size_bytes": {
+      "maximum": 33554432,
+      "minimum": 5,
+      "title": "Size Bytes",
+      "type": "integer"
+    },
+    "content_type": {
+      "const": "application/pdf",
+      "title": "Content Type",
+      "type": "string"
+    },
+    "peer_address": {
+      "maxLength": 45,
+      "minLength": 2,
+      "title": "Peer Address",
+      "type": "string"
+    },
+    "status": {
+      "const": "unparsed",
+      "title": "Status",
+      "type": "string"
+    },
+    "etag": {
+      "anyOf": [
+        {
+          "maxLength": 256,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Etag"
+    },
+    "last_modified": {
+      "anyOf": [
+        {
+          "maxLength": 256,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Last Modified"
+    }
+  },
+  "required": [
+    "schema",
+    "source_id",
+    "source_policy_sha256",
+    "fetcher_sha256",
+    "requested_url",
+    "final_url",
+    "redirects",
+    "fetched_at",
+    "sha256",
+    "size_bytes",
+    "content_type",
+    "peer_address",
+    "status"
+  ],
+  "title": "DocumentReceipt",
+  "type": "object"
+}
