@@ -66,6 +66,8 @@ node node_modules/@playwright/test/cli.js test e2e/assistant-spice-editor.spec.t
 
 This creates owned QA accounts/boards and calls the real API and solver. It requires local Chrome and configured database/private artifact storage; it does not require an inference key. Historical ownership/stale-execution checks can also be reproduced from `server` with `.venv/Scripts/python.exe tools/verify_scenario_history.py`.
 
+Queued cancellation while the solver worker is unavailable has a separate real browser verifier: from `server`, run `.venv/Scripts/python.exe tools/verify_browser_analysis_cancel.py`. It refuses active analysis workloads or an already-paused worker, pauses only the local solver service, runs the actual editor submit/cancel/reload workflow and restores the original running state in `finally`. This check is opt-in in ordinary browser suites because it temporarily affects the worker. Native running-child cancellation is verified separately by `verify_spice_engine.py`.
+
 
 `get_scenario_inputs` inspects one immutable revision-bound scenario with sections `overview`, `components`, `traces`, `spice_models`, `spice_exclusions`, `spice_scope` and `spice_observations`. Model rows preserve exact SI fields/source notes, component references, logical polarity and canonical net identities. `sources_only=true` filters only the model section; an optional exact UID/reference narrows a component section, while traces use trace IDs and observations accept net/component identities. No assumptions become verified specifications.
 
