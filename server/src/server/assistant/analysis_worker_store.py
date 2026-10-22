@@ -12,6 +12,7 @@ from .analysis_store import AnalysisStore, analysis_input_digest, artifact_usabl
 from .engineering import ScenarioInput
 from .spice import SpiceRunInput, generate_netlist
 from .spice_runner import SolverError, SolverLimits
+from .solver_diagnostics import SolverDiagnostic
 
 
 class AnalysisWorkerStore(AnalysisStore):
@@ -158,13 +159,16 @@ class AnalysisWorkerStore(AnalysisStore):
         self.settle(job)
         self.publish(job, status, {"error_code": code, "attempt": job.attempts, "usage_uncertain_seconds": job.uncertain_seconds})
 
-    def fail(self, job_id, attempt, code, *, compute_ms=0):
+    def fail(self, job_id, attempt, code, *, compute_ms=0, diagnostic=None):
         job = self._lock_job(job_id)
         if job is None or job.status != "running" or job.attempts != attempt:
             self.db.rollback()
             return
+        diagnostic = SolverDiagnostic.model_validate(diagnostic) if diagnostic is not None else None
         job.compute_milliseconds += compute_ms
         cancelled = job.cancel_requested or self._parent_cancelled(job) or code in {"cancelled", "analysis_ownership_changed"}
+        if diagnostic is not None and not cancelled:
+            self.publish(job, "solver_diagnostics", {"attempt": attempt, "error_code": code, "input_sha256": job.input_sha256, "diagnostic": diagnostic.model_dump(mode="json")})
         retry = code in {"worker_stopped", "worker_lease_expired", "analysis_internal_error"} and job.attempts < min(job.request["max_attempts"], self.config.max_attempts)
         if retry and not cancelled:
             job.status, job.error_code, job.lease_expires_at = "pending", code, None

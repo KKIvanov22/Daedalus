@@ -10,6 +10,7 @@ import type { AssistantContext } from "./assistant-panel";
 import type { AssistantEntityType } from "@/lib/assistant-contracts";
 import { AssistantAnalysisRunForm } from "./assistant-analysis-run-form";
 import { AssistantWaveformChart } from "./assistant-waveform-chart";
+import { AssistantSolverDiagnostic } from "./assistant-solver-diagnostic";
 import { ScenarioReuseHistory } from "./assistant-scenario-reuse-history";
 import { AssistantSpiceScenarioReview } from "./assistant-spice-scenario-review";
 import { engineeringNumber, formNumber } from "./assistant-analysis-fields";
@@ -222,7 +223,7 @@ export function AssistantAnalysisDialog({ boardId, revision, board, open, dirty,
       <ScenarioReuseHistory key={`reuse-${job.scenario_id}`} boardId={boardId} scenarioId={job.scenario_id} active={open} />
       {!active(job) && job.rev === revision ? <><button type="button" className="pcb-tool" disabled={disabled || dirty || knownRevision > revision} onClick={() => setScenarioId(job.scenario_id)}>Select this scenario</button><button type="button" className="pcb-tool" disabled={disabled || dirty || knownRevision > revision || submitting || scenarioId !== job.scenario_id || scenario?.scenario_id !== job.scenario_id} onClick={() => void run(job.run)}>Rerun selected analysis</button></> : null}
       <details><summary>Provenance and input identity</summary><p>Scenario {job.scenario_id}</p><p>Input SHA-256 {job.input_sha256}</p><pre>{JSON.stringify(job.summary.provenance ?? {}, null, 2)}</pre></details>
-      <details onToggle={event => { if (event.currentTarget.open && audit?.jobId !== job.job_id) void loadAudit(); }}><summary>Analysis audit trail</summary>{auditLoading ? <p role="status">Loading audit events…</p> : null}{audit?.jobId === job.job_id ? <><ol>{audit.events.map(row => <li key={row.sequence}>{row.sequence} · {new Date(row.created_at).toLocaleString()} · {row.type.replaceAll("_", " ")}<pre>{JSON.stringify(row.payload, null, 2)}</pre></li>)}</ol><button type="button" className="pcb-tool" disabled={auditLoading} onClick={() => void loadAudit()}>Refresh audit trail</button>{!audit.complete ? <button type="button" className="pcb-tool" disabled={auditLoading} onClick={() => void loadAudit(true)}>More audit events</button> : null}</> : null}</details>
+      <details onToggle={event => { if (event.currentTarget.open && audit?.jobId !== job.job_id) void loadAudit(); }}><summary>Analysis audit trail</summary>{auditLoading ? <p role="status">Loading audit events…</p> : null}{audit?.jobId === job.job_id ? <><ol>{audit.events.map(row => <li key={row.sequence}>{row.sequence} · {new Date(row.created_at).toLocaleString()} · {row.type.replaceAll("_", " ")}{row.type === "solver_diagnostics" ? <AssistantSolverDiagnostic value={row.payload.diagnostic} /> : null}<pre>{JSON.stringify(row.type === "solver_diagnostics" ? { ...row.payload, diagnostic: undefined } : row.payload, null, 2)}</pre></li>)}</ol><button type="button" className="pcb-tool" disabled={auditLoading} onClick={() => void loadAudit()}>Refresh audit trail</button>{!audit.complete ? <button type="button" className="pcb-tool" disabled={auditLoading} onClick={() => void loadAudit(true)}>More audit events</button> : null}</> : null}</details>
     </section> : jobId ? <p role="status">Loading selected analysis…</p> : null}
   </dialog>;
 }

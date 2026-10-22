@@ -154,6 +154,7 @@ async def main():
         await solve_generated(generate_netlist(board, circuit, request), request, limits=SolverLimits(wall_seconds=1), check=delayed_control)
     except SolverError as error:
         assert error.code == "solver_wall_budget_exceeded"
+        assert error.diagnostic is not None and error.diagnostic.return_code is None
         report.append({"wall_budget_includes_control_checks": "enforced"})
     else:
         raise AssertionError("Wall budget did not include control checks")
@@ -163,9 +164,34 @@ async def main():
         await solve_generated(generate_netlist(board, circuit, request), request, limits=SolverLimits(file_bytes=1024))
     except SolverError as error:
         assert error.code == "solver_output_budget_exceeded", error.code
+        assert error.diagnostic is not None and error.diagnostic.log_available
+        assert len(error.diagnostic.log_tail.encode()) <= 16384
         report.append({"output_budget": "enforced"})
     else:
         raise AssertionError("Solver output budget was not enforced")
+    # A real, incompatible parallel ideal source must fail with retained output.
+    source = next(row for row in board.components if row.id == circuit.elements[0].component_id)
+    definition = next(row for row in board.component_definitions if row.id == source.definition_id)
+    conflict_id = uuid.uuid4()
+    bad_board = apply_operations(board, [{"operation_id": str(uuid.uuid4()), "type": "place_component", "payload": {"component_id": str(conflict_id), "definition_id": str(source.definition_id), "footprint_id": str(source.footprint_id), "reference": "V_CONFLICT", "position": {"x": 20000000, "y": 25000000}}}])
+    assignments = []
+    for terminal in bad_board.terminals:
+        if terminal.component_id == conflict_id:
+            assignments.append({"operation_id": str(uuid.uuid4()), "type": "assign_pad_to_net", "payload": {"terminal_id": str(terminal.id), "net_id": str(nets["IN"] if terminal.pin_id == definition.pins[0].id else nets["GND"])}})
+    bad_board = apply_operations(bad_board, assignments)
+    bad_models = circuit.model_dump(mode="json")
+    bad_models["elements"].append({**bad_models["elements"][0], "component_id": str(conflict_id), "waveform_v": {"kind": "dc", "value": 7}})
+    request = SpiceRunInput(analysis={"kind": "op"})
+    try:
+        await solve_generated(generate_netlist(bad_board, SpiceCircuitInput.model_validate(bad_models), request), request)
+    except SolverError as error:
+        assert error.code in {"solver_failed", "solver_invalid_output"}, error.code
+        assert error.diagnostic is not None and error.diagnostic.log_available
+        assert any(marker in error.diagnostic.log_tail.lower() for marker in ("singular", "failed", "no convergence", "timestep"))
+        assert error.diagnostic.bindings and len(error.diagnostic.log_tail.encode()) <= 16384
+        report.append({"incompatible_ideal_sources": "failed_truthfully", "diagnostic": "retained_with_canonical_bindings"})
+    else:
+        raise AssertionError("Incompatible ideal sources produced a successful result")
     # Check the running child's environment and cancellation cleanup.
     os.environ["DAEDALUS_SOLVER_TEST_SENTINEL"] = "private-parent-only"
     calls = 0

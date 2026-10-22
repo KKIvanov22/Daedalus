@@ -20,6 +20,7 @@ from pydantic import Field
 from .dcp import DcpModel
 from .spice import GeneratedCircuit, SpiceRunInput
 from .spice_raw import SpiceArtifact, parse_raw
+from .solver_diagnostics import SolverDiagnostic, capture_diagnostic
 
 
 class SolverLimits(DcpModel):
@@ -30,10 +31,11 @@ class SolverLimits(DcpModel):
 
 
 class SolverError(RuntimeError):
-    def __init__(self, code: str, *, log_tail=""):
+    def __init__(self, code: str, *, log_tail="", diagnostic: SolverDiagnostic | None = None):
         super().__init__(code)
         self.code = code
         self.log_tail = log_tail
+        self.diagnostic = diagnostic
 
 
 @dataclass(frozen=True)
@@ -55,7 +57,7 @@ def solver_identity():
     if result.returncode or len(result.stdout) > 16384:
         raise SolverError("solver_identity_unavailable")
     source = hashlib.sha256()
-    for name in ("spice.py", "spice_raw.py", "spice_runner.py", "analysis_artifacts.py", "waveforms.py"):
+    for name in ("spice.py", "spice_raw.py", "spice_runner.py", "solver_diagnostics.py", "analysis_artifacts.py", "waveforms.py"):
         source.update(name.encode())
         source.update(Path(__file__).with_name(name).read_bytes())
     return {"executable_sha256": hashlib.sha256(Path(binary).read_bytes()).hexdigest(), "engine_sha256": source.hexdigest(), "version_output": result.stdout.decode("ascii", errors="replace").strip()}
@@ -86,14 +88,19 @@ async def _stop(process):
 
 async def solve_generated(circuit: GeneratedCircuit, request: SpiceRunInput, *, limits: SolverLimits | None = None, check=None) -> SolverOutcome:
     limits = limits or SolverLimits()
+    captured = {}
     try:
         async with asyncio.timeout(limits.wall_seconds):
-            return await _solve_generated(circuit, request, limits=limits, check=check)
+            return await _solve_generated(circuit, request, limits=limits, check=check, captured=captured)
     except TimeoutError as error:
-        raise SolverError("solver_wall_budget_exceeded") from error
+        raise SolverError("solver_wall_budget_exceeded", diagnostic=captured.get("diagnostic")) from error
+    except SolverError as error:
+        if error.diagnostic is None:
+            error.diagnostic = captured.get("diagnostic")
+        raise
 
 
-async def _solve_generated(circuit: GeneratedCircuit, request: SpiceRunInput, *, limits: SolverLimits, check=None) -> SolverOutcome:
+async def _solve_generated(circuit: GeneratedCircuit, request: SpiceRunInput, *, limits: SolverLimits, check=None, captured) -> SolverOutcome:
     limits = limits or SolverLimits()
     identity = solver_identity()
     encoded = circuit.text.encode("ascii")
@@ -104,6 +111,7 @@ async def _solve_generated(circuit: GeneratedCircuit, request: SpiceRunInput, *,
         path = Path(directory)
         path.joinpath("input.cir").write_bytes(encoded)
         process = None
+        completed = False
         try:
             with path.joinpath("stdout.log").open("wb") as stdout, path.joinpath("stderr.log").open("wb") as stderr:
                 if check:
@@ -138,7 +146,15 @@ async def _solve_generated(circuit: GeneratedCircuit, request: SpiceRunInput, *,
             warnings = list(circuit.warnings)
             if any(marker in log.lower() for marker in ("warning", "singular matrix", "gmin stepping", "source stepping")):
                 warnings.append("Solver reported warnings or convergence assistance; inspect the retained solver log before interpreting results.")
+            completed = True
             return SolverOutcome(artifact, {**identity, "netlist_sha256": hashlib.sha256(encoded).hexdigest(), "wall_seconds": round(time.monotonic()-started, 6), "limits": limits.model_dump()}, tuple(warnings), log)
         finally:
             if process is not None:
                 await _stop(process)
+            # Read only after child cleanup and before private temp files vanish.
+            # Diagnostic capture must never replace the real solver failure.
+            if not completed:
+                try:
+                    captured["diagnostic"] = capture_diagnostic(path, circuit, identity, process.returncode if process is not None else None)
+                except (OSError, ValueError):
+                    pass

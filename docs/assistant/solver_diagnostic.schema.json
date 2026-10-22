@@ -1,0 +1,128 @@
+{
+  "$defs": {
+    "DiagnosticBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "symbol": {
+          "maxLength": 32,
+          "minLength": 1,
+          "title": "Symbol",
+          "type": "string"
+        },
+        "entity_type": {
+          "enum": [
+            "net",
+            "component"
+          ],
+          "title": "Entity Type",
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "symbol",
+        "entity_type",
+        "id"
+      ],
+      "title": "DiagnosticBinding",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "solver-diagnostic/1",
+      "default": "solver-diagnostic/1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "log_tail": {
+      "description": "At most 16384 UTF-8 bytes; server additionally enforces bytes, not just character count.",
+      "maxLength": 16384,
+      "title": "Log Tail",
+      "type": "string"
+    },
+    "log_available": {
+      "title": "Log Available",
+      "type": "boolean"
+    },
+    "log_truncated": {
+      "title": "Log Truncated",
+      "type": "boolean"
+    },
+    "original_output_bytes": {
+      "minimum": 0,
+      "title": "Original Output Bytes",
+      "type": "integer"
+    },
+    "return_code": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Return Code"
+    },
+    "executable_sha256": {
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Executable Sha256",
+      "type": "string"
+    },
+    "engine_sha256": {
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Engine Sha256",
+      "type": "string"
+    },
+    "netlist_sha256": {
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Netlist Sha256",
+      "type": "string"
+    },
+    "version_output": {
+      "description": "At most 2048 UTF-8 bytes; shortening is explicit in version_truncated.",
+      "maxLength": 2048,
+      "title": "Version Output",
+      "type": "string"
+    },
+    "version_truncated": {
+      "title": "Version Truncated",
+      "type": "boolean"
+    },
+    "bindings": {
+      "items": {
+        "$ref": "#/$defs/DiagnosticBinding"
+      },
+      "maxItems": 50,
+      "title": "Bindings",
+      "type": "array"
+    },
+    "bindings_omitted": {
+      "minimum": 0,
+      "title": "Bindings Omitted",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "log_tail",
+    "log_available",
+    "log_truncated",
+    "original_output_bytes",
+    "return_code",
+    "executable_sha256",
+    "engine_sha256",
+    "netlist_sha256",
+    "version_output",
+    "version_truncated",
+    "bindings",
+    "bindings_omitted"
+  ],
+  "title": "SolverDiagnostic",
+  "type": "object"
+}

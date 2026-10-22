@@ -56,6 +56,7 @@ async def serve():
 
         task = asyncio.create_task(perform())
         error = None
+        diagnostic = None
         try:
             next_heartbeat = 0
             while not task.done():
@@ -73,6 +74,7 @@ async def serve():
             await asyncio.to_thread(call, "complete", job_id, attempt, payload=payload, uncompressed_bytes=size, sha256=sha, summary=summary, compute_ms=elapsed)
         except SolverError as cause:
             error = cause.code
+            diagnostic = cause.diagnostic.model_dump(mode="json") if cause.diagnostic is not None else None
         except asyncio.CancelledError:
             error = "worker_stopped"
         except ValueError:
@@ -86,7 +88,7 @@ async def serve():
                 await asyncio.gather(task, return_exceptions=True)
             if error:
                 elapsed = round((time.monotonic()-started)*1000) if started is not None else 0
-                await asyncio.to_thread(call, "fail", job_id, attempt, error, compute_ms=elapsed)
+                await asyncio.to_thread(call, "fail", job_id, attempt, error, compute_ms=elapsed, diagnostic=diagnostic)
 
     try:
         while not stopped.is_set():
