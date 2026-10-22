@@ -20,20 +20,30 @@ class ScenarioCatalog:
         return self.load(key) if key in self.summaries else None
 
 
-def scenario_snapshot(db, revision_id, *, session_factory=None):
+def scenario_metadata_query():
     inputs = AssistantScenario.inputs
-    query = select(AssistantScenario.scenario_id, AssistantScenario.input_sha256,
+    return select(AssistantScenario.scenario_id, AssistantScenario.input_sha256,
                    inputs["name"].as_string(), func.coalesce(func.jsonb_array_length(inputs["components"]), 0),
                    func.coalesce(func.jsonb_array_length(inputs["traces"]), 0), inputs["spice"]["schema_version"].as_string(),
                    func.coalesce(func.jsonb_array_length(inputs["spice"]["elements"]), 0),
                    func.coalesce(func.jsonb_array_length(inputs["spice"]["excluded_devices"]), 0),
-                   func.jsonb_typeof(inputs["spice"]["scope_component_ids"]) == "array").where(AssistantScenario.board_revision_id == revision_id).order_by(AssistantScenario.created_at, AssistantScenario.scenario_id).limit(MAX_SCENARIOS_PER_REVISION)
+                   func.jsonb_typeof(inputs["spice"]["scope_component_ids"]) == "array")
+
+
+def scenario_metadata(row):
+    key, sha, name, components, traces, version, models, exclusions, scope = row
+    return {"scenario_id": str(key), "name": name, "component_count": components, "trace_count": traces,
+            "has_spice": bool(version), "spice_model_count": models, "spice_exclusion_count": exclusions,
+            "spice_scope": "subcircuit" if version and scope else "whole_board" if version else None}
+
+
+def scenario_snapshot(db, revision_id, *, session_factory=None):
+    query = scenario_metadata_query().where(AssistantScenario.board_revision_id == revision_id).order_by(AssistantScenario.created_at, AssistantScenario.scenario_id).limit(MAX_SCENARIOS_PER_REVISION)
     summaries, hashes = {}, {}
-    for key, sha, name, components, traces, version, models, exclusions, scope in db.execute(query):
+    for row in db.execute(query):
+        key, sha = row[:2]
         hashes[str(key)] = sha
-        summaries[str(key)] = {"scenario_id": str(key), "name": name, "component_count": components, "trace_count": traces,
-                               "has_spice": bool(version), "spice_model_count": models, "spice_exclusion_count": exclusions,
-                               "spice_scope": "subcircuit" if version and scope else "whole_board" if version else None}
+        summaries[str(key)] = scenario_metadata(row)
 
     def read(connection, key):
         row = connection.scalar(select(AssistantScenario).where(AssistantScenario.scenario_id == key, AssistantScenario.board_revision_id == revision_id, AssistantScenario.input_sha256 == hashes[key]))
@@ -47,7 +57,7 @@ def scenario_snapshot(db, revision_id, *, session_factory=None):
     return ScenarioCatalog(summaries, load)
 
 
-def create_scenario(db, board_id, user_id, expected_rev, inputs):
+def create_scenario(db, board_id, user_id, expected_rev, inputs, *, commit=True):
     service = PcbService(db)
     board = service.board_for_owner(board_id, user_id)
     if board is None:
@@ -70,6 +80,8 @@ def create_scenario(db, board_id, user_id, expected_rev, inputs):
         raise HTTPException(409, "Scenario limit reached for this revision")
     row = AssistantScenario(board_revision_id=revision.revision_id, owner_user_id=user_id, input_sha256=digest, inputs=scenario_payload(inputs))
     db.add(row)
-    db.commit()
-    db.refresh(row)
+    db.flush()
+    if commit:
+        db.commit()
+        db.refresh(row)
     return row

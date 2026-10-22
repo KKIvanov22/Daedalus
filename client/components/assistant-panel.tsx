@@ -14,6 +14,7 @@ import type { SpiceBoardChoices } from "@/lib/assistant-spice-board";
 
 const SpiceScenarioEditor = dynamic(() => import("./assistant-spice-scenario-editor").then(module => module.AssistantSpiceScenarioEditor), { ssr: false });
 const AnalysisDialog = dynamic(() => import("./assistant-analysis-dialog").then(module => module.AssistantAnalysisDialog), { ssr: false });
+const ScenarioRebinding = dynamic(() => import("./assistant-scenario-rebinding").then(module => module.AssistantScenarioRebinding), { ssr: false });
 
 export type AssistantContext = { revision: number; selected: string[]; viewport_um: [number, number, number, number] | null };
 export type AssistantEntityInfo = ReadonlyMap<string, { label: string; type: AssistantEntityType }>;
@@ -53,6 +54,8 @@ export function AssistantPanel({ boardId, revision, dirty, saving, selectionCoun
   const [preparingSpice, setPreparingSpice] = useState(false);
   const [analysisOpen, setAnalysisOpen] = useState(false);
   const [analysisInitialized, setAnalysisInitialized] = useState(false);
+  const [rebindOpen, setRebindOpen] = useState(false);
+  const [rebindInitialized, setRebindInitialized] = useState(false);
   const [preferredScenario, setPreferredScenario] = useState<string | null>(null);
   const [preferredJob, setPreferredJob] = useState<string | null>(null);
   const analysisButton = useRef<HTMLButtonElement>(null);
@@ -231,6 +234,8 @@ export function AssistantPanel({ boardId, revision, dirty, saving, selectionCoun
     <p className="pcb-assistant-context">Saved revision {revision} · {selectionCount ? `${selectionCount} selected` : "Board overview"}</p>
     <div className="pcb-assistant-engineering-tools"><AssistantScenarioEditor boardId={boardId} revision={revision} entities={entities} prepareContext={prepareContext} disabled={active || submitting || saving || observedRevision > revision} /><button type="button" className="pcb-tool" disabled={!spiceBoard || preparingSpice || active || submitting || saving || observedRevision > revision} onClick={() => void openSpice()}>{preparingSpice ? "Preparing models…" : "SPICE scenarios"}</button><button ref={analysisButton} type="button" className="pcb-tool" onClick={() => openAnalysis()}>Analyses</button></div>
     {spiceInitialized && spiceBoard ? <SpiceScenarioEditor boardId={boardId} revision={revision} initialRevision={spiceInitialRevision} board={spiceBoard} open={spiceOpen} disabled={active || submitting || saving || observedRevision > revision} dirty={dirty} selected={spiceSelected} prepareContext={prepareContext} onClose={() => setSpiceOpen(false)} onSaved={scenario => setPreferredScenario(scenario.scenario_id)} /> : null}
+    <button type="button" className="pcb-tool" onClick={() => { setRebindInitialized(true); setRebindOpen(true); }}>Reuse saved scenario</button>
+    {rebindInitialized ? <ScenarioRebinding boardId={boardId} revision={revision} open={rebindOpen} dirty={dirty} disabled={active || submitting || saving || observedRevision > revision} prepareContext={prepareContext} onClose={() => setRebindOpen(false)} onSaved={scenario => { if (scenario.inputs.spice) setPreferredScenario(scenario.scenario_id); }} /> : null}
     {analysisInitialized ? <AnalysisDialog boardId={boardId} revision={revision} board={spiceBoard} open={analysisOpen} dirty={dirty} disabled={active || submitting || saving || observedRevision > revision} preferredScenarioId={preferredScenario} preferredJobId={preferredJob} prepareContext={prepareContext} onClose={() => { setAnalysisOpen(false); analysisButton.current?.focus(); }} onFocus={(kind, id, rev) => { setAnalysisOpen(false); onFocus(kind, id, rev); }} /> : null}
     {dirty ? <p className="pcb-assistant-notice">Your pending changes will be saved before asking. Earlier board actions are paused while you edit.</p> : null}
     {observedRevision > revision ? <div className="pcb-assistant-notice"><p>The saved board is now revision {observedRevision}. Refresh before asking or using earlier board actions.</p><button type="button" className="pcb-tool" onClick={() => { void onRefresh().catch(cause => setError(cause instanceof Error ? cause.message : "Unable to refresh the saved board.")); }}>Refresh saved board</button></div> : null}

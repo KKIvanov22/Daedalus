@@ -59,6 +59,7 @@
 .pcb-analysis-dialog>button:first-child { float:right; }
 .pcb-analysis-dialog h3 { margin:1.25rem 0 .7rem; }
 .pcb-analysis-dialog p { margin:.5rem 0; overflow-wrap:anywhere; }
+.pcb-analysis-dialog dd { margin-left:1rem; overflow-wrap:anywhere; }
 .pcb-analysis-dialog .field { display:grid; gap:.3rem; margin:.65rem 0; min-width:0; }
 .pcb-analysis-dialog input,.pcb-analysis-dialog select,.pcb-analysis-dialog textarea { background:#0e1916; border:1px solid #49685b; border-radius:.3rem; color:#f1f7f4; font:inherit; min-width:0; padding:.55rem; width:100%; }
 .pcb-analysis-dialog .pcb-assistant-consent input { width:auto; }

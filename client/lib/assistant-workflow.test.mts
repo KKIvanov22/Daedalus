@@ -24,6 +24,21 @@ test("analysis gateway keeps audit JSON separate from SSE and model uploads from
   for (const parts of [["boards", id, "tools"], ["boards", id, "analyses"], ["boards", "invalid", "scenarios"], ["boards", id, "scenarios", "extra"]]) assert.equal(assistantRequestBodyLimit(parts), 128*1024);
 });
 
+test("scenario reuse gateway exposes exact routes and bounded queries only", () => {
+  const id = "00000000-0000-0000-0000-000000000001";
+  for (const parts of [["boards", id, "scenarios"], ["boards", id, "scenarios", id, "rebindings"]]) {
+    assert.equal(assistantProxyPath(parts, "GET", new URLSearchParams("rev=3&cursor=opaque&url=evil")), `/assistant/${parts.join("/")}?rev=3&cursor=opaque`);
+    assert.equal(assistantEventStream(parts), false);
+  }
+  for (const suffix of [[], ["preview"]]) {
+    const parts = ["boards", id, "scenarios", id, "rebind", ...suffix];
+    assert.equal(assistantProxyPath(parts, "POST", new URLSearchParams()), `/assistant/${parts.join("/")}`);
+    assert.equal(assistantProxyPath(parts, "GET", new URLSearchParams()), null);
+    assert.equal(assistantRequestBodyLimit(parts), 128*1024);
+  }
+  assert.equal(assistantProxyPath(["boards", id, "scenarios", id, "rebind", "execute"], "POST", new URLSearchParams()), null);
+});
+
 test("chunked SSE preserves Unicode and CRLF framing without treating heartbeats as data", async () => {
   const bytes = new TextEncoder().encode(': heartbeat\r\n\r\nid: 1\r\nevent: completed\r\ndata: {"sequence":1,"type":"completed","message_id":"m","payload":{"answer":"résistance µΩ"}}\r\n\r\n');
   let index = 0;

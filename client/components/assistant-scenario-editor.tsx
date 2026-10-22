@@ -1,6 +1,8 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
+import type { SavedScenario } from "@/lib/assistant-analysis-contracts";
+import { ScenarioReuseHistory } from "./assistant-scenario-reuse-history";
 import { assistantApi } from "@/lib/assistant-api";
 import type { AssistantContext, AssistantEntityInfo } from "./assistant-panel";
 
@@ -26,7 +28,7 @@ export function AssistantScenarioEditor({ boardId, revision, entities, prepareCo
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [existing, setExisting] = useState<{ scenario_id: string; name: string; component_count: number; trace_count: number }[]>([]);
-  const [inspected, setInspected] = useState<object | null>(null);
+  const [inspected, setInspected] = useState<SavedScenario | null>(null);
   const [loading, setLoading] = useState(false);
   const targets = [...entities].filter(([, entity]) => entity.type === (model === "trace" ? "trace" : "component"));
 
@@ -89,7 +91,7 @@ export function AssistantScenarioEditor({ boardId, revision, entities, prepareCo
       <h2>Operating scenarios</h2><p>Save explicit operating assumptions for this board revision. These values are user supplied; they are not verified ratings or measurements. Saving pending board edits creates a new revision first.</p>
       {error ? <p role="alert" className="pcb-assistant-error">{error}</p> : null}
       {saved ? <p role="status" className="pcb-assistant-notice">{saved}</p> : null}
-      <details><summary>Saved scenarios for revision {revision}</summary>{loading ? <p role="status">Loading scenarios…</p> : existing.length ? <ul>{existing.map(scenario => <li key={scenario.scenario_id}><button type="button" className="pcb-tool" onClick={() => { void assistantApi.scenario(boardId, revision, scenario.scenario_id).then(row => setInspected(row.inputs)).catch(cause => setError(cause instanceof Error ? cause.message : "Unable to inspect scenario.")); }}>Inspect {scenario.name}</button><span> {scenario.component_count} components · {scenario.trace_count} traces</span></li>)}</ul> : <p>No saved scenarios for this revision.</p>}{inspected ? <pre>{JSON.stringify(inspected, null, 2)}</pre> : null}</details>
+      <details><summary>Saved scenarios for revision {revision}</summary>{loading ? <p role="status">Loading scenarios…</p> : existing.length ? <ul>{existing.map(scenario => <li key={scenario.scenario_id}><button type="button" className="pcb-tool" onClick={() => { void assistantApi.scenario(boardId, revision, scenario.scenario_id).then(row => setInspected(row)).catch(cause => setError(cause instanceof Error ? cause.message : "Unable to inspect scenario.")); }}>Inspect {scenario.name}</button><span> {scenario.component_count} components · {scenario.trace_count} traces</span></li>)}</ul> : <p>No saved scenarios for this revision.</p>}{inspected ? <><pre>{JSON.stringify(inspected.inputs, null, 2)}</pre><ScenarioReuseHistory key={inspected.scenario_id} boardId={boardId} scenarioId={inspected.scenario_id} /></> : null}</details>
       <fieldset disabled={saving}><legend>New scenario</legend>
         <label className="field">Scenario name<input value={name} onChange={event => setName(event.target.value)} maxLength={120} /></label>
         <label className="field">Description<textarea value={description} onChange={event => setDescription(event.target.value)} maxLength={4000} rows={2} /></label>

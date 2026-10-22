@@ -25,10 +25,11 @@ from server.database import SessionLocal
 from server.services.redis_client import get_redis_client
 from server.assistant.providers import PROVIDERS, ProviderError, provider_binding, resolve_config
 from urllib.parse import urlparse
-from server.models import AssistantMessage, AssistantSession, AssistantToolRun, AssistantScenario, PcbBoard, PcbBoardRevision
-from sqlalchemy import select
+from server.models import AssistantMessage, AssistantSession, AssistantToolRun, AssistantScenario, AssistantScenarioRebinding, PcbBoard, PcbBoardRevision
+from sqlalchemy import select, tuple_
 from server.assistant.engineering import ScenarioInput
-from server.assistant.scenarios import create_scenario, scenario_snapshot
+from server.assistant.scenarios import create_scenario, scenario_snapshot, scenario_metadata_query, scenario_metadata
+from server.assistant.scenario_rebinding import HistoryCursor, preview as preview_rebinding, confirm as confirm_rebinding
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
 
@@ -108,6 +109,88 @@ def inspect_scenario(board_id: uuid.UUID, scenario_id: uuid.UUID, current_user: 
     if row is None:
         raise HTTPException(404, "Scenario not found for this revision")
     return {"scenario_id": str(row.scenario_id), "input_sha256": row.input_sha256, "inputs": row.inputs, "input_provenance": "user_supplied_unverified", "revision": requested, "board_current_revision": board.current_revision}
+
+
+@router.get("/boards/{board_id}/scenarios")
+def list_saved_scenarios(board_id: uuid.UUID, current_user: CurrentUser, db: DbSession, limiter: RateLimiterDependency, rev: Annotated[int | None, Query(ge=1)] = None, cursor: Annotated[str | None, Query(max_length=2048)] = None):
+    board = PcbService(db).board_for_owner(board_id, current_user.user_id)
+    if board is None:
+        raise HTTPException(404, "Board not found")
+    read_limit(current_user, limiter)
+    codec = HistoryCursor(settings.jwt_secret_key)
+    binding = {"board_id": str(board_id), "rev": rev, "tool": "saved_scenario_history"}
+    try:
+        boundary = codec.read(cursor, binding)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    query = scenario_metadata_query().add_columns(PcbBoardRevision.revision, AssistantScenario.created_at).join(PcbBoardRevision, PcbBoardRevision.revision_id == AssistantScenario.board_revision_id).where(PcbBoardRevision.board_id == board_id)
+    if rev is not None:
+        query = query.where(PcbBoardRevision.revision == rev)
+    if boundary:
+        query = query.where(tuple_(AssistantScenario.created_at, AssistantScenario.scenario_id) > boundary)
+    rows = db.execute(query.order_by(AssistantScenario.created_at, AssistantScenario.scenario_id).limit(21)).all()
+    complete = len(rows) <= 20
+    return {"scenarios": [{**scenario_metadata(row[:-2]), "revision": row[-2]} for row in rows[:20]], "board_current_revision": board.current_revision,
+            "complete": complete, "next_cursor": None if complete else codec.next(rows[19][-1], rows[19][0], binding)}
+
+
+class RebindPreviewRequest(DcpModel):
+    expected_rev: Revision
+    cursor: Annotated[str | None, Field(max_length=2048)] = None
+
+
+class RebindConfirmRequest(DcpModel):
+    expected_rev: Revision
+    review_token: Annotated[str, Field(min_length=1, max_length=4096)]
+    acknowledge: Annotated[bool, Field(strict=True)]
+
+    @field_validator("acknowledge")
+    @classmethod
+    def require_acknowledgement(cls, value):
+        if not value:
+            raise ValueError("Explicit acknowledgement is required")
+        return value
+
+
+@router.post("/boards/{board_id}/scenarios/{scenario_id}/rebind/preview")
+def review_scenario_rebinding(board_id: uuid.UUID, scenario_id: uuid.UUID, body: RebindPreviewRequest, current_user: CurrentUser, db: DbSession, limiter: RateLimiterDependency):
+    read_limit(current_user, limiter)
+    try:
+        return preview_rebinding(db, board_id, current_user.user_id, body.expected_rev, scenario_id, settings.jwt_secret_key, body.cursor)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+@router.post("/boards/{board_id}/scenarios/{scenario_id}/rebind", status_code=201)
+def save_scenario_rebinding(board_id: uuid.UUID, scenario_id: uuid.UUID, body: RebindConfirmRequest, current_user: CurrentUser, db: DbSession, limiter: RateLimiterDependency):
+    read_limit(current_user, limiter)
+    row, record = confirm_rebinding(db, board_id, current_user.user_id, body.expected_rev, scenario_id, body.review_token, settings.jwt_secret_key)
+    return {"scenario_id": str(row.scenario_id), "expected_rev": body.expected_rev, "inputs": row.inputs, "input_sha256": row.input_sha256,
+            "input_provenance": "user_supplied_unverified", "rebinding_id": str(record.rebinding_id), "source_scenario_id": str(scenario_id), "review_sha256": record.review_sha256}
+
+
+@router.get("/boards/{board_id}/scenarios/{scenario_id}/rebindings")
+def scenario_rebinding_history(board_id: uuid.UUID, scenario_id: uuid.UUID, current_user: CurrentUser, db: DbSession, limiter: RateLimiterDependency, cursor: Annotated[str | None, Query(max_length=2048)] = None):
+    board = PcbService(db).board_for_owner(board_id, current_user.user_id)
+    if board is None:
+        raise HTTPException(404, "Board not found")
+    read_limit(current_user, limiter)
+    target_rev = db.scalar(select(PcbBoardRevision.revision).select_from(AssistantScenario).join(PcbBoardRevision, PcbBoardRevision.revision_id == AssistantScenario.board_revision_id).where(AssistantScenario.scenario_id == scenario_id, PcbBoardRevision.board_id == board_id))
+    if target_rev is None:
+        raise HTTPException(404, "Scenario not found")
+    binding = {"board_id": str(board_id), "scenario_id": str(scenario_id), "tool": "scenario_rebinding_history"}
+    codec = HistoryCursor(settings.jwt_secret_key)
+    try:
+        boundary = codec.read(cursor, binding)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    query = select(AssistantScenarioRebinding, PcbBoardRevision.revision).join(AssistantScenario, AssistantScenario.scenario_id == AssistantScenarioRebinding.source_scenario_id).join(PcbBoardRevision, PcbBoardRevision.revision_id == AssistantScenario.board_revision_id).where(AssistantScenarioRebinding.target_scenario_id == scenario_id)
+    if boundary:
+        query = query.where(tuple_(AssistantScenarioRebinding.created_at, AssistantScenarioRebinding.rebinding_id) > boundary)
+    rows = db.execute(query.order_by(AssistantScenarioRebinding.created_at, AssistantScenarioRebinding.rebinding_id).limit(21)).all()
+    return {"records": [{"rebinding_id": str(row.rebinding_id), "source_scenario_id": str(row.source_scenario_id), "source_rev": source_rev,
+                         "target_rev": target_rev, "input_sha256": row.input_sha256, "review_sha256": row.review_sha256, "review_version": row.review_version, "created_at": row.created_at.isoformat()} for row, source_rev in rows[:20]],
+            "complete": len(rows) <= 20, "next_cursor": None if len(rows) <= 20 else codec.next(rows[19][0].created_at, rows[19][0].rebinding_id, binding)}
 
 
 class CreateSessionRequest(DcpModel):

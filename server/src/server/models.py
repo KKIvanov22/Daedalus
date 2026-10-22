@@ -346,6 +346,20 @@ class AssistantScenario(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
+class AssistantScenarioRebinding(Base):
+    """Immutable user acknowledgement linking exact inputs across revisions."""
+    __tablename__ = "assistant_scenario_rebindings"
+    __table_args__ = (UniqueConstraint("source_scenario_id", "target_scenario_id", "review_sha256", name="uq_assistant_scenario_rebinding"),)
+    rebinding_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    source_scenario_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("assistant_scenarios.scenario_id", ondelete="CASCADE"), nullable=False, index=True)
+    target_scenario_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("assistant_scenarios.scenario_id", ondelete="CASCADE"), nullable=False, index=True)
+    owner_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False)
+    review_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    review_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    input_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
 class AnalysisArtifact(Base):
     """Immutable compressed solver data, durably staged before private archival."""
     __tablename__ = "analysis_artifacts"
