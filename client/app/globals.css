@@ -1,4 +1,9 @@
-@import "tailwindcss";
+/* Scan UI code only; CAD assets and generated output are not class sources. */
+@import "tailwindcss" source(none);
+@source "./**/*.{ts,tsx}";
+@source "../components/**/*.{ts,tsx}";
+@source "../lib/**/*.{ts,tsx}";
+@source not "../**/*.test.{ts,tsx}";
 
 :root { --page: #f8f9fa; --surface: #ffffff; --surface-muted: #f1f3f4; --ink: #202124; --muted: #5f6368; --line: #dadce0; --accent: #f59e0b; --accent-text: #92400e; --accent-strong: #d97706; --accent-soft: #fff0d2; --danger: #b4233c; --focus-ring: #92400e; --cut: .5rem; --ease: cubic-bezier(.2,.8,.2,1); }
 * { box-sizing: border-box; }
