@@ -17,4 +17,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends ngspice && rm -
 USER appuser
 CMD [".venv/bin/analysis-worker"]
 
+FROM server-base AS document-parser
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends libseccomp2 && rm -rf /var/lib/apt/lists/*
+USER appuser
+
 FROM server-base AS api

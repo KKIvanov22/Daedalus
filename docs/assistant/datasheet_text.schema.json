@@ -1,0 +1,180 @@
+{
+  "$defs": {
+    "ParseSandbox": {
+      "additionalProperties": false,
+      "properties": {
+        "filesystem": {
+          "const": "landlock",
+          "default": "landlock",
+          "title": "Filesystem",
+          "type": "string"
+        },
+        "landlock_abi": {
+          "minimum": 1,
+          "title": "Landlock Abi",
+          "type": "integer"
+        },
+        "syscalls": {
+          "const": "deny_network_process_truncate/1",
+          "default": "deny_network_process_truncate/1",
+          "title": "Syscalls",
+          "type": "string"
+        }
+      },
+      "required": [
+        "landlock_abi"
+      ],
+      "title": "ParseSandbox",
+      "type": "object"
+    },
+    "ParsedPage": {
+      "additionalProperties": false,
+      "properties": {
+        "page": {
+          "maximum": 10000,
+          "minimum": 1,
+          "title": "Page",
+          "type": "integer"
+        },
+        "text": {
+          "maxLength": 200000,
+          "title": "Text",
+          "type": "string"
+        },
+        "text_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Text Sha256",
+          "type": "string"
+        },
+        "text_bytes": {
+          "maximum": 800000,
+          "minimum": 0,
+          "title": "Text Bytes",
+          "type": "integer"
+        },
+        "removed_controls": {
+          "minimum": 0,
+          "title": "Removed Controls",
+          "type": "integer"
+        },
+        "status": {
+          "enum": [
+            "extracted",
+            "no_text"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "page",
+        "text",
+        "text_sha256",
+        "text_bytes",
+        "removed_controls",
+        "status"
+      ],
+      "title": "ParsedPage",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "datasheet_text/1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "pdf_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Pdf Sha256",
+      "type": "string"
+    },
+    "pdf_size_bytes": {
+      "maximum": 33554432,
+      "minimum": 5,
+      "title": "Pdf Size Bytes",
+      "type": "integer"
+    },
+    "parser_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Parser Sha256",
+      "type": "string"
+    },
+    "pypdf_version": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Pypdf Version",
+      "type": "string"
+    },
+    "parsed_at": {
+      "format": "date-time",
+      "title": "Parsed At",
+      "type": "string"
+    },
+    "document_pages": {
+      "maximum": 10000,
+      "minimum": 1,
+      "title": "Document Pages",
+      "type": "integer"
+    },
+    "pages": {
+      "items": {
+        "$ref": "#/$defs/ParsedPage"
+      },
+      "maxItems": 500,
+      "minItems": 1,
+      "title": "Pages",
+      "type": "array"
+    },
+    "status": {
+      "enum": [
+        "extracted",
+        "text_unavailable"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "interpretation": {
+      "const": "unverified_source_text",
+      "default": "unverified_source_text",
+      "title": "Interpretation",
+      "type": "string"
+    },
+    "normalization": {
+      "const": "unicode_controls_removed/1",
+      "default": "unicode_controls_removed/1",
+      "title": "Normalization",
+      "type": "string"
+    },
+    "ocr_performed": {
+      "const": false,
+      "default": false,
+      "title": "Ocr Performed",
+      "type": "boolean"
+    },
+    "layout_reconstructed": {
+      "const": false,
+      "default": false,
+      "title": "Layout Reconstructed",
+      "type": "boolean"
+    },
+    "sandbox": {
+      "$ref": "#/$defs/ParseSandbox"
+    }
+  },
+  "required": [
+    "schema",
+    "pdf_sha256",
+    "pdf_size_bytes",
+    "parser_sha256",
+    "pypdf_version",
+    "parsed_at",
+    "document_pages",
+    "pages",
+    "status",
+    "sandbox"
+  ],
+  "title": "ParsedDocument",
+  "type": "object"
+}

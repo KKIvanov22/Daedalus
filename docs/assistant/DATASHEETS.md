@@ -1,6 +1,6 @@
 # Datasheet retrieval and catalog work
 
-The isolated PDF retrieval boundary, project-owned document job backend and editor document library are implemented. A07 remains open: bounded parsing, reviewed specification versions, catalog search/comparison, model lookup tools and the product's specification review UI still need implementation. Downloaded bytes never become verified component ratings automatically.
+The isolated retrieval boundary, project-owned document jobs, editor document library and separate bounded text-parser boundary are implemented. A07 remains open: durable parsing jobs/page storage/API and review UI, reviewed specification versions, catalog search/comparison and model lookup tools. See `PARSING.md` for the parser's kernel/resource controls and unverified page-text schema. Downloaded bytes never become verified component ratings automatically.
 
 ## Source policy
 
@@ -16,7 +16,7 @@ Source policy is an operator trust decision. Host/prefix approval must identify 
 
 `fetch_document(source, url, limits=..., check=...)` requires Linux and starts an isolated Python child process group with a fixed environment containing no provider, database, authentication, object-store or proxy credentials. Interpreter isolation and disabled bytecode writes prevent environment Python settings and cache writes from changing execution. The caller's async `check` runs before execution, during process polling and before accepting results. Cancellation and timeout terminate, kill if necessary, and reap the child before temporary files disappear.
 
-The child applies address-space, CPU, output-file and descriptor limits. The parent enforces the overall wall deadline, including DNS and TLS. Socket timeouts independently bound individual operations. The `document-worker` Compose service runs the controller as nonroot with read-only root, dropped capabilities, bounded memory/CPU/PIDs/tmpfs and public egress; the standalone verifier below uses those controls too. No PDF parser or embedded document code is executed in this batch.
+The child applies address-space, CPU, output-file and descriptor limits. The parent enforces the overall wall deadline, including DNS and TLS. Socket timeouts independently bound individual operations. The `document-worker` Compose service runs the controller as nonroot with read-only root, dropped capabilities, bounded memory/CPU/PIDs/tmpfs and public egress; the standalone verifier below uses those controls too. The retrieval child does not parse PDF structure. The separate parser boundary in `PARSING.md` does not execute embedded PDF code or grant source text engineering trust.
 
 | Limit | Default | Allowed range |
 | --- | --- | --- |
