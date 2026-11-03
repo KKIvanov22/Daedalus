@@ -104,6 +104,29 @@ services:
     stop_grace_period: 20s
     restart: unless-stopped
 
+  document-worker:
+    build:
+      context: ./server
+    env_file:
+      - path: ./server/.env
+        format: raw
+    environment:
+      REDIS_URL: redis://redis:6379/0
+    command: [".venv/bin/document-worker"]
+    depends_on:
+      api:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=64m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 32
+    mem_limit: 512m
+    cpus: 1
+    stop_grace_period: 20s
+    restart: unless-stopped
+
   assistant-retention-worker:
     build:
       context: ./server

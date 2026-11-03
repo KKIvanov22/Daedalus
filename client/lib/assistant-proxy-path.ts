@@ -1,6 +1,13 @@
 const uuid = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
-const reads = [new RegExp(`^sessions/${uuid}(?:/retention)?$`), new RegExp(`^sessions/${uuid}/events$`), new RegExp(`^sessions/${uuid}/messages/${uuid}/evidence$`), new RegExp(`^boards/${uuid}/sessions$`), new RegExp(`^boards/${uuid}/scenarios(?:/${uuid}(?:/rebindings)?)?$`), new RegExp(`^boards/${uuid}/analyses$`), new RegExp(`^analyses/${uuid}(?:/(?:events|artifact))?$`), /^capabilities$/];
-const writes = [/^sessions$/, new RegExp(`^sessions/${uuid}/(?:messages|cancel|consent|retention|delete)$`), new RegExp(`^boards/${uuid}/(?:context|tools|scenarios|analyses)$`), new RegExp(`^boards/${uuid}/scenarios/${uuid}/rebind(?:/preview)?$`), new RegExp(`^analyses/${uuid}/(?:cancel|window)$`)];
+const reads = [new RegExp(`^sessions/${uuid}(?:/retention)?$`), new RegExp(`^sessions/${uuid}/events$`), new RegExp(`^sessions/${uuid}/messages/${uuid}/evidence$`), new RegExp(`^boards/${uuid}/sessions$`), new RegExp(`^boards/${uuid}/scenarios(?:/${uuid}(?:/rebindings)?)?$`), new RegExp(`^boards/${uuid}/(?:analyses|documents|document-sources)$`), new RegExp(`^analyses/${uuid}(?:/(?:events|artifact))?$`), new RegExp(`^documents/${uuid}(?:/(?:events|artifact))?$`), /^capabilities$/];
+const writes = [/^sessions$/, new RegExp(`^sessions/${uuid}/(?:messages|cancel|consent|retention|delete)$`), new RegExp(`^boards/${uuid}/(?:context|tools|scenarios|analyses|documents)$`), new RegExp(`^boards/${uuid}/scenarios/${uuid}/rebind(?:/preview)?$`), new RegExp(`^analyses/${uuid}/(?:cancel|window)$`), new RegExp(`^documents/${uuid}/cancel$`)];
+
+export function assistantArtifact(parts: string[]): { contentType: string; filename: string } | null {
+  const path = parts.join("/");
+  if (new RegExp(`^analyses/${uuid}/artifact$`).test(path)) return { contentType: "application/gzip", filename: `analysis-${parts[1]}.json.gz` };
+  if (new RegExp(`^documents/${uuid}/artifact$`).test(path)) return { contentType: "application/pdf", filename: `datasheet-${parts[1]}.pdf` };
+  return null;
+}
 
 /** Large explicit model sets have a separate budget; chat/read bodies stay small. */
 export function assistantRequestBodyLimit(parts: string[]): number {

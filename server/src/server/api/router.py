@@ -8,6 +8,7 @@ from server.api.routers.project_files import router as project_files_router
 from server.api.routers.pcb import router as pcb_router
 from server.api.routers.assistant import router as assistant_router
 from server.api.routers.analyses import router as analyses_router
+from server.api.routers.documents import router as documents_router
 
 api_router = APIRouter()
 api_router.include_router(auth_router)
@@ -16,3 +17,4 @@ api_router.include_router(project_files_router)
 api_router.include_router(pcb_router)
 api_router.include_router(assistant_router)
 api_router.include_router(analyses_router)
+api_router.include_router(documents_router)

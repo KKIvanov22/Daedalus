@@ -1,11 +1,25 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assistantEventStream, assistantProxyPath, assistantRequestBodyLimit } from "./assistant-proxy-path.ts";
+import { assistantArtifact, assistantEventStream, assistantProxyPath, assistantRequestBodyLimit } from "./assistant-proxy-path.ts";
 import { consumeAssistantEvents } from "./assistant-events.ts";
 import { mergeAssistantMessages } from "./assistant-state.ts";
 import type { AssistantEvent, AssistantMessage } from "./assistant-contracts.ts";
 
 const id = "12345678-1234-1234-1234-123456789012";
+
+test("document gateway exposes exact authenticated routes and preserves private PDF type", () => {
+  for (const suffix of ["documents", "document-sources"]) assert.equal(assistantProxyPath(["boards", id, suffix], "GET", new URLSearchParams()), `/assistant/boards/${id}/${suffix}`);
+  assert.equal(assistantProxyPath(["boards", id, "documents"], "POST", new URLSearchParams()), `/assistant/boards/${id}/documents`);
+  for (const suffix of [[], ["events"], ["artifact"]]) assert.equal(assistantProxyPath(["documents", id, ...suffix], "GET", new URLSearchParams()), `/assistant/documents/${id}${suffix.length ? "/"+suffix[0] : ""}`);
+  assert.equal(assistantProxyPath(["documents", id, "cancel"], "POST", new URLSearchParams()), `/assistant/documents/${id}/cancel`);
+  assert.equal(assistantProxyPath(["boards", id, "document-sources"], "POST", new URLSearchParams()), null);
+  assert.equal(assistantProxyPath(["documents", id, "artifact"], "POST", new URLSearchParams()), null);
+  assert.deepEqual(assistantArtifact(["documents", id, "artifact"]), { contentType: "application/pdf", filename: `datasheet-${id}.pdf` });
+  assert.equal(assistantArtifact(["documents", "../secret", "artifact"]), null);
+  assert.deepEqual(assistantArtifact(["analyses", id, "artifact"]), { contentType: "application/gzip", filename: `analysis-${id}.json.gz` });
+  assert.equal(assistantEventStream(["documents", id, "events"]), false);
+  assert.equal(assistantRequestBodyLimit(["boards", id, "documents"]), 128*1024);
+});
 
 test("assistant gateway rejects path traversal, arbitrary endpoints and unsupported methods", () => {
   for (const parts of [["..", "auth"], ["sessions", id, "..", "..", "auth"], ["sessions", "not-an-id"], ["http:", "evil.example"], ["settings"]]) assert.equal(assistantProxyPath(parts, "GET", new URLSearchParams()), null);

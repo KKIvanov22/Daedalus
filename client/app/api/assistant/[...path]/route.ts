@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { apiError, assertSameOrigin, readJsonObject } from "@/lib/http";
 import { authorizedBackendFetch } from "@/lib/session";
-import { assistantEventStream, assistantProxyPath, assistantRequestBodyLimit } from "@/lib/assistant-proxy-path";
+import { assistantArtifact, assistantEventStream, assistantProxyPath, assistantRequestBodyLimit } from "@/lib/assistant-proxy-path";
 
 export const dynamic = "force-dynamic";
 
@@ -13,8 +13,8 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
   const sessionResponse = NextResponse.json({});
   try {
     const stream = request.method === "GET" && assistantEventStream(path);
-    const download = request.method === "GET" && path.at(-1) === "artifact";
-    const headers = new Headers({ Accept: stream ? "text/event-stream" : "application/json" });
+    const download = request.method === "GET" ? assistantArtifact(path) : null;
+    const headers = new Headers({ Accept: stream ? "text/event-stream" : download?.contentType ?? "application/json" });
     const lastId = request.headers.get("last-event-id");
     if (stream && lastId) headers.set("Last-Event-ID", lastId);
     let body: string | undefined;
@@ -26,10 +26,13 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
     const responseHeaders = new Headers(sessionResponse.headers);
     responseHeaders.set("Cache-Control", "no-store");
     if (stream || download) {
-      responseHeaders.set("Content-Type", stream ? "text/event-stream" : "application/gzip");
+      responseHeaders.set("Content-Type", stream ? "text/event-stream" : download!.contentType);
       if (stream) responseHeaders.set("X-Accel-Buffering", "no");
       if (download) {
-        responseHeaders.set("Content-Disposition", `attachment; filename="analysis-${path[1]}.json.gz"`);
+        responseHeaders.set("Content-Disposition", `attachment; filename="${download.filename}"`);
+        responseHeaders.set("X-Content-Type-Options", "nosniff");
+        const etag = upstream.headers.get("etag");
+        if (etag && /^"[0-9a-f]{64}"$/.test(etag)) responseHeaders.set("ETag", etag);
         const length = upstream.headers.get("content-length");
         if (length) responseHeaders.set("Content-Length", length);
       }

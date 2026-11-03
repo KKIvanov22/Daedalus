@@ -448,3 +448,68 @@ class AnalysisDailyUsage(Base):
     day: Mapped[date] = mapped_column(Date, primary_key=True)
     used_seconds: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
     reserved_seconds: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
+
+
+class DatasheetJob(Base):
+    """Project-owned immutable retrieval input/result with a private outbox."""
+    __tablename__ = "datasheet_jobs"
+    __table_args__ = (
+        UniqueConstraint("owner_user_id", "client_request_id", name="uq_datasheet_request"),
+        CheckConstraint("status IN ('pending','running','completed','failed','cancelled')", name="ck_datasheet_status"),
+        CheckConstraint("reserved_bytes >= 0 AND size_bytes >= 0 AND attempts >= 0 AND event_sequence >= 0 AND archive_attempts >= 0", name="ck_datasheet_nonnegative"),
+        CheckConstraint("(status IN ('pending','running') AND reserved_bytes > 0) OR (status NOT IN ('pending','running') AND reserved_bytes = 0)", name="ck_datasheet_reservation"),
+        CheckConstraint("status != 'completed' OR (size_bytes > 0 AND sha256 IS NOT NULL AND object_key IS NOT NULL)", name="ck_datasheet_completion"),
+        CheckConstraint("storage_status IN ('pending','processing','uploaded','failed')", name="ck_datasheet_storage_status"),
+        Index("ix_datasheet_project_history", "project_id", "created_at", "document_id"),
+        Index("ix_datasheet_owner_status", "owner_user_id", "status"),
+        Index("ix_datasheet_due", "status", "created_at"),
+        Index("ix_datasheet_archive", "storage_status", "archive_available_at"),
+    )
+    document_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("projects.project_id", ondelete="CASCADE"), nullable=False)
+    owner_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False)
+    client_request_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_snapshot: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    source_policy_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    url: Mapped[str] = mapped_column(Text, nullable=False)
+    limits: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="pending")
+    cancel_requested: Mapped[bool] = mapped_column(nullable=False, server_default="false")
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    event_sequence: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
+    reserved_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
+    size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
+    sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    receipt: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    pending_payload: Mapped[bytes | None] = mapped_column(nullable=True, deferred=True)
+    object_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    storage_status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="pending")
+    storage_error: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    archive_attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    archive_locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    archive_available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class DatasheetEvent(Base):
+    __tablename__ = "datasheet_events"
+    document_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("datasheet_jobs.document_id", ondelete="CASCADE"), primary_key=True)
+    sequence: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    event_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class DatasheetDailyUsage(Base):
+    __tablename__ = "datasheet_daily_usage"
+    __table_args__ = (CheckConstraint("requests >= 0", name="ck_datasheet_daily_nonnegative"),)
+    scope: Mapped[str] = mapped_column(String(16), primary_key=True)
+    scope_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    requests: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
