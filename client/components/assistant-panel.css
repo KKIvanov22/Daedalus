@@ -61,6 +61,15 @@
 .pcb-assistant-evidence-dialog pre { background:#0b1712; font-size:.75rem; max-width:100%; overflow:auto; padding:.8rem; white-space:pre-wrap; word-break:break-word; }
 .pcb-assistant-engineering-tools { display:flex; flex:none; flex-wrap:wrap; gap:.4rem; }
 .pcb-analysis-dialog { width:min(76rem,calc(100% - 2rem)); }
+.pcb-document-controls { display:flex; flex-wrap:wrap; gap:.5rem; }
+.pcb-document-list { display:grid; gap:.6rem; list-style:none; padding:0; }
+.pcb-document-list li { border:1px solid #49685b; display:grid; gap:.35rem; min-width:0; overflow-wrap:anywhere; padding:.7rem; }
+.pcb-document-list .pcb-tool { justify-self:start; max-width:100%; overflow-wrap:anywhere; text-align:left; }
+.pcb-document-list [aria-pressed="true"] { outline:2px solid #b6e9c3; outline-offset:2px; }
+.pcb-document-facts { display:grid; gap:.35rem .8rem; grid-template-columns:minmax(8rem,auto) minmax(0,1fr); }
+.pcb-document-facts dt { color:#c3dacb; }
+.pcb-document-facts dd { margin:0; }
+@media (max-width:600px) { .pcb-document-facts { grid-template-columns:minmax(0,1fr); } .pcb-document-facts dd { margin:0 0 .6rem; } }
 .pcb-analysis-dialog>button { float:none; }
 .pcb-analysis-dialog>button:first-child { float:right; }
 .pcb-analysis-dialog h3 { margin:1.25rem 0 .7rem; }

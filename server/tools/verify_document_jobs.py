@@ -60,11 +60,22 @@ def verify_private_archive(document_id):
     return {"anonymous_s3_api_read": "rejected", "bucket_domains": privacy}
 
 
+def browser_check(root, fixture, *, library=False):
+    allowed = {"PATH", "SYSTEMROOT", "WINDIR", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP", "HOME", "HOMEDRIVE", "HOMEPATH", "PROGRAMFILES", "PROGRAMFILES(X86)"}
+    env = {key: value for key, value in os.environ.items() if key.upper() in allowed}
+    name = "document-library-"+fixture["phase"] if library else "document-gateway"
+    env.update({"PCB_E2E_DOCUMENT_LIBRARY" if library else "PCB_E2E_DOCUMENT_GATEWAY": json.dumps(fixture), "PLAYWRIGHT_JSON_OUTPUT_NAME": f"test-results/{name}-report.json"})
+    node = shutil.which("node")
+    assert node, "Node and Chrome are required"
+    subprocess.run([node, "node_modules/@playwright/test/cli.js", "test", "e2e/assistant-document-library.spec.ts" if library else "e2e/assistant-document-gateway.spec.ts", "--workers=1", f"--output=test-results/{name}-runtime", "--reporter=line,json"], cwd=root/"client", env=env, check=True, timeout=210)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-id", required=True)
     parser.add_argument("--url", required=True)
     parser.add_argument("--browser", action="store_true")
+    parser.add_argument("--browser-library", action="store_true", help="Verify queued cancellation/retry and real PDF retrieval through the product UI")
     parser.add_argument("--require-private-bucket", action="store_true", help="Fail unless authoritative public-domain settings are verified disabled")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
@@ -210,6 +221,8 @@ def main():
                 assert error.status_code == 429 and error.detail["code"] == "document_daily_request_limit"; db.rollback()
             else:
                 raise AssertionError("The accepted-request daily cap was ignored")
+        if args.browser_library:
+            browser_check(root, {"board_id": board_id, "project_id": project_id, "source_id": args.source_id, "url": args.url, "email": email, "password": password, "phase": "queued"}, library=True)
     finally:
         try:
             for token, user_id in ((owner, uid), (foreign, fid)):
@@ -259,13 +272,10 @@ def main():
     if args.require_private_bucket:
         assert privacy["bucket_domains"]["status"] == "public_domains_disabled", "Bucket public-domain settings remain unverified"
     if args.browser:
-        allowed = {"PATH", "SYSTEMROOT", "WINDIR", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP", "HOME", "HOMEDRIVE", "HOMEPATH", "PROGRAMFILES", "PROGRAMFILES(X86)"}
-        env = {key: value for key, value in os.environ.items() if key.upper() in allowed}
-        env.update(PCB_E2E_DOCUMENT_GATEWAY=json.dumps({"board_id": board_id, "project_id": project_id, "document_id": document_id, "sha256": receipt["sha256"], "size_bytes": receipt["size_bytes"], "source_id": args.source_id, "email": email, "password": password}), PLAYWRIGHT_JSON_OUTPUT_NAME="test-results/document-gateway-report.json")
-        node = shutil.which("node")
-        assert node, "Node and Chrome are required"
-        subprocess.run([node, "node_modules/@playwright/test/cli.js", "test", "e2e/assistant-document-gateway.spec.ts", "--workers=1", "--output=test-results/document-gateway-runtime", "--reporter=line,json"], cwd=root/"client", env=env, check=True, timeout=120)
-    print(json.dumps({"verification": "passed", "board_id": board_id, "project_id": project_id, "document_id": document_id, "size_bytes": receipt["size_bytes"], "sha256": receipt["sha256"], "storage_status": actual["storage_status"], "privacy": privacy, "browser_gateway": args.browser, "inference_used": False}, indent=2))
+        browser_check(root, {"board_id": board_id, "project_id": project_id, "document_id": document_id, "sha256": receipt["sha256"], "size_bytes": receipt["size_bytes"], "source_id": args.source_id, "email": email, "password": password})
+    if args.browser_library:
+        browser_check(root, {"board_id": board_id, "project_id": project_id, "source_id": args.source_id, "url": args.url, "email": email, "password": password, "phase": "completed"}, library=True)
+    print(json.dumps({"verification": "passed", "board_id": board_id, "project_id": project_id, "document_id": document_id, "size_bytes": receipt["size_bytes"], "sha256": receipt["sha256"], "storage_status": actual["storage_status"], "privacy": privacy, "browser_gateway": args.browser, "browser_library": args.browser_library, "inference_used": False}, indent=2))
 
 
 if __name__ == "__main__":
