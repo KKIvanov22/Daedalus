@@ -513,3 +513,79 @@ class DatasheetDailyUsage(Base):
     scope_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     day: Mapped[date] = mapped_column(Date, primary_key=True)
     requests: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
+
+
+class DatasheetParseJob(Base):
+    __tablename__ = "datasheet_parse_jobs"
+    __table_args__ = (
+        UniqueConstraint("owner_user_id", "client_request_id", name="uq_datasheet_parse_request"),
+        CheckConstraint("status IN ('pending','running','completed','failed','cancelled')", name="ck_datasheet_parse_status"),
+        CheckConstraint("reserved_bytes >= 0 AND stored_bytes >= 0 AND attempts >= 0 AND event_sequence >= 0", name="ck_datasheet_parse_nonnegative"),
+        CheckConstraint("(status IN ('pending','running') AND reserved_bytes > 0) OR (status NOT IN ('pending','running') AND reserved_bytes = 0)", name="ck_datasheet_parse_reservation"),
+        CheckConstraint("status != 'completed' OR (stored_bytes > 0 AND result_sha256 IS NOT NULL)", name="ck_datasheet_parse_completion"),
+        CheckConstraint("pdf_size_bytes >= 5 AND read_seconds > 0", name="ck_datasheet_parse_input"),
+        Index("ix_datasheet_parse_history", "document_id", "created_at", "parse_id"),
+        Index("ix_datasheet_parse_owner_status", "owner_user_id", "status"),
+        Index("ix_datasheet_parse_project_status", "project_id", "status"),
+        Index("ix_datasheet_parse_due", "status", "created_at"),
+    )
+    parse_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    document_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("datasheet_jobs.document_id", ondelete="CASCADE"), nullable=False)
+    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("projects.project_id", ondelete="CASCADE"), nullable=False)
+    owner_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False)
+    client_request_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    pdf_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    pdf_size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    parser_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    limits: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    selection: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    read_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="pending")
+    cancel_requested: Mapped[bool] = mapped_column(nullable=False, server_default="false")
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    event_sequence: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
+    reserved_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
+    stored_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
+    result_sha256: Mapped[str | None] = mapped_column(String(64))
+    summary: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    error_code: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DatasheetParsedPage(Base):
+    __tablename__ = "datasheet_parsed_pages"
+    __table_args__ = (
+        CheckConstraint("page >= 1 AND text_bytes >= 0 AND text_chars >= 0 AND removed_controls >= 0", name="ck_datasheet_page_bounds"),
+        CheckConstraint("status IN ('extracted','no_text')", name="ck_datasheet_page_status"),
+        CheckConstraint("text_chars = char_length(text) AND text_bytes = octet_length(text)", name="ck_datasheet_page_size"),
+    )
+    parse_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("datasheet_parse_jobs.parse_id", ondelete="CASCADE"), primary_key=True)
+    page: Mapped[int] = mapped_column(Integer, primary_key=True)
+    text: Mapped[str] = mapped_column(Text, nullable=False, deferred=True)
+    text_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    text_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    text_chars: Mapped[int] = mapped_column(Integer, nullable=False)
+    removed_controls: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+
+
+class DatasheetParseEvent(Base):
+    __tablename__ = "datasheet_parse_events"
+    parse_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("datasheet_parse_jobs.parse_id", ondelete="CASCADE"), primary_key=True)
+    sequence: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    event_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class DatasheetParseDailyUsage(Base):
+    __tablename__ = "datasheet_parse_daily_usage"
+    __table_args__ = (CheckConstraint("requests >= 0", name="ck_datasheet_parse_daily_nonnegative"),)
+    scope: Mapped[str] = mapped_column(String(16), primary_key=True)
+    scope_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    requests: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")

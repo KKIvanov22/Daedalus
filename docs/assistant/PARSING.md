@@ -1,6 +1,6 @@
 # Bounded PDF source text
 
-The Linux parser boundary and `datasheet_text/1` schema are implemented. Durable project-owned parse jobs, their quotas/storage/API, page review UI, reviewed specification versions and catalog/model tools remain A07 work. Retrieval receipts retain their original `unparsed` status; parsing creates a separate record and never changes the downloaded PDF or grants engineering authority.
+The Linux parser boundary, `datasheet_text/1` schema, durable project-owned parse jobs and editor page review are implemented. Reviewed specification versions and catalog/model tools remain A07 work. Retrieval receipts retain their original `unparsed` status; parsing creates a separate record and never changes the downloaded PDF or grants engineering authority.
 
 `parse_document(body, limits=..., selection=..., check=...)` accepts exact PDF bytes. Omitted selection requests every page within the limits; an explicit selection requires unique, increasing, one-based page numbers. The total document page count and selected page numbers are retained independently. Output status describes selected pages, not unexamined pages. Exceeded limits fail explicitly without truncating partial text into a successful result.
 
@@ -44,4 +44,31 @@ Policy/URL are explicit QA input, never an implicit vendor or catalog seed. The 
 
 An actual parser child is cancelled and inspected for credential exclusion. A declared process fault starts a real child ignoring SIGTERM; the wall deadline must kill and reap it. No PDF result or model answer is substituted. `--smoke` runs only controls and permits `--network none`; it does not count as a manufacturer retrieval test. Result identities are recorded in `TICKETS.md`.
 
-Before A07 closes, connect this boundary to durable owned parse admission/attempt fencing, bounded page storage/read APIs and the document UI, then implement append-only reviewed source-backed part attributes, comparison/search and model tools with real workflows. Text extraction alone cannot satisfy verified-specification lookup.
+## Durable jobs and page review
+
+Migration `20261107_0023` adds owned jobs, ordered audit events, deferred page text and independent accepted-request daily counters; `20261107_0024` indexes project capacity accounting. Run migrations before starting `document-parse-worker`. Admission locks user/project/source in a consistent order, snapshots immutable PDF identity, parser fingerprint and budgets, and reserves maximum serialized output bytes. Identical client UUID/input retries reuse the original job; changed input conflicts. Concurrency, daily admission and retained-plus-reserved JSON bytes are checked atomically. JSON byte quotas bound logical output, not PostgreSQL physical/index overhead; provision database capacity separately. Failed and cancelled jobs release reservations. Deleting a project cannot reset its user's daily admission count.
+
+SQL is authoritative; Redis wakes the controller. Claiming checks current ownership, source identity, parser code and current limits against saved limits. Leases and attempt fences discard stale output. Lost leases fail explicitly; a new extraction requires a new request rather than silently repeating work. Successful publication validates the complete result again and atomically saves all page rows, metadata, canonical result SHA-256 and serialized size. Summary metadata uses `text_schema`; only a full record is a `datasheet_text/1` document.
+
+The controller has database/queue/storage configuration only, without model or signing credentials. A separate bounded S3 read child receives only storage configuration, verifies exact bytes and can be terminated on cancellation/deadline. Prefer optional read-only `ASSISTANT_PARSE_S3_*` credentials and a scoped `ASSISTANT_PARSE_DATABASE_URL` role; absent overrides use existing deployment identities. The parsing child receives none of those credentials. Missing/corrupt retained objects are recorded on the source without erasing its original receipt. The Compose service drops capabilities, uses a read-only root and bounded temporary storage, CPU, memory and PIDs. `pcb:document-parses:heartbeat` reports controller/database-poll freshness and parser identity.
+
+Authenticated owned routes:
+
+- `POST /assistant/documents/{document_id}/parses`: `client_request_id` UUID and optional ordered unique `pages`; returns the durable job.
+- `GET /assistant/documents/{document_id}/parses`: bounded metadata history with an owned `before` cursor and advertised selection limits.
+- `GET /assistant/document-parses/{parse_id}` and `POST .../cancel`: inspect or request cancellation.
+- `GET .../events?after=0&limit=50`: replay ordered audit events.
+- `GET .../pages?after=0&limit=20`: completed page metadata without loading text, at most 50 rows.
+- `GET .../pages/{page}?offset=0&limit=8000`: at most 16,000 Unicode codepoints, exact window/page/source hashes and next offset. Offset past the page returns 416; unfinished results return 409.
+
+Read/write rate limits fail closed if shared Redis is unavailable. The closed browser gateway exposes these exact paths/methods. The document library supports all/selected-page extraction, saved request retry after lost delivery, cancellation, history, audit, paginated page indexes and bounded text windows. Text is escaped, explicitly unverified and checked against its window identity before display. Page changes abort stale requests. Refresh/reload reads durable records without creating jobs.
+
+From `server`, run the actual archive/controller/API/browser verifier against an explicitly approved publisher route:
+
+```powershell
+.venv/Scripts/python.exe tools/verify_parse_jobs.py --source-id texas_instruments --url https://www.ti.com/lit/ds/symlink/lm317.pdf --browser
+```
+
+It refuses to pause an active parser workload, creates fresh owned QA records and restores the initially idle controller in `finally`. Lifecycle faults are explicit; PDF and extracted text come from the actual private archive and sandboxed worker. Browser probes alter response delivery only, leaving stored source/result bytes intact. No inference is used or specification marked verified.
+
+Before A07 closes, implement append-only reviewed source-backed part attributes, comparison/search and model tools with real workflows. Text extraction alone cannot satisfy verified-specification lookup.

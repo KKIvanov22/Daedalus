@@ -2,6 +2,10 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { documentActive, documentApi, type DocumentEvent, type DocumentJob, type DocumentPage, type DocumentReceipt, type DocumentRegistry } from "@/lib/assistant-document-api";
+import type { ParseIntent, ParseIntents } from "@/lib/assistant-parse-api";
+import dynamic from "next/dynamic";
+
+const DocumentParses = dynamic(() => import("./assistant-document-parses").then(module => module.AssistantDocumentParses), { ssr: false });
 
 const message = (cause: unknown) => cause instanceof Error ? cause.message : "Unable to read the document library.";
 const time = (value: string) => new Date(value).toLocaleString();
@@ -14,6 +18,10 @@ const wait = (signal: AbortSignal) => new Promise<void>(resolve => {
 
 export function AssistantDocumentLibrary({ boardId, open, onClose }: { boardId: string; open: boolean; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [parseIntents, setParseIntents] = useState<ParseIntents>(() => new Map());
+  function saveParseIntent(documentId: string, intent: ParseIntent | null) {
+    setParseIntents(current => { const updated = new Map(current); if (intent) updated.set(documentId, intent); else updated.delete(documentId); return updated; });
+  }
   const [registry, setRegistry] = useState<DocumentRegistry | null>(null);
   const [sourceId, setSourceId] = useState("");
   const [url, setUrl] = useState("");
@@ -111,11 +119,11 @@ export function AssistantDocumentLibrary({ boardId, open, onClose }: { boardId: 
         <span>{job.source_id} · {job.status}{documentActive(job) && job.cancel_requested ? " · cancellation requested" : ""} · {time(job.created_at)}</span><span>{job.url}</span>
       </li>)}</ul>
     </section>
-    {open && selected ? <DocumentDetail key={selected} id={selected} onChanged={() => setRefresh(value => value + 1)} /> : null}
+    {open && selected ? <DocumentDetail key={selected} id={selected} parseIntents={parseIntents} saveParseIntent={saveParseIntent} onChanged={() => setRefresh(value => value + 1)} /> : null}
   </dialog>;
 }
 
-function DocumentDetail({ id, onChanged }: { id: string; onChanged: () => void }) {
+function DocumentDetail({ id, parseIntents, saveParseIntent, onChanged }: { id: string; parseIntents: ParseIntents; saveParseIntent: (documentId: string, intent: ParseIntent | null) => void; onChanged: () => void }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const [job, setJob] = useState<DocumentJob | null>(null);
   const [error, setError] = useState("");
@@ -202,6 +210,7 @@ function DocumentDetail({ id, onChanged }: { id: string; onChanged: () => void }
       </dl></details> : null}
       <h4>Retrieval audit</h4><button type="button" className="pcb-tool" disabled={auditLoading || audit?.complete} onClick={() => void loadAudit()}>{auditLoading ? "Loading audit…" : audit ? "More audit events" : "Load audit events"}</button>
       {audit ? <ol>{audit.events.map(event => <li key={event.sequence}>#{event.sequence} · {event.type.replaceAll("_", " ")} · {time(event.created_at)}</li>)}</ol> : null}
+      {job.status === "completed" ? <DocumentParses documentId={id} available={job.artifact_available} intents={parseIntents} saveIntent={saveParseIntent} /> : null}
     </>}
   </section>;
 }

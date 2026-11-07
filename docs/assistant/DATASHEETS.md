@@ -1,6 +1,6 @@
 # Datasheet retrieval and catalog work
 
-The isolated retrieval boundary, project-owned document jobs, editor document library and separate bounded text-parser boundary are implemented. A07 remains open: durable parsing jobs/page storage/API and review UI, reviewed specification versions, catalog search/comparison and model lookup tools. See `PARSING.md` for the parser's kernel/resource controls and unverified page-text schema. Downloaded bytes never become verified component ratings automatically.
+The isolated retrieval boundary, project-owned document and parse jobs, bounded page storage/API and editor document/page review are implemented. A07 remains open: reviewed specification versions, catalog search/comparison and model lookup tools. See `PARSING.md` for the parser's kernel/resource controls, job lifecycle and unverified page-text schema. Downloaded bytes never become verified component ratings automatically.
 
 ## Source policy
 

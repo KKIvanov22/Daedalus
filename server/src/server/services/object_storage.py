@@ -1,13 +1,12 @@
 """Provider-neutral object storage boundary backed by the standard S3 API."""
 
 from dataclasses import dataclass
+import os
 from typing import Protocol
 
 import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError, BotoCoreError
-
-from server.core.config import settings
 
 
 class ObjectStorageError(Exception):
@@ -20,6 +19,27 @@ class ObjectNotFoundError(ObjectStorageError):
 
 class ObjectReadBudgetError(ObjectStorageError):
     pass
+
+
+@dataclass(frozen=True)
+class S3StorageSettings:
+    """Storage-only configuration for controllers without signing credentials."""
+    s3_bucket: str | None
+    s3_access_key_id: str | None
+    s3_secret_access_key: str | None
+    s3_endpoint_url: str | None = None
+    s3_region: str = "auto"
+    s3_addressing_style: str = "virtual"
+    s3_presigned_url_seconds: int = 300
+
+    def require_s3(self):
+        if not all((self.s3_bucket, self.s3_access_key_id, self.s3_secret_access_key)) or self.s3_addressing_style not in {"path", "virtual"}:
+            raise RuntimeError("Configure valid storage credentials and addressing style")
+
+    @classmethod
+    def from_environment(cls):
+        return cls(**{name: os.environ.get(name.upper()) or None for name in ("s3_bucket", "s3_access_key_id", "s3_secret_access_key", "s3_endpoint_url")},
+                   s3_region=os.environ.get("S3_REGION", "auto"), s3_addressing_style=os.environ.get("S3_ADDRESSING_STYLE", "virtual"))
 
 
 @dataclass(frozen=True)
@@ -41,16 +61,21 @@ class ObjectStorage(Protocol):
 class S3ObjectStorage:
     """Works with AWS S3, Cloudflare R2, and other standard S3-compatible APIs."""
 
-    def __init__(self) -> None:
+    def __init__(self, configuration=None, *, read_timeout=30, max_attempts=3) -> None:
+        if configuration is None:
+            from server.core.config import settings
+        else:
+            settings = configuration
         settings.require_s3()
         self.bucket = settings.s3_bucket
+        self._presigned_url_seconds = settings.s3_presigned_url_seconds
         self._client = boto3.client(
             "s3",
             region_name=settings.s3_region,
             endpoint_url=settings.s3_endpoint_url,
             aws_access_key_id=settings.s3_access_key_id,
             aws_secret_access_key=settings.s3_secret_access_key,
-            config=Config(s3={"addressing_style": settings.s3_addressing_style}, retries={"max_attempts": 3, "mode": "standard"}, connect_timeout=5, read_timeout=30),
+            config=Config(s3={"addressing_style": settings.s3_addressing_style}, retries={"max_attempts": max_attempts, "mode": "standard"}, connect_timeout=5, read_timeout=read_timeout),
         )
 
     def create_upload_url(self, *, key: str, content_type: str, size_bytes: int) -> str:
@@ -58,7 +83,7 @@ class S3ObjectStorage:
             return self._client.generate_presigned_url(
                 "put_object",
                 Params={"Bucket": self.bucket, "Key": key, "ContentType": content_type, "ContentLength": size_bytes},
-                ExpiresIn=settings.s3_presigned_url_seconds,
+                ExpiresIn=self._presigned_url_seconds,
                 HttpMethod="PUT",
             )
         except (BotoCoreError, ClientError) as error:
@@ -98,7 +123,7 @@ class S3ObjectStorage:
         try:
             return self._client.generate_presigned_url(
                 "get_object", Params={"Bucket": self.bucket, "Key": key},
-                ExpiresIn=settings.s3_presigned_url_seconds, HttpMethod="GET",
+                ExpiresIn=self._presigned_url_seconds, HttpMethod="GET",
             )
         except (BotoCoreError, ClientError) as error:
             raise ObjectStorageError("Could not create download URL") from error
