@@ -31,7 +31,7 @@ Only HTTP 200 with one `application/pdf` content type and an actual `%PDF-` pref
 
 The result contains exact bytes and a `datasheet_fetch/1` receipt, published in `datasheet_fetch.schema.json`. It records source ID/policy digest, fetcher-source digest, original/final URLs, redirects, UTC fetch time, SHA-256, byte count, PDF content type, public peer and bounded unambiguous ETag/Last-Modified metadata. Its only status is `unparsed`. The controller validates the receipt and rechecks the byte hash, source policy, URLs, size and fetcher digest before returning. Text/metadata remain untrusted data, never system instructions or a source of mutation authority.
 
-The future catalog must bind reviewed values to this exact document hash, document revision/page/section, manufacturer and exact MPN/package identity. It must retain units, typical versus guaranteed versus absolute-maximum semantics and operating conditions; missing or ambiguous fields stay explicit. Successful retrieval alone cannot satisfy `get_component_specs` or prove a thermal/electrical limit.
+The catalog contracts and owned source binder in `SPECIFICATIONS.md` bind review input to this exact document hash, document revision/page/section, manufacturer and exact MPN/package identity. They preserve units, typical versus guaranteed versus absolute-maximum semantics and operating conditions; missing or ambiguous fields stay explicit. Durable catalog publication, human review API/UI and model tools remain pending. Successful retrieval alone cannot satisfy `get_component_specs` or prove a thermal/electrical limit.
 
 ## Durable project library
 

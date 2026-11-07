@@ -1,0 +1,737 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daedalus.local/schemas/component_spec_review/1",
+  "$defs": {
+    "Citation": {
+      "additionalProperties": false,
+      "properties": {
+        "document_id": {
+          "format": "uuid",
+          "title": "Document Id",
+          "type": "string"
+        },
+        "location": {
+          "discriminator": {
+            "mapping": {
+              "parsed_text": "#/$defs/TextLocation",
+              "pdf_visual_review": "#/$defs/VisualLocation"
+            },
+            "propertyName": "method"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/TextLocation"
+            },
+            {
+              "$ref": "#/$defs/VisualLocation"
+            }
+          ],
+          "title": "Location"
+        }
+      },
+      "required": [
+        "document_id",
+        "location"
+      ],
+      "title": "Citation",
+      "type": "object"
+    },
+    "MissingAttribute": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "not_specified",
+            "not_reviewed",
+            "ambiguous",
+            "unreadable",
+            "not_applicable"
+          ],
+          "title": "Reason",
+          "type": "string"
+        },
+        "note": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "reason",
+        "note"
+      ],
+      "title": "MissingAttribute",
+      "type": "object"
+    },
+    "PartIdentity": {
+      "additionalProperties": false,
+      "properties": {
+        "manufacturer": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Manufacturer",
+          "type": "string"
+        },
+        "mpn": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Mpn",
+          "type": "string"
+        },
+        "package": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Package",
+          "type": "string"
+        }
+      },
+      "required": [
+        "manufacturer",
+        "mpn",
+        "package"
+      ],
+      "title": "PartIdentity",
+      "type": "object"
+    },
+    "QuantityAttribute": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "conditions_status": {
+          "enum": [
+            "complete",
+            "partial",
+            "unspecified",
+            "not_applicable"
+          ],
+          "title": "Conditions Status",
+          "type": "string"
+        },
+        "conditions": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "quantity": "#/$defs/QuantityCondition",
+                "text": "#/$defs/TextCondition"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/QuantityCondition"
+              },
+              {
+                "$ref": "#/$defs/TextCondition"
+              }
+            ]
+          },
+          "maxItems": 16,
+          "title": "Conditions",
+          "type": "array"
+        },
+        "citations": {
+          "items": {
+            "$ref": "#/$defs/Citation"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Citations",
+          "type": "array"
+        },
+        "kind": {
+          "const": "quantity",
+          "title": "Kind",
+          "type": "string"
+        },
+        "rating_kind": {
+          "enum": [
+            "guaranteed",
+            "absolute_maximum",
+            "recommended_operating",
+            "typical",
+            "nominal",
+            "informational"
+          ],
+          "title": "Rating Kind",
+          "type": "string"
+        },
+        "bound": {
+          "enum": [
+            "minimum",
+            "maximum",
+            "typical",
+            "nominal",
+            "exact"
+          ],
+          "title": "Bound",
+          "type": "string"
+        },
+        "value": {
+          "maxLength": 38,
+          "pattern": "^-?(?:0|[1-9][0-9]{0,17})(?:\\.[0-9]{1,18})?$",
+          "title": "Value",
+          "type": "string"
+        },
+        "unit": {
+          "enum": [
+            "1",
+            "%",
+            "V",
+            "uV",
+            "mV",
+            "kV",
+            "A",
+            "pA",
+            "nA",
+            "uA",
+            "mA",
+            "W",
+            "uW",
+            "mW",
+            "kW",
+            "Ohm",
+            "uOhm",
+            "mOhm",
+            "kOhm",
+            "MOhm",
+            "F",
+            "pF",
+            "nF",
+            "uF",
+            "mF",
+            "H",
+            "nH",
+            "uH",
+            "mH",
+            "Hz",
+            "kHz",
+            "MHz",
+            "GHz",
+            "s",
+            "ps",
+            "ns",
+            "us",
+            "ms",
+            "m",
+            "nm",
+            "um",
+            "mm",
+            "cm",
+            "K",
+            "degC",
+            "delta_K",
+            "delta_degC",
+            "K/W",
+            "degC/W",
+            "J",
+            "nJ",
+            "uJ",
+            "mJ",
+            "C",
+            "pC",
+            "nC",
+            "uC",
+            "mC",
+            "dB"
+          ],
+          "title": "Unit",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "label",
+        "conditions_status",
+        "conditions",
+        "citations",
+        "kind",
+        "rating_kind",
+        "bound",
+        "value",
+        "unit"
+      ],
+      "title": "QuantityAttribute",
+      "type": "object"
+    },
+    "QuantityCondition": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "quantity",
+          "title": "Kind",
+          "type": "string"
+        },
+        "key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "relation": {
+          "enum": [
+            "eq",
+            "le",
+            "lt",
+            "ge",
+            "gt"
+          ],
+          "title": "Relation",
+          "type": "string"
+        },
+        "value": {
+          "maxLength": 38,
+          "pattern": "^-?(?:0|[1-9][0-9]{0,17})(?:\\.[0-9]{1,18})?$",
+          "title": "Value",
+          "type": "string"
+        },
+        "unit": {
+          "enum": [
+            "1",
+            "%",
+            "V",
+            "uV",
+            "mV",
+            "kV",
+            "A",
+            "pA",
+            "nA",
+            "uA",
+            "mA",
+            "W",
+            "uW",
+            "mW",
+            "kW",
+            "Ohm",
+            "uOhm",
+            "mOhm",
+            "kOhm",
+            "MOhm",
+            "F",
+            "pF",
+            "nF",
+            "uF",
+            "mF",
+            "H",
+            "nH",
+            "uH",
+            "mH",
+            "Hz",
+            "kHz",
+            "MHz",
+            "GHz",
+            "s",
+            "ps",
+            "ns",
+            "us",
+            "ms",
+            "m",
+            "nm",
+            "um",
+            "mm",
+            "cm",
+            "K",
+            "degC",
+            "delta_K",
+            "delta_degC",
+            "K/W",
+            "degC/W",
+            "J",
+            "nJ",
+            "uJ",
+            "mJ",
+            "C",
+            "pC",
+            "nC",
+            "uC",
+            "mC",
+            "dB"
+          ],
+          "title": "Unit",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "key",
+        "relation",
+        "value",
+        "unit"
+      ],
+      "title": "QuantityCondition",
+      "type": "object"
+    },
+    "ReviewContent": {
+      "additionalProperties": false,
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/PartIdentity"
+        },
+        "sources": {
+          "items": {
+            "$ref": "#/$defs/SourceReference"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Sources",
+          "type": "array"
+        },
+        "identity_evidence": {
+          "items": {
+            "$ref": "#/$defs/Citation"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Identity Evidence",
+          "type": "array"
+        },
+        "attributes": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "quantity": "#/$defs/QuantityAttribute",
+                "text": "#/$defs/TextAttribute"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/QuantityAttribute"
+              },
+              {
+                "$ref": "#/$defs/TextAttribute"
+              }
+            ]
+          },
+          "maxItems": 64,
+          "title": "Attributes",
+          "type": "array"
+        },
+        "missing": {
+          "items": {
+            "$ref": "#/$defs/MissingAttribute"
+          },
+          "maxItems": 64,
+          "title": "Missing",
+          "type": "array"
+        },
+        "review_note": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "title": "Review Note",
+          "type": "string"
+        },
+        "source_reviewed": {
+          "const": true,
+          "title": "Source Reviewed",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "identity",
+        "sources",
+        "identity_evidence",
+        "attributes",
+        "missing",
+        "review_note",
+        "source_reviewed"
+      ],
+      "title": "ReviewContent",
+      "type": "object"
+    },
+    "SourceReference": {
+      "additionalProperties": false,
+      "properties": {
+        "document_id": {
+          "format": "uuid",
+          "title": "Document Id",
+          "type": "string"
+        },
+        "parse_id": {
+          "format": "uuid",
+          "title": "Parse Id",
+          "type": "string"
+        },
+        "pdf_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Pdf Sha256",
+          "type": "string"
+        },
+        "document_revision": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Document Revision",
+          "type": "string"
+        },
+        "revision_evidence": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "parsed_text": "#/$defs/TextLocation",
+                "pdf_visual_review": "#/$defs/VisualLocation"
+              },
+              "propertyName": "method"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/TextLocation"
+              },
+              {
+                "$ref": "#/$defs/VisualLocation"
+              }
+            ]
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "title": "Revision Evidence",
+          "type": "array"
+        }
+      },
+      "required": [
+        "document_id",
+        "parse_id",
+        "pdf_sha256",
+        "document_revision",
+        "revision_evidence"
+      ],
+      "title": "SourceReference",
+      "type": "object"
+    },
+    "TextAttribute": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "conditions_status": {
+          "enum": [
+            "complete",
+            "partial",
+            "unspecified",
+            "not_applicable"
+          ],
+          "title": "Conditions Status",
+          "type": "string"
+        },
+        "conditions": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "quantity": "#/$defs/QuantityCondition",
+                "text": "#/$defs/TextCondition"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/QuantityCondition"
+              },
+              {
+                "$ref": "#/$defs/TextCondition"
+              }
+            ]
+          },
+          "maxItems": 16,
+          "title": "Conditions",
+          "type": "array"
+        },
+        "citations": {
+          "items": {
+            "$ref": "#/$defs/Citation"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Citations",
+          "type": "array"
+        },
+        "kind": {
+          "const": "text",
+          "title": "Kind",
+          "type": "string"
+        },
+        "rating_kind": {
+          "const": "informational",
+          "title": "Rating Kind",
+          "type": "string"
+        },
+        "value": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "label",
+        "conditions_status",
+        "conditions",
+        "citations",
+        "kind",
+        "rating_kind",
+        "value"
+      ],
+      "title": "TextAttribute",
+      "type": "object"
+    },
+    "TextCondition": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "text",
+          "title": "Kind",
+          "type": "string"
+        },
+        "key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "value": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "key",
+        "value"
+      ],
+      "title": "TextCondition",
+      "type": "object"
+    },
+    "TextLocation": {
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "const": "parsed_text",
+          "title": "Method",
+          "type": "string"
+        },
+        "page": {
+          "maximum": 10000,
+          "minimum": 1,
+          "title": "Page",
+          "type": "integer"
+        },
+        "section": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Section",
+          "type": "string"
+        },
+        "text_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Text Sha256",
+          "type": "string"
+        },
+        "offset": {
+          "maximum": 200000,
+          "minimum": 0,
+          "title": "Offset",
+          "type": "integer"
+        },
+        "quote": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Quote",
+          "type": "string"
+        }
+      },
+      "required": [
+        "method",
+        "page",
+        "section",
+        "text_sha256",
+        "offset",
+        "quote"
+      ],
+      "title": "TextLocation",
+      "type": "object"
+    },
+    "VisualLocation": {
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "const": "pdf_visual_review",
+          "title": "Method",
+          "type": "string"
+        },
+        "page": {
+          "maximum": 10000,
+          "minimum": 1,
+          "title": "Page",
+          "type": "integer"
+        },
+        "section": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Section",
+          "type": "string"
+        }
+      },
+      "required": [
+        "method",
+        "page",
+        "section"
+      ],
+      "title": "VisualLocation",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "client_request_id": {
+      "format": "uuid",
+      "title": "Client Request Id",
+      "type": "string"
+    },
+    "expected_revision_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Expected Revision Id"
+    },
+    "content": {
+      "$ref": "#/$defs/ReviewContent"
+    }
+  },
+  "required": [
+    "client_request_id",
+    "expected_revision_id",
+    "content"
+  ],
+  "title": "CreateSpecReview",
+  "type": "object"
+}

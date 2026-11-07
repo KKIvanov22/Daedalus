@@ -1,0 +1,29 @@
+{
+  "identity": {
+    "manufacturer": "Texas Instruments Incorporated",
+    "mpn": "LM317KCS",
+    "package": "TO-220 (KCS)"
+  },
+  "locations": {
+    "document_revision": {"page": 1, "section": "Document revision", "quote": "SLVS044Z"},
+    "addendum_revision": {"page": 30, "section": "Package addendum revision", "quote": "24-Mar-2026"},
+    "publisher": {"page": 3, "section": "Publisher identification", "quote": "Texas Instruments Incorporated"},
+    "ordering_row": {"page": 30, "section": "Packaging information", "quote": "LM317KCS NRND Production TO-220 (KCS) | 3"}
+  },
+  "revision": {
+    "label": "SLVS044Z (April 2025); package addendum 24-Mar-2026",
+    "evidence": ["document_revision", "addendum_revision"]
+  },
+  "identity_evidence": ["publisher", "ordering_row"],
+  "attributes": [
+    {
+      "kind": "quantity", "key": "pin_count", "label": "Package pin count",
+      "rating_kind": "informational", "bound": "exact", "value": "3", "unit": "1",
+      "conditions_status": "not_applicable", "conditions": [],
+      "citations": ["ordering_row"]
+    }
+  ],
+  "missing": [{"key": "maximum_junction_temperature", "reason": "not_reviewed", "note": "This source-binding QA case reviews package identity and pin count only."}],
+  "review_note": "Explicit source-binding QA case, supplied to the verifier only. No catalog record or engineering certification is created.",
+  "source_reviewed": true
+}

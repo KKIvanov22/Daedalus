@@ -1,0 +1,16 @@
+"""Reproducible catalog contracts; server semantic validators remain required."""
+import json
+from pathlib import Path
+
+from server.assistant.spec_models import CreateSpecReview, SpecRevision
+
+
+def main():
+    root = Path(__file__).resolve().parents[2]/"docs/assistant"
+    for name, model, mode in [("component_spec", SpecRevision, "serialization"), ("component_spec_review", CreateSpecReview, "validation")]:
+        schema = {"$schema": "https://json-schema.org/draft/2020-12/schema", "$id": f"https://daedalus.local/schemas/{name}/1", **model.model_json_schema(by_alias=True, mode=mode)}
+        (root/(name+".schema.json")).write_text(json.dumps(schema, ensure_ascii=True, indent=2)+"\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()
