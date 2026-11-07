@@ -1,0 +1,70 @@
+import { createHash } from "node:crypto";
+import { expect, test } from "@playwright/test";
+
+type Fixture = { board_id: string; project_id: string; document_id: string; part_id: string; content: Record<string, unknown>; email: string; password: string };
+const configured = process.env.PCB_E2E_CATALOG;
+const fixture = configured ? JSON.parse(configured) as Fixture : null;
+
+test("owned catalog gateway preserves immutable source records and explicit withdrawals", async ({ page }) => {
+  test.skip(!fixture, "Run verify_catalog.py --browser with actual retained source input.");
+  test.setTimeout(120_000);
+  const origin = new URL(test.info().project.use.baseURL as string).origin;
+  expect((await page.request.post("/api/auth/login", { headers: { Origin: origin }, data: { email: fixture!.email, password: fixture!.password, cookie_consent: true } })).status()).toBe(200);
+  await page.goto(`/projects/${fixture!.project_id}/boards/${fixture!.board_id}`);
+  await expect(page.locator("canvas").first()).toBeVisible();
+  const base = `/api/assistant/catalog/parts/${fixture!.part_id}`;
+  const beforeResponse = await page.request.get(base);
+  expect(beforeResponse.status()).toBe(200);
+  const before = await beforeResponse.json();
+  const created = await page.evaluate(async ({ board, content, previous }) => {
+    const response = await fetch(`/api/assistant/boards/${board}/catalog/reviews`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_request_id: crypto.randomUUID(), expected_revision_id: previous, content }) });
+    return { status: response.status, body: await response.json() };
+  }, { board: fixture!.board_id, content: fixture!.content, previous: before.head_revision_id });
+  expect(created.status).toBe(201);
+  const id = created.body.revision.revision_id as string;
+  expect(created.body.revision.version).toBe(before.version+1);
+  const bytes = await page.evaluate(async path => {
+    const response = await fetch(path);
+    const body = await response.arrayBuffer();
+    const sha = [...new Uint8Array(await crypto.subtle.digest("SHA-256", body))].map(value => value.toString(16).padStart(2, "0")).join("");
+    return { status: response.status, length: body.byteLength, sha, record: JSON.parse(new TextDecoder().decode(body)), etag: response.headers.get("etag"), mime: response.headers.get("content-type"), disposition: response.headers.get("content-disposition"), cache: response.headers.get("cache-control"), nosniff: response.headers.get("x-content-type-options") };
+  }, `${base}/revisions/${id}/artifact`);
+  expect(bytes.status).toBe(200);
+  expect(bytes.sha).toBe(created.body.revision.record_sha256);
+  expect(bytes.length).toBe(created.body.revision.record_bytes);
+  expect(bytes.etag).toBe(`"${bytes.sha}"`);
+  expect(bytes.mime).toContain("application/json");
+  expect(bytes.disposition).toBe(`attachment; filename="component-spec-${id}.json"`);
+  expect(bytes.cache).toBe("no-store");
+  expect(bytes.nosniff).toBe("nosniff");
+  expect(bytes.record.schema).toBe("component_spec/1");
+  expect(bytes.record.review.interpretation).toBe("human_reviewed_source_claims");
+  expect(bytes.record.review.sources[0].document_id).toBe(fixture!.document_id);
+  expect(bytes.record.review.sources[0].receipt.status).toBe("unparsed");
+  expect(bytes.record.review.content.identity).toEqual(fixture!.content.identity);
+  expect((await page.request.post(`${base}/withdraw`, { headers: { Origin: "https://foreign.invalid" }, data: { client_request_id: crypto.randomUUID(), expected_revision_id: id, reason: "Cross-origin control." } })).status()).toBe(403);
+  expect((await page.request.get(`${base}/revisions/${id}/arbitrary`)).status()).toBe(404);
+  expect((await page.request.post(base, { headers: { Origin: origin }, data: {} })).status()).toBe(404);
+  expect((await page.request.post(`/api/assistant/boards/${fixture!.board_id}/catalog/reviews`, { headers: { Origin: origin }, data: { padding: "x".repeat(128*1024) } })).status()).toBe(413);
+  const removed = await page.evaluate(async ({ path, previous }) => {
+    const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_request_id: crypto.randomUUID(), expected_revision_id: previous, reason: "Explicit browser gateway QA withdrawal." }) });
+    return { status: response.status, body: await response.json() };
+  }, { path: `${base}/withdraw`, previous: id });
+  expect(removed.status).toBe(201);
+  expect(removed.body.part.state).toBe("withdrawn");
+  expect(removed.body.part.withdrawal_reserved_bytes).toBe(0);
+  const withdrawn = await (await page.request.get(`${base}/revisions/${removed.body.revision.revision_id}/artifact`)).json();
+  expect(withdrawn.review).toBeNull();
+  expect(withdrawn.previous_revision_id).toBe(id);
+  expect(withdrawn.previous_sha256).toBe(bytes.sha);
+  const historical = await page.request.get(`${base}/revisions/${id}`);
+  expect((await historical.json()).is_current).toBe(false);
+  const replay = await page.request.get(`${base}/revisions/${id}/artifact`);
+  expect(createHash("sha256").update(await replay.body()).digest("hex")).toBe(bytes.sha);
+  await page.getByRole("tab", { name: "Assistant", exact: true }).click();
+  await page.getByRole("button", { name: "Documents", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Project document library", exact: true });
+  await dialog.getByRole("button", { name: `Inspect document ${fixture!.document_id}`, exact: true }).click();
+  await expect(dialog.getByText("Unparsed PDF", { exact: false })).toBeVisible();
+  await test.info().attach("catalog-gateway", { body: JSON.stringify({ part_id: fixture!.part_id, revision_id: id, record_sha256: bytes.sha, withdrawal_id: removed.body.revision.revision_id, final_version: removed.body.part.version, source_receipt_status: "unparsed", inference_used: false }), contentType: "application/json" });
+});

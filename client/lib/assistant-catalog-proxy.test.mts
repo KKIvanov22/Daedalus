@@ -1,0 +1,23 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { assistantArtifact, assistantProxyPath, assistantRequestBodyLimit } from "./assistant-proxy-path.ts";
+
+test("catalog gateway exposes only owned catalog command and read shapes", () => {
+  const id = "12345678-1234-1234-1234-123456789012";
+  const search = new URLSearchParams("state=withdrawn&limit=2&owner_user_id=foreign");
+  assert.equal(assistantProxyPath(["boards", id, "catalog"], "GET", search), `/assistant/boards/${id}/catalog?limit=2&state=withdrawn`);
+  assert.ok(assistantProxyPath(["boards", id, "catalog", "reviews"], "POST", new URLSearchParams()));
+  for (const suffix of [[], ["revisions"], ["revisions", id], ["revisions", id, "artifact"]]) assert.ok(assistantProxyPath(["catalog", "parts", id, ...suffix], "GET", new URLSearchParams()));
+  assert.ok(assistantProxyPath(["catalog", "parts", id, "withdraw"], "POST", new URLSearchParams()));
+  for (const path of [["catalog"], ["catalog", "parts"], ["catalog", "parts", id, "delete"], ["catalog", "parts", id, "revisions", id, "sources"], ["boards", id, "catalog", "arbitrary"]]) for (const method of ["GET", "POST"]) assert.equal(assistantProxyPath(path, method, new URLSearchParams()), null);
+  assert.equal(assistantProxyPath(["catalog", "parts", id], "POST", new URLSearchParams()), null);
+  assert.equal(assistantProxyPath(["catalog", "parts", id, "withdraw"], "GET", new URLSearchParams()), null);
+});
+
+test("pinned catalog artifacts stream exact JSON with a UUID-only filename", () => {
+  const part = "12345678-1234-1234-1234-123456789012", revision = "87654321-4321-4321-4321-210987654321";
+  assert.deepEqual(assistantArtifact(["catalog", "parts", part, "revisions", revision, "artifact"]), { contentType: "application/json", filename: `component-spec-${revision}.json` });
+  assert.equal(assistantArtifact(["catalog", "parts", part, "revisions", "../unsafe", "artifact"]), null);
+  assert.equal(assistantArtifact(["catalog", "parts", part, "revisions", revision]), null);
+  assert.equal(assistantRequestBodyLimit(["boards", part, "catalog", "reviews"]), 128*1024);
+});

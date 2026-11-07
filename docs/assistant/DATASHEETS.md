@@ -1,6 +1,6 @@
 # Datasheet retrieval and catalog work
 
-The isolated retrieval boundary, project-owned document and parse jobs, bounded page storage/API and editor document/page review are implemented. A07 remains open: reviewed specification versions, catalog search/comparison and model lookup tools. See `PARSING.md` for the parser's kernel/resource controls, job lifecycle and unverified page-text schema. Downloaded bytes never become verified component ratings automatically.
+The isolated retrieval boundary, project-owned document/parse jobs, bounded page storage/API, editor document/page review and durable reviewed specification history/API are implemented. A07 remains open: the human review/catalog UI, field-filtered lookup, catalog search/comparison and model tools. See `PARSING.md` for the parser controls and `SPECIFICATIONS.md` for reviewed provenance/publication. Downloaded bytes never become verified component ratings automatically.
 
 ## Source policy
 
@@ -31,7 +31,7 @@ Only HTTP 200 with one `application/pdf` content type and an actual `%PDF-` pref
 
 The result contains exact bytes and a `datasheet_fetch/1` receipt, published in `datasheet_fetch.schema.json`. It records source ID/policy digest, fetcher-source digest, original/final URLs, redirects, UTC fetch time, SHA-256, byte count, PDF content type, public peer and bounded unambiguous ETag/Last-Modified metadata. Its only status is `unparsed`. The controller validates the receipt and rechecks the byte hash, source policy, URLs, size and fetcher digest before returning. Text/metadata remain untrusted data, never system instructions or a source of mutation authority.
 
-The catalog contracts and owned source binder in `SPECIFICATIONS.md` bind review input to this exact document hash, document revision/page/section, manufacturer and exact MPN/package identity. They preserve units, typical versus guaranteed versus absolute-maximum semantics and operating conditions; missing or ambiguous fields stay explicit. Durable catalog publication, human review API/UI and model tools remain pending. Successful retrieval alone cannot satisfy `get_component_specs` or prove a thermal/electrical limit.
+The catalog contracts and owned source binder in `SPECIFICATIONS.md` bind review input to this exact document hash, document revision/page/section, manufacturer and exact MPN/package identity. They preserve units, typical versus guaranteed versus absolute-maximum semantics and operating conditions; missing or ambiguous fields stay explicit. Durable catalog publication, review/withdrawal APIs and canonical history are implemented; the human review/catalog UI and model tools remain pending. Successful retrieval alone cannot satisfy `get_component_specs` or prove a thermal/electrical limit.
 
 ## Durable project library
 

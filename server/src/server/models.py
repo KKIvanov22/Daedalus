@@ -589,3 +589,78 @@ class DatasheetParseDailyUsage(Base):
     scope_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     day: Mapped[date] = mapped_column(Date, primary_key=True)
     requests: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
+
+
+class ComponentCatalogPart(Base):
+    __tablename__ = "component_catalog_parts"
+    __table_args__ = (
+        UniqueConstraint("project_id", "identity_sha256", name="uq_component_catalog_identity"),
+        CheckConstraint("version >= 0 AND review_count >= 0 AND stored_bytes >= 0", name="ck_component_catalog_counters"),
+        CheckConstraint("(version = 0 AND head_revision_id IS NULL AND head_sha256 IS NULL AND state IS NULL AND review_count = 0 AND stored_bytes = 0 AND withdrawal_reserved_bytes = 0) OR (version > 0 AND head_revision_id IS NOT NULL AND head_sha256 IS NOT NULL AND state IS NOT NULL AND review_count > 0 AND review_count <= version AND version <= 2 * review_count AND stored_bytes > 0 AND ((state = 'reviewed' AND withdrawal_reserved_bytes = 24576) OR (state = 'withdrawn' AND withdrawal_reserved_bytes = 0)))", name="ck_component_catalog_head"),
+        Index("ix_component_catalog_owner", "owner_user_id"),
+        Index("ix_component_catalog_created", "project_id", "created_at", "part_id"),
+        Index("ix_component_catalog_mpn", "project_id", "mpn"),
+        Index("ix_component_catalog_head", "head_revision_id"),
+    )
+    part_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("projects.project_id", ondelete="CASCADE"), nullable=False)
+    owner_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False)
+    identity_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    manufacturer: Mapped[str] = mapped_column(String(160), nullable=False)
+    mpn: Mapped[str] = mapped_column(String(128), nullable=False)
+    package: Mapped[str] = mapped_column(String(128), nullable=False)
+    head_revision_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("component_spec_revisions.revision_id", name="fk_component_catalog_head", use_alter=True, deferrable=True, initially="DEFERRED"))
+    head_sha256: Mapped[str | None] = mapped_column(String(64))
+    state: Mapped[str | None] = mapped_column(String(16))
+    version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    review_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    stored_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
+    withdrawal_reserved_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class ComponentSpecRevision(Base):
+    __tablename__ = "component_spec_revisions"
+    __table_args__ = (
+        UniqueConstraint("part_id", "version", name="uq_component_spec_version"),
+        UniqueConstraint("owner_user_id", "client_request_id", name="uq_component_spec_request"),
+        CheckConstraint("state IN ('reviewed','withdrawn') AND version >= 1 AND reviewed_by_user_id = owner_user_id", name="ck_component_spec_state"),
+        CheckConstraint("(version = 1 AND previous_revision_id IS NULL AND previous_sha256 IS NULL) OR (version > 1 AND previous_revision_id IS NOT NULL AND previous_sha256 IS NOT NULL AND previous_revision_id <> revision_id)", name="ck_component_spec_lineage"),
+        CheckConstraint("record_bytes = octet_length(record_json) AND record_bytes BETWEEN 1 AND 294912 AND (state <> 'withdrawn' OR record_bytes <= 24576)", name="ck_component_spec_record_size"),
+        CheckConstraint("record_sha256 = encode(pg_catalog.sha256(convert_to(record_json, 'UTF8')), 'hex')", name="ck_component_spec_record_hash"),
+        Index("ix_component_spec_project", "project_id", "created_at", "revision_id"),
+        Index("ix_component_spec_previous", "previous_revision_id"),
+    )
+    revision_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    part_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("component_catalog_parts.part_id", ondelete="CASCADE"), nullable=False)
+    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("projects.project_id", ondelete="CASCADE"), nullable=False)
+    owner_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False)
+    reviewed_by_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    client_request_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    previous_revision_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("component_spec_revisions.revision_id", deferrable=True, initially="DEFERRED"))
+    previous_sha256: Mapped[str | None] = mapped_column(String(64))
+    state: Mapped[str] = mapped_column(String(16), nullable=False)
+    record_json: Mapped[str] = mapped_column(Text, nullable=False, deferred=True)
+    record_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    record_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class ComponentSpecSource(Base):
+    __tablename__ = "component_spec_sources"
+    __table_args__ = (Index("ix_component_spec_source_document", "document_id", "revision_id"), Index("ix_component_spec_source_parse", "parse_id"))
+    revision_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("component_spec_revisions.revision_id", ondelete="CASCADE"), primary_key=True)
+    document_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("datasheet_jobs.document_id", deferrable=True, initially="DEFERRED"), primary_key=True)
+    parse_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("datasheet_parse_jobs.parse_id", deferrable=True, initially="DEFERRED"), nullable=False)
+
+
+class ComponentCatalogDailyUsage(Base):
+    __tablename__ = "component_catalog_daily_usage"
+    __table_args__ = (CheckConstraint("scope IN ('user','project') AND reviews >= 0", name="ck_component_catalog_daily"),)
+    scope: Mapped[str] = mapped_column(String(16), primary_key=True)
+    scope_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    reviews: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")

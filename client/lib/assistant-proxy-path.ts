@@ -1,11 +1,12 @@
 const uuid = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
-const reads = [new RegExp(`^sessions/${uuid}(?:/retention)?$`), new RegExp(`^sessions/${uuid}/events$`), new RegExp(`^sessions/${uuid}/messages/${uuid}/evidence$`), new RegExp(`^boards/${uuid}/sessions$`), new RegExp(`^boards/${uuid}/scenarios(?:/${uuid}(?:/rebindings)?)?$`), new RegExp(`^boards/${uuid}/(?:analyses|documents|document-sources)$`), new RegExp(`^analyses/${uuid}(?:/(?:events|artifact))?$`), new RegExp(`^documents/${uuid}(?:/(?:events|artifact|parses))?$`), new RegExp(`^document-parses/${uuid}(?:/(?:events|pages(?:/(?:[1-9][0-9]{0,3}|10000))?))?$`), /^capabilities$/];
-const writes = [/^sessions$/, new RegExp(`^sessions/${uuid}/(?:messages|cancel|consent|retention|delete)$`), new RegExp(`^boards/${uuid}/(?:context|tools|scenarios|analyses|documents)$`), new RegExp(`^boards/${uuid}/scenarios/${uuid}/rebind(?:/preview)?$`), new RegExp(`^analyses/${uuid}/(?:cancel|window)$`), new RegExp(`^documents/${uuid}/(?:cancel|parses)$`), new RegExp(`^document-parses/${uuid}/cancel$`)];
+const reads = [new RegExp(`^sessions/${uuid}(?:/retention)?$`), new RegExp(`^sessions/${uuid}/events$`), new RegExp(`^sessions/${uuid}/messages/${uuid}/evidence$`), new RegExp(`^boards/${uuid}/sessions$`), new RegExp(`^boards/${uuid}/scenarios(?:/${uuid}(?:/rebindings)?)?$`), new RegExp(`^boards/${uuid}/(?:analyses|documents|document-sources|catalog)$`), new RegExp(`^analyses/${uuid}(?:/(?:events|artifact))?$`), new RegExp(`^documents/${uuid}(?:/(?:events|artifact|parses))?$`), new RegExp(`^document-parses/${uuid}(?:/(?:events|pages(?:/(?:[1-9][0-9]{0,3}|10000))?))?$`), new RegExp(`^catalog/parts/${uuid}(?:/revisions(?:/${uuid}(?:/artifact)?)?)?$`), /^capabilities$/];
+const writes = [/^sessions$/, new RegExp(`^sessions/${uuid}/(?:messages|cancel|consent|retention|delete)$`), new RegExp(`^boards/${uuid}/(?:context|tools|scenarios|analyses|documents)$`), new RegExp(`^boards/${uuid}/catalog/reviews$`), new RegExp(`^catalog/parts/${uuid}/withdraw$`), new RegExp(`^boards/${uuid}/scenarios/${uuid}/rebind(?:/preview)?$`), new RegExp(`^analyses/${uuid}/(?:cancel|window)$`), new RegExp(`^documents/${uuid}/(?:cancel|parses)$`), new RegExp(`^document-parses/${uuid}/cancel$`)];
 
 export function assistantArtifact(parts: string[]): { contentType: string; filename: string } | null {
   const path = parts.join("/");
   if (new RegExp(`^analyses/${uuid}/artifact$`).test(path)) return { contentType: "application/gzip", filename: `analysis-${parts[1]}.json.gz` };
   if (new RegExp(`^documents/${uuid}/artifact$`).test(path)) return { contentType: "application/pdf", filename: `datasheet-${parts[1]}.pdf` };
+  if (new RegExp(`^catalog/parts/${uuid}/revisions/${uuid}/artifact$`).test(path)) return { contentType: "application/json", filename: `component-spec-${parts[4]}.json` };
   return null;
 }
 
@@ -24,7 +25,7 @@ export function assistantProxyPath(parts: string[], method: string, search: URLS
   const allowed = method === "GET" ? reads : method === "POST" ? writes : [];
   if (!allowed.some(pattern => pattern.test(path))) return null;
   const query = new URLSearchParams();
-  for (const key of ["after", "before", "limit", "call_id", "expected_rev", "rev", "cursor", "offset"]) {
+  for (const key of ["after", "before", "limit", "call_id", "expected_rev", "rev", "cursor", "offset", "state"]) {
     const value = search.get(key);
     if (value !== null) query.set(key, value);
   }

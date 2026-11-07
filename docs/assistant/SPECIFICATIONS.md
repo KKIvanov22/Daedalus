@@ -1,6 +1,6 @@
 # Reviewed source claims
 
-The strict `component_spec/1` record and review-command contracts, exact unit conversions and owned SQL source binder are implemented. Durable append-only catalog persistence, human review API/UI, field-filtered lookup, bounded search/comparison and assistant tools remain A07 work. These contracts alone do not create catalog authority or complete the specification workflow.
+The strict `component_spec/1` contracts, exact unit conversions, owned source binder, durable append-only catalog, authenticated review/history/withdrawal APIs and closed browser gateway are implemented. The human review UI, field-filtered lookup, bounded search/comparison and assistant tools remain A07 work. The backend workflow does not complete those pending features.
 
 `component_spec.schema.json` describes a complete revision. `component_spec_review.schema.json` describes new-review input. Regenerate both from `server` with `.venv/Scripts/python.exe tools/export_spec_schemas.py`. Published JSON Schema covers structure, enumerations and sizes; server validators additionally enforce cross-field semantics, Unicode normalization, budgets, consistent bounds and database-backed source ownership/citation checks. A JSON Schema pass alone does not establish a valid review.
 
@@ -12,7 +12,7 @@ Review input requires an actual JSON `true` human source-review acknowledgement.
 
 The interpretation is `human_reviewed_source_claims`, not independent testing, manufacturer certification or an automatic board safety verdict. A reviewer must inspect the retained PDF, exact ordering/package identity, stated revision, values, units and conditions. Exact quote binding establishes where text came from; it cannot establish that a table was interpreted correctly or that a claim is applicable to a circuit. Visual table/scanned-page review is explicitly distinct from parsed-text evidence.
 
-Each record has server-bound project/part/reviewer identities, timestamp, sequence, previous revision ID and previous canonical SHA-256. First records have no parent. Withdrawals require a prior review and a reason, carry no active claim body and cannot be the first revision. Persistence must enforce these lineage bindings atomically; the contract does not replace that pending database work. Retrieval receipts remain `unparsed` inside reviewed provenance.
+Each record has server-bound project/part/reviewer identities, timestamp, sequence, previous revision ID and previous canonical SHA-256. First records have no parent. Withdrawals require a prior review and a reason, carry no active claim body and cannot be the first revision. PostgreSQL enforces immutable identity, append-only revisions/provenance, current-head lineage, record metadata/body binding and native UTF-8 byte-count/SHA-256 checks. Deferred constraints reject incomplete part/source publication. Retrieval receipts remain `unparsed` inside reviewed provenance.
 
 ## Attributes and quantities
 
@@ -41,7 +41,7 @@ Each source pins an owned completed document and parse, exact PDF SHA-256, decla
 
 Parsed-text evidence pins a one-based PDF page, section label, full normalized page-text SHA-256, zero-based Unicode codepoint offset and exact quote. Quotes preserve whitespace, source Unicode and line breaks. The binder checks page existence, hash, range and exact substring. A visual citation pins the exact PDF/page and a section label; its method stays `pdf_visual_review`. It never invents OCR text or a parsed quote.
 
-All quote windows for a source are read in one bounded parameterized SQL query using a requested-window relation and `substr`, without materializing whole pages/PDFs. Duplicate proofs are validated once. Text windows cannot be read before that resolver instance has checked the owned source. A future publish transaction must hold the project/source parents through binding and atomic persistence; read-only binding does not itself prevent a later ownership/deletion race.
+All quote windows for a source are read in one bounded parameterized SQL query using a requested-window relation and `substr`, without materializing whole pages/PDFs. Duplicate proofs are validated once. Text windows cannot be read before that resolver instance has checked the owned source. Publication locks user, project, part and owned document/parse parents through fresh binding and atomic persistence. Source foreign keys preserve referenced document/parse records; project/owner deletion removes the aggregate. Standalone read-only binding does not itself publish a record.
 
 Limits: eight sources, 64 attributes, 64 missing fields, 16 predicates per attribute, eight citations per claim, four revision citations per source, 256 total citations and 64 KiB of quoted UTF-8 text. A quote is at most 2,000 codepoints. Input content is at most 128 KiB of JSON; bound content with captured provenance is at most 256 KiB. Limits reject oversized data explicitly.
 
@@ -55,10 +55,46 @@ For a real retained PDF, use an explicitly created `parse_qa_*` account/source f
 .venv/Scripts/python.exe tools/verify_spec_binding.py --parse-id OWNED_QA_PARSE_UUID --case tools/fixtures/spec_review.example.json
 ```
 
-The example case is opt-in QA input for the [manufacturer PDF](https://www.ti.com/lit/ds/symlink/lm317.pdf), not an installed catalog or trusted-vendor seed. It supplies exact ordering/package and pin-count evidence with the main and addendum revision labels. Local case location names are expanded to exact source offsets/hashes; ambiguous or missing quotes fail. The verifier checks actual SQL source binding, foreign user/project rejection and deliberate PDF/page/text-proof changes. It asserts every executed statement is a SELECT, creates no catalog record, changes no source bytes and runs no inference. It does not count as verification of the pending review API/UI or catalog tools.
+The example case is opt-in QA input for the [manufacturer PDF](https://www.ti.com/lit/ds/symlink/lm317.pdf), not an installed catalog or trusted-vendor seed. It supplies exact ordering/package and pin-count evidence with the main and addendum revision labels. Local case location names are expanded to exact source offsets/hashes; ambiguous or missing quotes fail. This read-only binder verifier checks actual SQL source binding, foreign user/project rejection and deliberate PDF/page/text-proof changes. It asserts every executed statement is a SELECT, creates no catalog record, changes no source bytes and runs no inference. It does not count as verification of the publication API or pending human review UI/catalog tools.
 
 After rebuilding/deploying the API, the same read-only check can run against its actual packaged code from the repository root:
 
 ```powershell
 docker compose exec -T api .venv/bin/python tools/verify_spec_binding.py --parse-id OWNED_QA_PARSE_UUID --case tools/fixtures/spec_review.example.json
 ```
+
+## Durable publication and API
+
+Migrations `20261107_0025` and `0026` add project-owned part identities, deferred canonical revision JSON, immutable provenance links, independent daily counters and stable creation-order history indexes. Apply migrations before deploying the updated API. PostgreSQL's native `pg_catalog.sha256(bytea)` is required and checked by the migration; no optional extension or weaker checksum is substituted.
+
+Part identity cannot be renamed or merged by an amendment. Every successful review/withdrawal appends a revision and advances a derived head in the same transaction. PostgreSQL triggers enforce head/version/previous-hash binding and immutable identity, revision and provenance rows. They derive version, review count, retained bytes, withdrawal reservation and update time from inserted revisions. A deferred check requires every new part to have a complete first review and every reviewed revision to have exactly its declared owned source links. Direct revision/provenance/part deletion is rejected while the owning aggregate exists. Deferred source/head/lineage foreign keys allow complete project/owner cascades while preserving historical source references during normal use.
+
+All routes authenticate the current project owner and submitting owner. Board routes derive the project server-side; the same project library is available through its owned boards. Catalog identity does not by itself bind a part to any canonical board component or revision.
+
+| Method and path under `/assistant` | Behavior |
+| --- | --- |
+| `POST /boards/{board}/catalog/reviews` | `CreateSpecReview`; returns HTTP 201 with persisted revision metadata and current part metadata. |
+| `GET /boards/{board}/catalog` | Bounded part metadata, immutable creation-order `before` cursor, optional `state`, advertised operational limits. |
+| `GET /catalog/parts/{part}` | Current part/head metadata. A withdrawn head is explicit. |
+| `POST /catalog/parts/{part}/withdraw` | `WithdrawSpecReview`; appends a withdrawal with an explicit reason. |
+| `GET /catalog/parts/{part}/revisions` | Bounded metadata history, newest version first, with an owned `before` cursor. |
+| `GET /catalog/parts/{part}/revisions/{revision}` | Pinned revision metadata, current head and `is_current`. |
+| `GET /catalog/parts/{part}/revisions/{revision}/artifact` | Exact canonical `component_spec/1` JSON attachment, byte count and SHA-256 ETag, no-store/nosniff. |
+
+New identities require explicit `expected_revision_id: null`. Amendments/restorations/withdrawals require the exact current head UUID. A stale head conflicts with HTTP 409; immutable historical revisions remain inspectable without becoming current claims. Withdrawal records contain no active review body. Restoring claims requires another source-bound review, never a mutation of the old record.
+
+One owner/client-request UUID namespace spans review and withdrawal commands. Identical input retries reuse their original revision before admission checks, even when the head has advanced or a quota is now full. Different action/project/part/input with the same UUID conflicts. A reused historical response reports the original revision and current head separately. Clients must retain an unconfirmed request UUID and exact input until delivery is resolved.
+
+Defaults: 100 accepted reviews per user/day, 200 per project/day; 10,000 parts per user, 5,000 per project; 1,000 reviewed revisions per part; 256 MiB user/128 MiB project retained-plus-reserved logical JSON; 288 KiB per full canonical record; 120 reads/20 writes per minute per user. Configure `ASSISTANT_CATALOG_*` using `server/.env.example`. These quotas are independent of inference, PDF archive and extracted-text quotas. Logical JSON admission does not estimate PostgreSQL TOAST/index/WAL overhead; provision database capacity separately.
+
+Each active reviewed part reserves a fixed 24 KiB for one future withdrawal, in addition to all retained revision bytes. Amendments reuse that reservation; restoration after withdrawal must acquire it again. Withdrawals bypass daily review, reviewed-revision and storage admission caps, consume only reserved bytes and release the unused reservation. Their bytes remain in history. They still require current ownership/head binding and the shared write rate limit. Worst-case supported Unicode identity/reason/version fields fit that reservation; a record cap lowered below the withdrawal size cannot prevent retraction. Counters and derived head/reservation changes roll back with failed publication. Daily admission counters survive project deletion and are never reset by withdrawal.
+
+Metadata reads never materialize full canonical records. Artifact reads recheck the saved byte count, SHA-256, strict record contract and metadata/identity binding before returning bytes. The closed browser gateway exposes only the exact supported paths/methods, retains the 128 KiB request limit and streams canonical JSON bytes with a UUID-only filename and the saved ETag. Shared Redis rate-limit outages fail closed through the existing dependency-outage boundary.
+
+For actual new QA accounts, real retrieval/archive/parsing, publication and browser gateway checks, run from `server`:
+
+```powershell
+.venv/Scripts/python.exe tools/verify_catalog.py --source-id texas_instruments --url https://www.ti.com/lit/ds/symlink/lm317.pdf --case tools/fixtures/spec_review.example.json --alternate-mpn LM317KCS.A --browser
+```
+
+This verifier supplies an explicit limited identity/pin-count QA review, tests concurrent duplicate requests and stale competing amendments, checks historical canonical bytes/hashes, rejects foreign scope and altered source proofs, exercises user-wide reservations across projects and daily-cap-safe maximum-length Unicode withdrawal, and verifies SQL tamper/hash/size/lineage/incomplete-publication rejection plus commit rollback. An explicitly supplied alternate orderable MPN must match the actual source ordering-row proof; no attribute values/conditions are inherited for it. It exercises part pagination while amending an older identity, then deletes only its newly created second QA project and checks aggregate cleanup/counter preservation. Browser checks use actual cookie-authenticated requests, canonical artifacts, explicit withdrawal, origin/body/method/path guards and the existing source-document UI. This is gateway coverage; the human catalog review form and catalog search/model workflows remain pending. No inference runs and no engineering safety verdict is generated.

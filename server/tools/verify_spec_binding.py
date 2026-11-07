@@ -14,10 +14,11 @@ from fastapi import HTTPException
 from sqlalchemy import event, select
 
 from server.database import SessionLocal, engine
-from server.models import DatasheetParseJob, DatasheetParsedPage, User
+from server.models import DatasheetParseJob, User
 from server.assistant.spec_binding import bind_review, SpecBindingError
-from server.assistant.spec_models import ReviewContent, TextLocation
+from server.assistant.spec_models import ReviewContent
 from server.assistant.spec_source_resolver import SqlSpecSourceResolver
+from spec_qa import compile_review_case
 
 
 def main():
@@ -40,32 +41,8 @@ def main():
             assert job is not None and job.status == "completed"
             owner = db.get(User, job.owner_user_id)
             assert owner.username.startswith("parse_qa_"), "Use an explicitly created parse QA account, not another user's source"
-            pages, count = {}, 0
-
-            def location(needle):
-                nonlocal count
-                count += 1
-                assert count <= 256
-                if isinstance(needle, str):
-                    needle = case["locations"][needle]
-                preliminary = TextLocation.model_validate({"method": "parsed_text", "text_sha256": "0"*64, "offset": 0, **needle})
-                number = preliminary.page
-                if number not in pages:
-                    row = db.execute(select(DatasheetParsedPage.text, DatasheetParsedPage.text_sha256).where(DatasheetParsedPage.parse_id == job.parse_id, DatasheetParsedPage.page == number)).one()
-                    text, sha = row
-                    assert len(text) <= 200000 and hashlib.sha256(text.encode()).hexdigest() == sha
-                    pages[number] = (text, sha)
-                text, sha = pages[number]
-                assert text.count(preliminary.quote) == 1, "Explicit quote must occur exactly once in the selected source page"
-                return {**preliminary.model_dump(), "text_sha256": sha, "offset": text.index(preliminary.quote)}
-
-            def citation(needle):
-                return {"document_id": str(job.document_id), "location": location(needle)}
-
-            attributes = [{**attribute, "citations": [citation(item) for item in attribute["citations"]]} for attribute in case["attributes"]]
-            values = {"identity": case["identity"], "sources": [{"document_id": str(job.document_id), "parse_id": str(job.parse_id), "pdf_sha256": job.pdf_sha256, "document_revision": case["revision"]["label"], "revision_evidence": [location(item) for item in case["revision"]["evidence"]]}],
-                "identity_evidence": [citation(item) for item in case["identity_evidence"]], "attributes": attributes, "missing": case["missing"], "review_note": case["review_note"], "source_reviewed": case["source_reviewed"]}
-            content = ReviewContent.model_validate(values)
+            content, page_reads = compile_review_case(db, job, case)
+            values = content.model_dump(mode="json")
 
             def bind(value=content, user_id=job.owner_user_id, project_id=job.project_id):
                 return bind_review(value, SqlSpecSourceResolver(db, user_id, project_id))
@@ -99,7 +76,7 @@ def main():
                     raise AssertionError("Foreign source scope was accepted")
             assert all(sql.lstrip().upper().startswith("SELECT") for sql in statements), "Verifier must remain read-only"
             print(json.dumps({"verification": "passed", "project_id": str(job.project_id), "document_id": str(job.document_id), "parse_id": str(job.parse_id), "pdf_sha256": job.pdf_sha256,
-                "binding_sha256": hashlib.sha256(bound.model_dump_json(by_alias=True).encode()).hexdigest(), "identity_sha256": content.identity.digest(), "citations": len(content.citations()), "unique_page_reads": len(pages),
+                "binding_sha256": hashlib.sha256(bound.model_dump_json(by_alias=True).encode()).hexdigest(), "identity_sha256": content.identity.digest(), "citations": len(content.citations()), "unique_page_reads": page_reads,
                 "citation_batch_queries": 1, "database_writes": False, "catalog_record_created": False, "inference_used": False}, indent=2))
     finally:
         event.remove(engine, "before_cursor_execute", observe)

@@ -1,0 +1,293 @@
+"""Real owned catalog lifecycle, SQL fault controls and optional browser gateway.
+
+Only newly registered QA accounts/projects are mutated. All claims come from
+an explicitly supplied case and actual retained publisher PDF/page records.
+"""
+import argparse
+import base64
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import subprocess
+import time
+from unittest.mock import patch
+import uuid
+
+from fastapi import HTTPException
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.exc import DBAPIError
+
+from analysis_qa import Api
+from spec_qa import compile_identity_variant, compile_review_case
+from server.assistant.catalog_config import CatalogSettings, WITHDRAWAL_RESERVED_BYTES
+from server.assistant.catalog_store import CatalogStore
+from server.assistant.spec_models import CreateSpecReview, PartIdentity, SpecRevision, WithdrawSpecReview
+from server.database import SessionLocal
+from server.models import ComponentCatalogDailyUsage, ComponentCatalogPart, ComponentSpecRevision, ComponentSpecSource, DatasheetJob, DatasheetParseJob
+
+
+def browser_check(root, fixture):
+    allowed = {"PATH", "SYSTEMROOT", "WINDIR", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP", "HOME", "HOMEDRIVE", "HOMEPATH", "PROGRAMFILES", "PROGRAMFILES(X86)"}
+    environment = {key: value for key, value in os.environ.items() if key.upper() in allowed}
+    report = root/"client/test-results/catalog-report.json"
+    environment.update(PCB_E2E_CATALOG=json.dumps(fixture), PLAYWRIGHT_JSON_OUTPUT_NAME=str(report))
+    node = shutil.which("node")
+    assert node, "Node and Chrome are required for browser verification"
+    subprocess.run([node, "node_modules/@playwright/test/cli.js", "test", "e2e/assistant-catalog.spec.ts", "--workers=1", "--output=test-results/catalog-runtime", "--reporter=line,json"], cwd=root/"client", env=environment, check=True, timeout=180)
+    data = json.loads(report.read_bytes())
+    for suite in data["suites"]:
+        for spec in suite["specs"]:
+            for case in spec["tests"]:
+                for result in case["results"]:
+                    for attachment in result.get("attachments", []):
+                        if attachment["name"] == "catalog-gateway":
+                            return json.loads(base64.b64decode(attachment["body"])) if attachment.get("body") else json.loads(Path(attachment["path"]).read_bytes())
+    raise AssertionError("Browser did not attach its actual catalog verification identity")
+
+
+def sql_failure(action, *, code="23514", message=None, constraint=None):
+    with SessionLocal() as db:
+        try:
+            action(db); db.commit()
+        except DBAPIError as error:
+            assert (getattr(error.orig, "sqlstate", None) or getattr(error.orig, "pgcode", None)) == code
+            if message:
+                assert error.orig.diag.message_primary == message
+            if constraint:
+                assert error.orig.diag.constraint_name == constraint
+            db.rollback()
+        else:
+            raise AssertionError("Expected SQL integrity control was accepted")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source-id", required=True)
+    parser.add_argument("--url", required=True)
+    parser.add_argument("--case", required=True, type=Path)
+    parser.add_argument("--alternate-mpn", required=True, help="Explicit alternate orderable MPN in the supplied identity/package source row")
+    parser.add_argument("--browser", action="store_true")
+    args = parser.parse_args()
+    assert args.case.stat().st_size <= 131072
+    case = json.loads(args.case.read_bytes())
+    case["review_note"] = "Explicit catalog lifecycle QA; reviewed source claims are limited to identity and pin count. No engineering certification."
+    api = Api()
+    name, password = "parse_qa_catalog_"+uuid.uuid4().hex[:12], secrets.token_urlsafe(32)
+    email = name+"@example.com"
+    owner = api.request("/auth/register", {"username": name, "email": email, "password": password, "display_name": "Catalog lifecycle QA"}, expected=201)["access_token"]
+    foreign = api.register()
+    uid = uuid.UUID(api.request("/auth/me", token=owner)["user_id"])
+
+    def source_fixture():
+        project = api.request("/projects", {"name": "Owned catalog lifecycle QA"}, owner, 201)
+        board = api.request(f"/projects/{project['project_id']}/boards", {"name": "Source-backed catalog QA", "width_nm": 60000000, "height_nm": 40000000}, owner, 201)
+        document = api.request(f"/assistant/boards/{board['board_id']}/documents", {"client_request_id": str(uuid.uuid4()), "source_id": args.source_id, "url": args.url}, owner, 202)
+        deadline = time.monotonic()+180
+        while time.monotonic() < deadline:
+            document = api.request(f"/assistant/documents/{document['document_id']}", token=owner)
+            assert document["status"] not in {"failed", "cancelled"}, document["error_code"]
+            if document["status"] == "completed" and document["storage_status"] == "uploaded":
+                break
+            time.sleep(1)
+        assert document["status"] == "completed" and document["storage_status"] == "uploaded"
+        parsed = api.request(f"/assistant/documents/{document['document_id']}/parses", {"client_request_id": str(uuid.uuid4()), "pages": None}, owner, 202)
+        deadline = time.monotonic()+120
+        while time.monotonic() < deadline:
+            parsed = api.request(f"/assistant/document-parses/{parsed['parse_id']}", token=owner)
+            if parsed["status"] not in {"pending", "running"}:
+                break
+            time.sleep(1)
+        assert parsed["status"] == "completed", parsed["error_code"]
+        with SessionLocal() as db:
+            job = db.get(DatasheetParseJob, uuid.UUID(parsed["parse_id"]))
+            assert db.get(DatasheetJob, job.document_id).pending_payload is None
+            content, _ = compile_review_case(db, job, case)
+        return project["project_id"], board["board_id"], document["document_id"], parsed["parse_id"], content
+
+    project_id, board_id, document_id, parse_id, content = source_fixture()
+    second_project, second_board, second_document, second_parse, second_content = source_fixture()
+    path = f"/assistant/boards/{board_id}/catalog/reviews"
+
+    def request(expected=None, values=content):
+        return CreateSpecReview(client_request_id=uuid.uuid4(), expected_revision_id=expected, content=values)
+
+    def submit(body, expected=201, token=owner, target=path):
+        return api.request(target, body.model_dump(mode="json"), token, expected)
+
+    def part(pid, token=owner, expected=200):
+        return api.request(f"/assistant/catalog/parts/{pid}", token=token, expected=expected)
+
+    def revision(pid, rid, suffix="", token=owner, expected=200, binary=False):
+        return api.request(f"/assistant/catalog/parts/{pid}/revisions/{rid}"+suffix, token=token, expected=expected, binary=binary)
+
+    # Native operational limits use only this new owner's records. Withdrawal
+    # must remain possible with a full daily quota, nearly full storage and a
+    # record cap smaller than the actual Unicode withdrawal reason.
+    tight = CatalogSettings(record_bytes=8192, user_storage_bytes=8192+WITHDRAWAL_RESERVED_BYTES, project_storage_bytes=8192+WITHDRAWAL_RESERVED_BYTES, user_daily_reviews=1, project_daily_reviews=1)
+    tight_intent = request()
+    with SessionLocal() as db:
+        initial = CatalogStore(db, tight).review(uuid.UUID(board_id), uid, tight_intent)
+        duplicate = CatalogStore(db, tight).review(uuid.UUID(board_id), uid, tight_intent)
+        assert duplicate["revision"]["revision_id"] == initial["revision"]["revision_id"]
+        assert duplicate["part"]["stored_bytes"] == initial["part"]["stored_bytes"]
+    pid = initial["part"]["part_id"]
+    initial_id = initial["revision"]["revision_id"]
+    with SessionLocal() as db:
+        try:
+            CatalogStore(db, tight).review(uuid.UUID(second_board), uid, request(values=second_content))
+        except HTTPException as error:
+            assert error.status_code == 429 and error.detail == {"code": "catalog_capacity_exceeded", "scope": "user"}; db.rollback()
+        else:
+            raise AssertionError("User storage reservation was ignored across projects")
+        assert db.scalar(select(func.count()).select_from(ComponentCatalogPart).where(ComponentCatalogPart.project_id == uuid.UUID(second_project))) == 0
+    with SessionLocal() as db:
+        try:
+            daily = CatalogSettings(user_daily_reviews=1)
+            CatalogStore(db, daily).review(uuid.UUID(board_id), uid, request(uuid.UUID(initial_id)))
+        except HTTPException as error:
+            assert error.status_code == 429 and error.detail["code"] == "catalog_daily_review_limit"; db.rollback()
+        else:
+            raise AssertionError("Daily accepted-review cap was ignored")
+    prefix = "Explicit QA withdrawal "
+    with SessionLocal() as db:
+        withdrawn = CatalogStore(db, tight).withdraw(uuid.UUID(pid), uid, WithdrawSpecReview(client_request_id=uuid.uuid4(), expected_revision_id=uuid.UUID(initial_id), reason=prefix+"\U0001f9ea"*(4000-len(prefix))))
+        assert withdrawn["revision"]["record_bytes"] > tight.record_bytes
+        assert withdrawn["part"]["stored_bytes"] < initial["part"]["stored_bytes"]+initial["part"]["withdrawal_reserved_bytes"]
+        assert withdrawn["part"]["withdrawal_reserved_bytes"] == 0
+
+    api.request(f"/assistant/boards/{board_id}/catalog", expected=401)
+    api.request(f"/assistant/boards/{board_id}/catalog", token=foreign, expected=404)
+    submit(request(uuid.UUID(withdrawn["revision"]["revision_id"])), expected=404, token=foreign)
+    intent = request(uuid.UUID(withdrawn["revision"]["revision_id"]))
+    with ThreadPoolExecutor(max_workers=3) as executor:
+        replies = list(executor.map(lambda _: submit(intent), range(3)))
+    first = replies[0]
+    rid = first["revision"]["revision_id"]
+    assert {item["revision"]["revision_id"] for item in replies} == {rid}
+    assert first["part"]["version"] == 3 and first["part"]["review_count"] == 2
+    changed = intent.model_copy(update={"content": intent.content.model_copy(update={"review_note": "Deliberately changed request-ID input."})})
+    submit(changed, 409)
+    submit(request(), 409)
+    api.request(path, {**request(uuid.UUID(rid)).model_dump(mode="json"), "reviewed_by_user_id": str(uuid.uuid4())}, owner, 422)
+    for suffix in ("", "/artifact"):
+        revision(pid, rid, suffix, foreign, 404)
+    part(pid, foreign, 404)
+    api.request(f"/assistant/catalog/parts/{pid}/revisions", token=foreign, expected=404)
+    original = revision(pid, rid, "/artifact", binary=True)
+    record = SpecRevision.model_validate_json(original)
+    assert hashlib.sha256(original).hexdigest() == first["revision"]["record_sha256"] and len(original) == first["revision"]["record_bytes"]
+    assert record.review.sources[0].receipt.status == "unparsed" and record.review.content == content
+
+    changed = content.model_copy(deep=True)
+    changed.sources[0].pdf_sha256 = "0"*64
+    assert submit(request(uuid.UUID(rid), changed), 409)["detail"]["code"] == "spec_source_identity_mismatch"
+    changed = content.model_copy(deep=True)
+    changed.identity_evidence[0].location.quote = "SOURCE_CITATION_MISMATCH_QA"
+    assert submit(request(uuid.UUID(rid), changed), 409)["detail"]["code"] == "spec_citation_text_mismatch"
+    amended = submit(request(uuid.UUID(rid), content.model_copy(update={"review_note": "Explicit immutable amended QA review of the same sourced fields."})))
+    assert amended["revision"]["previous_revision_id"] == rid and amended["revision"]["previous_sha256"] == first["revision"]["record_sha256"]
+    wrong = WithdrawSpecReview(client_request_id=uuid.uuid4(), expected_revision_id=uuid.UUID(rid), reason="Stale withdrawal control.")
+    withdraw_path = f"/assistant/catalog/parts/{pid}/withdraw"
+    api.request(withdraw_path, wrong.model_dump(mode="json"), owner, 409)
+    withdrawal = WithdrawSpecReview(client_request_id=uuid.uuid4(), expected_revision_id=uuid.UUID(amended["revision"]["revision_id"]), reason="Explicit lifecycle QA withdrawal.")
+    removed = api.request(withdraw_path, withdrawal.model_dump(mode="json"), owner, 201)
+    assert api.request(withdraw_path, withdrawal.model_dump(mode="json"), owner, 201)["revision"]["revision_id"] == removed["revision"]["revision_id"]
+    assert SpecRevision.model_validate_json(revision(pid, removed["revision"]["revision_id"], "/artifact", binary=True)).review is None
+    replay = submit(intent)
+    assert replay["revision"]["revision_id"] == rid and not replay["is_current"] and replay["part"]["state"] == "withdrawn"
+    restored = submit(request(uuid.UUID(removed["revision"]["revision_id"])))
+    race = [request(uuid.UUID(restored["revision"]["revision_id"])) for _ in range(2)]
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        racing = list(executor.map(lambda body: api.request(path, body.model_dump(mode="json"), owner, expected=(201, 409), with_status=True), race))
+    assert sorted(status for status, _ in racing) == [201, 409]
+    current = next(value for status, value in racing if status == 201)
+    assert revision(pid, rid, "/artifact", binary=True) == original
+    history, before = [], None
+    while True:
+        result = api.request(f"/assistant/catalog/parts/{pid}/revisions?limit=2"+("&before="+before if before else ""), token=owner)
+        history.extend(result["revisions"])
+        if result["next_cursor"] is None:
+            break
+        before = result["next_cursor"]
+    assert [item["version"] for item in history] == list(range(current["part"]["version"], 0, -1))
+    assert len({item["revision_id"] for item in history}) == len(history)
+    assert api.request(f"/assistant/boards/{board_id}/catalog?state=withdrawn", token=owner)["parts"] == []
+    assert api.request(f"/assistant/boards/{board_id}/catalog?state=reviewed&limit=1", token=owner)["parts"][0]["part_id"] == pid
+
+    with SessionLocal() as db:
+        alternate_content, _ = compile_identity_variant(db, db.get(DatasheetParseJob, uuid.UUID(parse_id)), case, args.alternate_mpn)
+    alternate = submit(request(values=alternate_content))
+    first_page = api.request(f"/assistant/boards/{board_id}/catalog?limit=1", token=owner)
+    assert first_page["parts"][0]["part_id"] == alternate["part"]["part_id"] and first_page["next_cursor"] == alternate["part"]["part_id"]
+    # An amendment must not move an older identity ahead of an already-read
+    # cursor and silently omit it from the next creation-order page.
+    current = submit(request(uuid.UUID(current["revision"]["revision_id"]), content.model_copy(update={"review_note": "Explicit older-part amendment during creation-order pagination QA."})))
+    next_page = api.request(f"/assistant/boards/{board_id}/catalog?limit=1&before={first_page['next_cursor']}", token=owner)
+    assert next_page["parts"][0]["part_id"] == pid and next_page["next_cursor"] is None
+
+    # Rejected direct SQL mutations leave every immutable record/source/head
+    # untouched; all controls run inside their own rolled-back transaction.
+    part_uuid, revision_uuid = uuid.UUID(pid), uuid.UUID(rid)
+    for statement in [update(ComponentSpecRevision).where(ComponentSpecRevision.revision_id == revision_uuid).values(record_json="{}"), delete(ComponentSpecRevision).where(ComponentSpecRevision.revision_id == revision_uuid), update(ComponentCatalogPart).where(ComponentCatalogPart.part_id == part_uuid).values(mpn="FORGED_QA"), update(ComponentCatalogPart).where(ComponentCatalogPart.part_id == part_uuid).values(stored_bytes=0), delete(ComponentSpecSource).where(ComponentSpecSource.revision_id == revision_uuid), delete(ComponentCatalogPart).where(ComponentCatalogPart.part_id == part_uuid)]:
+        sql_failure(lambda db, statement=statement: db.execute(statement))
+    sql_failure(lambda db: db.execute(delete(DatasheetJob).where(DatasheetJob.document_id == uuid.UUID(document_id))), code="23503")
+    blank = PartIdentity(manufacturer="Explicit incomplete QA control", mpn=uuid.uuid4().hex, package="CONTROL")
+    sql_failure(lambda db: db.add(ComponentCatalogPart(project_id=uuid.UUID(project_id), owner_user_id=uid, identity_sha256=blank.digest(), **blank.model_dump())), message="Catalog part publication is incomplete")
+
+    def inserted_record(db, *, stale=False, corrupt_hash=False, corrupt_size=False):
+        catalog = CatalogStore(db)
+        saved = catalog.owned(part_uuid, uid)
+        moment = db.scalar(select(func.clock_timestamp()))
+        new_record = SpecRevision(**{**record.model_dump(by_alias=True), "revision_id": uuid.uuid4(), "version": saved.version+1,
+            "previous_revision_id": record.revision_id if stale else saved.head_revision_id, "previous_sha256": first["revision"]["record_sha256"] if stale else saved.head_sha256, "created_at": moment})
+        raw = new_record.model_dump_json(by_alias=True).encode()
+        db.add(ComponentSpecRevision(revision_id=new_record.revision_id, part_id=part_uuid, project_id=uuid.UUID(project_id), owner_user_id=uid, reviewed_by_user_id=uid, client_request_id=uuid.uuid4(), request_hash="a"*64,
+            version=new_record.version, previous_revision_id=new_record.previous_revision_id, previous_sha256=new_record.previous_sha256, state="reviewed", record_json=raw.decode(), record_sha256="0"*64 if corrupt_hash else hashlib.sha256(raw).hexdigest(), record_bytes=len(raw)+int(corrupt_size), created_at=moment))
+
+    sql_failure(lambda db: inserted_record(db, stale=True), message="Specification ownership or revision lineage mismatch")
+    sql_failure(lambda db: inserted_record(db, corrupt_hash=True), constraint="ck_component_spec_record_hash")
+    sql_failure(lambda db: inserted_record(db, corrupt_size=True), constraint="ck_component_spec_record_size")
+    sql_failure(inserted_record, message="Specification source publication is incomplete")
+    # Forced commit failure must roll back the derived head, reservations,
+    # source publication and daily accepted-review counter together.
+    with SessionLocal() as db:
+        prior = db.scalar(select(ComponentCatalogDailyUsage.reviews).where(ComponentCatalogDailyUsage.scope == "user", ComponentCatalogDailyUsage.scope_id == uid))
+        db.rollback()
+        fault = request(uuid.UUID(current["revision"]["revision_id"]))
+        with patch.object(db, "commit", side_effect=RuntimeError("deliberate catalog QA commit fault")):
+            try:
+                CatalogStore(db).review(uuid.UUID(board_id), uid, fault)
+            except RuntimeError:
+                db.rollback()
+            else:
+                raise AssertionError("Commit fault did not roll back")
+        assert db.scalar(select(ComponentSpecRevision.revision_id).where(ComponentSpecRevision.client_request_id == fault.client_request_id)) is None
+        assert db.get(ComponentCatalogPart, part_uuid).head_revision_id == uuid.UUID(current["revision"]["revision_id"])
+        assert db.scalar(select(ComponentCatalogDailyUsage.reviews).where(ComponentCatalogDailyUsage.scope == "user", ComponentCatalogDailyUsage.scope_id == uid)) == prior
+
+    second = submit(request(values=second_content), target=f"/assistant/boards/{second_board}/catalog/reviews")
+    second_pid = second["part"]["part_id"]
+    api.request(f"/assistant/boards/{board_id}/catalog?before={second_pid}", token=owner, expected=404)
+    api.request(f"/assistant/catalog/parts/{pid}/revisions?before={second['revision']['revision_id']}", token=owner, expected=404)
+    revision(second_pid, rid, expected=404)
+    api.request(f"/projects/{second_project}", token=owner, expected=204, method="DELETE")
+    part(second_pid, expected=404)
+    with SessionLocal() as db:
+        assert db.get(ComponentCatalogPart, uuid.UUID(second_pid)) is None
+        assert db.get(ComponentSpecRevision, uuid.UUID(second["revision"]["revision_id"])) is None
+        assert db.get(DatasheetJob, uuid.UUID(second_document)) is None
+        assert db.get(DatasheetParseJob, uuid.UUID(second_parse)) is None
+        assert db.scalar(select(ComponentCatalogDailyUsage.reviews).where(ComponentCatalogDailyUsage.scope == "project", ComponentCatalogDailyUsage.scope_id == uuid.UUID(second_project))) == 1
+        assert db.get(DatasheetJob, uuid.UUID(document_id)).receipt["status"] == "unparsed"
+    browser = browser_check(Path(__file__).resolve().parents[2], {"board_id": board_id, "project_id": project_id, "document_id": document_id, "part_id": pid, "content": content.model_dump(mode="json"), "email": email, "password": password}) if args.browser else None
+    print(json.dumps({"verification": "passed", "board_id": board_id, "project_id": project_id, "document_id": document_id, "parse_id": parse_id, "part_id": pid,
+        "pinned_revision_id": rid, "pinned_record_sha256": first["revision"]["record_sha256"], "pinned_record_bytes": len(original), "final_version": part(pid)["version"], "browser": browser,
+        "alternate_part_id": alternate["part"]["part_id"], "part_pagination_across_amendment": True, "source_claim_scope": "explicit identity and pin-count QA only", "inference_used": False}, indent=2))
+
+
+if __name__ == "__main__":
+    main()

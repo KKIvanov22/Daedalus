@@ -71,4 +71,4 @@ From `server`, run the actual archive/controller/API/browser verifier against an
 
 It refuses to pause an active parser workload, creates fresh owned QA records and restores the initially idle controller in `finally`. Lifecycle faults are explicit; PDF and extracted text come from the actual private archive and sandboxed worker. Browser probes alter response delivery only, leaving stored source/result bytes intact. No inference is used or specification marked verified.
 
-Before A07 closes, implement append-only reviewed source-backed part attributes, comparison/search and model tools with real workflows. Text extraction alone cannot satisfy verified-specification lookup.
+Append-only source-backed review/withdrawal APIs and canonical catalog history are implemented in `SPECIFICATIONS.md`. Before A07 closes, complete the human review/catalog UI, bounded field lookup/search/comparison and model tools with real workflows. Text extraction alone cannot satisfy verified-specification lookup.
