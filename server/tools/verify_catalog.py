@@ -26,17 +26,18 @@ from spec_qa import compile_identity_variant, compile_review_case
 from server.assistant.catalog_config import CatalogSettings, WITHDRAWAL_RESERVED_BYTES
 from server.assistant.catalog_store import CatalogStore
 from server.assistant.catalog_review_check import ReviewCheckRequest, check_review
-from server.assistant.spec_models import CreateSpecReview, PartIdentity, SpecRevision, WithdrawSpecReview, stable_digest
+from server.assistant.spec_models import CreateSpecReview, PartIdentity, ReviewContent, SpecRevision, WithdrawSpecReview, stable_digest
+from server.assistant.catalog_lookup import SpecLookupRequest, lookup_specs
 from server.database import SessionLocal
 from server.models import ComponentCatalogDailyUsage, ComponentCatalogPart, ComponentSpecRevision, ComponentSpecSource, DatasheetJob, DatasheetParseJob
 
 
-def browser_check(root, fixture, *, library=False, authoring=False):
+def browser_check(root, fixture, *, library=False, authoring=False, lookup=False):
     allowed = {"PATH", "SYSTEMROOT", "WINDIR", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP", "HOME", "HOMEDRIVE", "HOMEPATH", "PROGRAMFILES", "PROGRAMFILES(X86)"}
     environment = {key: value for key, value in os.environ.items() if key.upper() in allowed}
-    name = "catalog-authoring" if authoring else "catalog-library" if library else "catalog"
+    name = "catalog-lookup" if lookup else "catalog-authoring" if authoring else "catalog-library" if library else "catalog"
     report = root/f"client/test-results/{name}-report.json"
-    environment.update({"PCB_E2E_CATALOG_AUTHORING" if authoring else "PCB_E2E_CATALOG_LIBRARY" if library else "PCB_E2E_CATALOG": json.dumps(fixture), "PLAYWRIGHT_JSON_OUTPUT_NAME": str(report)})
+    environment.update({"PCB_E2E_CATALOG_LOOKUP" if lookup else "PCB_E2E_CATALOG_AUTHORING" if authoring else "PCB_E2E_CATALOG_LIBRARY" if library else "PCB_E2E_CATALOG": json.dumps(fixture), "PLAYWRIGHT_JSON_OUTPUT_NAME": str(report)})
     node = shutil.which("node")
     assert node, "Node and Chrome are required for browser verification"
     subprocess.run([node, "node_modules/@playwright/test/cli.js", "test", f"e2e/assistant-{name}.spec.ts", "--workers=1", f"--output=test-results/{name}-runtime", "--reporter=line,json"], cwd=root/"client", env=environment, check=True, timeout=360 if authoring else 210)
@@ -46,7 +47,7 @@ def browser_check(root, fixture, *, library=False, authoring=False):
             for case in spec["tests"]:
                 for result in case["results"]:
                     for attachment in result.get("attachments", []):
-                        if attachment["name"] == ("catalog-authoring" if authoring else "catalog-library" if library else "catalog-gateway"):
+                        if attachment["name"] == ("catalog-lookup" if lookup else "catalog-authoring" if authoring else "catalog-library" if library else "catalog-gateway"):
                             return json.loads(base64.b64decode(attachment["body"])) if attachment.get("body") else json.loads(Path(attachment["path"]).read_bytes())
     raise AssertionError("Browser did not attach its actual catalog verification identity")
 
@@ -75,12 +76,13 @@ def main():
     browser_mode = parser.add_mutually_exclusive_group()
     browser_mode.add_argument("--browser", action="store_true")
     browser_mode.add_argument("--browser-library", action="store_true")
+    browser_mode.add_argument("--browser-lookup", action="store_true")
     browser_mode.add_argument("--browser-authoring", action="store_true")
     browser_mode.add_argument("--browser-authoring-only", action="store_true", help="Fresh real source/archive/parser/form workflow without repeating the separate native catalog fault matrix")
     args = parser.parse_args()
     assert args.case.stat().st_size <= 131072
     case = json.loads(args.case.read_bytes())
-    case["review_note"] = "Explicit catalog lifecycle QA; reviewed source claims are limited to identity and pin count. No engineering certification."
+    case["review_note"] = "Explicit catalog lifecycle QA; only the fields supplied by the opt-in source case were reviewed. No engineering certification or board applicability."
     api = Api()
     name, password = "parse_qa_catalog_"+uuid.uuid4().hex[:12], secrets.token_urlsafe(32)
     email = name+"@example.com"
@@ -362,14 +364,82 @@ def main():
                 until = time.monotonic()+delay
                 while time.monotonic() < until:
                     time.sleep(min(5, max(0, until-time.monotonic())))
+    lookup_proof = None
+    if args.browser_lookup:
+        quantity = case["lookup_quantity_case"]
+        package_label = case["lookup_package_label"]
+        assert package_label != content.identity.package and any(package_label in item.location.quote for item in content.identity_evidence if item.location.method == "parsed_text")
+        variant = content.model_dump(mode="json")
+        variant["identity"]["package"] = package_label
+        variant["attributes"] = []
+        variant["missing"] = [{"key":key,"reason":"not_reviewed","note":"Explicit exact publisher package-code-label ambiguity control; no attribute values were inherited."} for key in sorted({item.key for item in [*content.attributes,*content.missing]})]
+        variant["review_note"] = "Explicit exact-label ambiguity QA using the publisher's package code. No package equivalence or distinct physical product is inferred; only identity evidence was reviewed."
+        labelled = submit(request(values=ReviewContent.model_validate(variant)))
+        lookup_path = f"/assistant/boards/{board_id}/catalog/lookup"
+        selector = {"kind":"mpn","mpn":content.identity.mpn}
+        exact = {**selector,"manufacturer":content.identity.manufacturer,"package":content.identity.package}
+        pin = content.attributes[0]
+        filters = [{"key":quantity["key"],"target_unit":quantity["target_unit"]},{"key":quantity["key"],"rating_kind":"guaranteed","bound":"maximum"},
+            {"key":pin.key,"target_unit":case["lookup_incompatible_target"],"condition_scope":{"status":pin.conditions_status,"conditions":[item.model_dump(mode="json") for item in pin.conditions]}},
+            {"key":content.missing[0].key},{"key":"unreviewed_qa_lookup_field"},
+            {"key":pin.key,"condition_scope":{"status":"complete","conditions":[{"kind":"text","key":"package","value":package_label}]}}]
+        query = {"selector":exact,"field_filter":filters}
+        def lookup(body, *, token=owner, expected=200):
+            return api.request(lookup_path,body,token,expected)
+        def catalog_stats():
+            with SessionLocal() as db:
+                return (list(db.execute(select(ComponentCatalogPart.part_id,ComponentCatalogPart.version,ComponentCatalogPart.head_revision_id,ComponentCatalogPart.stored_bytes,ComponentCatalogPart.withdrawal_reserved_bytes).where(ComponentCatalogPart.owner_user_id == uid).order_by(ComponentCatalogPart.part_id))),list(db.execute(select(ComponentCatalogDailyUsage.day,ComponentCatalogDailyUsage.reviews).where(ComponentCatalogDailyUsage.scope == "user",ComponentCatalogDailyUsage.scope_id == uid).order_by(ComponentCatalogDailyUsage.day))))
+        before_lookup = catalog_stats()
+        lookup(query,token=foreign,expected=404); lookup(query,token=None,expected=401)
+        api.request(lookup_path,{"padding":"x"*131072},owner,expected=413)
+        lookup({"selector":selector,"field_filter":[{"key":pin.key,"rating_kind":"typical","bound":"maximum"}]},expected=422)
+        ambiguous = lookup({"selector":selector,"limit":1})
+        assert ambiguous["status"] == "ambiguous" and ambiguous["candidate_count"] == 2 and not ambiguous["attributes"] and ambiguous["record"] is None
+        assert len(ambiguous["candidates"]) == 1 and ambiguous["next_cursor"]
+        # Amend the older identity between candidate pages without losing it.
+        current = submit(request(uuid.UUID(current["revision"]["revision_id"]),content.model_copy(update={"review_note":"Explicit lookup cursor-stability QA amendment; no source claim was changed."})))
+        before_lookup = catalog_stats()
+        older = lookup({"selector":selector,"limit":1,"before":ambiguous["next_cursor"]})
+        assert older["status"] == "ambiguous" and older["candidates"][0]["part_id"] == pid and older["next_cursor"] is None and not older["attributes"]
+        lookup({"selector":selector,"before":str(uuid.uuid4())},expected=404)
+        result = lookup(query)
+        assert result["status"] == "matched" and result["record"]["revision_id"] == current["revision"]["revision_id"]
+        assert [item["status"] for item in result["fields"]] == ["matched","scope_not_reviewed","matched","declared_missing","not_reviewed","scope_not_reviewed"]
+        assert result["fields"][0]["conversions"][0]["value"] == quantity["expected_value"]
+        assert result["fields"][2]["conversions"][0]["reason"] == "incompatible_dimension"
+        assert len({item["index"] for item in result["attributes"]}) == len(result["attributes"]) == 2
+        assert all(item["receipt"]["status"] == "unparsed" for item in result["provenance"]["sources"])
+        assert lookup({"selector":{**selector,"mpn":content.identity.mpn.lower()}})["status"] == "not_found"
+        assert lookup({"selector":{"kind":"part","part_id":pid},"expected_head_revision_id":str(uuid.uuid4())})["status"] == "head_changed"
+        history = lookup({"selector":{"kind":"part","part_id":pid,"revision_id":rid},"field_filter":filters})
+        assert history["selection"] == "pinned_revision" and history["is_current"] is False and history["record"]["sha256"] == first["revision"]["record_sha256"]
+        assert catalog_stats() == before_lookup
+        with SessionLocal() as db:
+            statements = []
+            def observe_lookup(_conn,_cursor,statement,_parameters,_context,_many): statements.append(statement)
+            connection = db.connection(); event.listen(connection,"before_cursor_execute",observe_lookup)
+            try:
+                native_lookup = lookup_specs(CatalogStore(db),uuid.UUID(board_id),uid,SpecLookupRequest(**query))
+            finally:
+                event.remove(connection,"before_cursor_execute",observe_lookup)
+            assert native_lookup.record.revision_id == uuid.UUID(current["revision"]["revision_id"])
+            assert statements and all(statement.lstrip().upper().startswith("SELECT") and "FOR UPDATE" not in statement.upper() for statement in statements)
+        lookup_proof = {"record_sha256":result["record"]["sha256"],"selection_read_only":True,"ambiguity_did_not_select":True,"candidate_pagination_across_amendment":True,"variant_part_id":labelled["part"]["part_id"]}
     fixture = {"board_id": board_id, "project_id": project_id, "document_id": document_id, "part_id": pid, "content": content.model_dump(mode="json"), "email": email, "password": password,
         "oldest_revision_id": initial_id, "oldest_sha256": initial["revision"]["record_sha256"], "citation": content.attributes[0].citations[0].model_dump(mode="json") if content.attributes else content.identity_evidence[0].model_dump(mode="json")}
+    if args.browser_lookup:
+        fixture.update(variant_part_id=labelled["part"]["part_id"],quantity=case["lookup_quantity_case"])
     if args.browser_authoring:
         fixture.update(authoring_fixture())
-    browser = browser_check(Path(__file__).resolve().parents[2], fixture, library=args.browser_library, authoring=args.browser_authoring) if args.browser or args.browser_library or args.browser_authoring else None
+    browser = browser_check(Path(__file__).resolve().parents[2], fixture, library=args.browser_library, authoring=args.browser_authoring, lookup=args.browser_lookup) if args.browser or args.browser_library or args.browser_authoring or args.browser_lookup else None
+    if args.browser_lookup:
+        withdrawn_lookup = lookup(query)
+        assert withdrawn_lookup["status"] == "withdrawn" and not withdrawn_lookup["attributes"] and withdrawn_lookup["provenance"] is None
+        pinned = lookup({"selector":{"kind":"part","part_id":pid,"revision_id":rid},"field_filter":filters})
+        assert pinned["status"] == "matched" and not pinned["is_current"] and pinned["current_head"]["state"] == "withdrawn"
     print(json.dumps({"verification": "passed", "board_id": board_id, "project_id": project_id, "document_id": document_id, "parse_id": parse_id, "part_id": pid,
         "pinned_revision_id": rid, "pinned_record_sha256": first["revision"]["record_sha256"], "pinned_record_bytes": len(original), "final_version": part(pid)["version"], "browser": browser,
-        "alternate_part_id": alternate["part"]["part_id"], "part_pagination_across_amendment": True, "preflight": {"content_sha256": checked["content_sha256"], "select_only": True, "publication": "not_created", "admission_checked": False}, "source_claim_scope": "explicit identity and pin-count QA only", "inference_used": False}, indent=2))
+        "alternate_part_id": alternate["part"]["part_id"], "part_pagination_across_amendment": True, "preflight": {"content_sha256": checked["content_sha256"], "select_only": True, "publication": "not_created", "admission_checked": False}, "lookup":lookup_proof,"source_claim_scope": "explicit opt-in identity and supplied-field QA only", "inference_used": False}, indent=2))
 
 
 if __name__ == "__main__":

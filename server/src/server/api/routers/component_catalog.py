@@ -9,6 +9,7 @@ from server.api.dependencies import CurrentUser, DbSession, RateLimiterDependenc
 from server.assistant.catalog_config import CatalogSettings
 from server.assistant.catalog_store import CatalogStore, part_payload, revision_payload
 from server.assistant.catalog_review_check import ReviewCheckRequest, ReviewCheckResult, check_review, review_options
+from server.assistant.catalog_lookup import SpecLookupRequest, SpecLookupResult, lookup_specs
 from server.assistant.spec_models import CreateSpecReview, WithdrawSpecReview
 from server.models import ComponentCatalogPart, ComponentSpecRevision
 from server.services.rate_limit_service import RateLimitExceeded
@@ -60,6 +61,12 @@ def list_parts(board_id: uuid.UUID, user: CurrentUser, db: DbSession, limiter: R
         query = query.where(ComponentCatalogPart.state == state)
     rows = list(db.scalars(query.order_by(ComponentCatalogPart.created_at.desc(), ComponentCatalogPart.part_id.desc()).limit(limit+1)))
     return {"parts": [part_payload(part) for part in rows[:limit]], "next_cursor": str(rows[limit-1].part_id) if len(rows) > limit else None, "limits": config.model_dump()}
+
+
+@router.post("/boards/{board_id}/catalog/lookup", response_model=SpecLookupResult)
+def lookup_catalog(board_id: uuid.UUID, body: SpecLookupRequest, user: CurrentUser, db: DbSession, limiter: RateLimiterDependency):
+    rate(limiter, user.user_id)
+    return lookup_specs(CatalogStore(db, config), board_id, user.user_id, body)
 
 
 @router.get("/catalog/parts/{part_id}")

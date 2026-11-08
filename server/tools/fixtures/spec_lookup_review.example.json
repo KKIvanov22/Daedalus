@@ -1,0 +1,97 @@
+{
+  "identity": {
+    "manufacturer": "Texas Instruments Incorporated",
+    "mpn": "LM317KCS",
+    "package": "TO-220 (KCS)"
+  },
+  "locations": {
+    "document_revision": {
+      "page": 1,
+      "section": "Document revision",
+      "quote": "SLVS044Z"
+    },
+    "addendum_revision": {
+      "page": 30,
+      "section": "Package addendum revision",
+      "quote": "24-Mar-2026"
+    },
+    "publisher": {
+      "page": 3,
+      "section": "Publisher identification",
+      "quote": "Texas Instruments Incorporated"
+    },
+    "ordering_row": {
+      "page": 30,
+      "section": "Packaging information",
+      "quote": "LM317KCS NRND Production TO-220 (KCS) | 3"
+    },
+    "output_range_feature": {
+      "page": 1,
+      "section": "Feature output range",
+      "quote": "Adjustable: 1.25V to 37V"
+    }
+  },
+  "revision": {
+    "label": "SLVS044Z (April 2025); package addendum 24-Mar-2026",
+    "evidence": [
+      "document_revision",
+      "addendum_revision"
+    ]
+  },
+  "identity_evidence": [
+    "publisher",
+    "ordering_row"
+  ],
+  "attributes": [
+    {
+      "kind": "quantity",
+      "key": "pin_count",
+      "label": "Package pin count",
+      "rating_kind": "informational",
+      "bound": "exact",
+      "value": "3",
+      "unit": "1",
+      "conditions_status": "complete",
+      "conditions": [
+        {
+          "kind": "text",
+          "key": "package",
+          "value": "TO-220 (KCS)"
+        }
+      ],
+      "citations": [
+        "ordering_row"
+      ]
+    },
+    {
+      "kind": "quantity",
+      "key": "advertised_voltage_lower_endpoint",
+      "label": "Feature text output-voltage lower endpoint",
+      "rating_kind": "informational",
+      "bound": "exact",
+      "value": "1.25",
+      "unit": "V",
+      "conditions_status": "unspecified",
+      "conditions": [],
+      "citations": [
+        "output_range_feature"
+      ]
+    }
+  ],
+  "missing": [
+    {
+      "key": "maximum_junction_temperature",
+      "reason": "not_reviewed",
+      "note": "Junction-temperature ratings were not reviewed in this explicit lookup QA case."
+    }
+  ],
+  "review_note": "Explicit lookup QA: identity, package pin count and the lower endpoint printed in the feature output-range statement only. The feature endpoint is informational with unspecified conditions, not a guaranteed, recommended or absolute-maximum limit. No board applicability or engineering certification.",
+  "source_reviewed": true,
+  "lookup_package_label": "KCS",
+  "lookup_quantity_case": {
+    "key": "advertised_voltage_lower_endpoint",
+    "target_unit": "mV",
+    "expected_value": "1250"
+  },
+  "lookup_incompatible_target": "V"
+}

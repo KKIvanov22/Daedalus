@@ -8,6 +8,8 @@ test("catalog gateway exposes only owned catalog command and read shapes", () =>
   assert.equal(assistantProxyPath(["boards", id, "catalog"], "GET", search), `/assistant/boards/${id}/catalog?limit=2&state=withdrawn`);
   assert.ok(assistantProxyPath(["boards", id, "catalog", "reviews"], "POST", new URLSearchParams()));
   assert.ok(assistantProxyPath(["boards", id, "catalog", "reviews", "check"], "POST", new URLSearchParams()));
+  assert.ok(assistantProxyPath(["boards", id, "catalog", "lookup"], "POST", new URLSearchParams()));
+  assert.equal(assistantProxyPath(["boards", id, "catalog", "lookup"], "GET", new URLSearchParams()), null);
   assert.ok(assistantProxyPath(["boards", id, "catalog", "review-options"], "GET", new URLSearchParams()));
   assert.equal(assistantProxyPath(["boards", id, "catalog", "reviews", "check"], "GET", new URLSearchParams()), null);
   assert.equal(assistantProxyPath(["boards", id, "catalog", "review-options"], "POST", new URLSearchParams()), null);

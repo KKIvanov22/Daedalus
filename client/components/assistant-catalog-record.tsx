@@ -37,7 +37,7 @@ function ReviewedClaims({ record, review }: { record: CatalogRecord; review: Non
     <h5>Reviewer note</h5><p className="pcb-catalog-note">{review.content.review_note}</p>
     <h5>Identity evidence</h5><Citations citations={review.content.identity_evidence} sources={sources} projectId={record.project_id} />
     <section aria-label="Reviewed attributes"><h5>Reviewed attributes</h5>
-      {!review.content.attributes.length ? <p>No attribute values were reviewed in this version.</p> : review.content.attributes.map((attribute, index) => <Attribute key={index} attribute={attribute} sources={sources} projectId={record.project_id} />)}
+      {!review.content.attributes.length ? <p>No attribute values were reviewed in this version.</p> : review.content.attributes.map((attribute, index) => <CatalogAttributeView key={index} attribute={attribute} sources={sources} projectId={record.project_id} />)}
     </section>
     <section aria-label="Missing and ambiguous fields"><h5>Missing and ambiguous fields</h5>
       {!review.content.missing.length ? <p>No whole-key missing entries were recorded. Unlisted rating, bound or condition scopes remain unreviewed.</p> : <ul>{review.content.missing.map(item => <li key={item.key}><strong>{label(item.key)}</strong> · {label(item.reason)}<p className="pcb-catalog-note">{item.note}</p></li>)}</ul>}
@@ -54,7 +54,7 @@ function ReviewedClaims({ record, review }: { record: CatalogRecord; review: Non
   </>;
 }
 
-function Attribute({ attribute, sources, projectId }: { attribute: CatalogAttribute; sources: Map<string, CatalogSource>; projectId: string }) {
+export function CatalogAttributeView({ attribute, sources, projectId }: { attribute: CatalogAttribute; sources: Map<string, CatalogSource>; projectId: string }) {
   const operators = { eq: "=", le: "≤", lt: "<", ge: "≥", gt: ">" };
   return <article className="pcb-catalog-attribute"><h6>{attribute.label}</h6><dl className="pcb-document-facts"><dt>Source value</dt><dd>{attribute.kind === "quantity" ? quantity(attribute.value, attribute.unit) : attribute.value}</dd><dt>Rating kind</dt><dd>{label(attribute.rating_kind)}</dd>{attribute.kind === "quantity" ? <><dt>Bound</dt><dd>{label(attribute.bound)}</dd></> : null}<dt>Condition scope</dt><dd>{label(attribute.conditions_status)}</dd></dl>
     {attribute.rating_kind === "absolute_maximum" ? <p className="pcb-assistant-notice">An absolute-maximum rating is not a recommended operating point.</p> : null}

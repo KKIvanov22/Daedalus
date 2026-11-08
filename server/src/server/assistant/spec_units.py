@@ -57,3 +57,15 @@ def canonical_quantity(value: str, unit: Unit) -> dict[str, str]:
     if not number.is_finite() or dimension == "temperature" and number < 0:
         raise ValueError("Invalid absolute quantity")
     return {"dimension": dimension, "unit": canonical, "value": decimal_text(number)}
+
+
+def convert_quantity(value: str, source: Unit, target: Unit) -> dict[str, str]:
+    canonical = canonical_quantity(value, source)
+    if not isinstance(target, str) or target not in UNITS:
+        raise ValueError("Unsupported target unit")
+    dimension, _base, scale, offset = UNITS[target]
+    if dimension != canonical["dimension"]:
+        raise ValueError("Incompatible quantity dimensions")
+    with localcontext(Context(prec=96)):
+        converted = (Decimal(canonical["value"])-offset)/scale
+    return {"dimension": dimension, "unit": target, "value": decimal_text(converted)}

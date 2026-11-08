@@ -9,6 +9,7 @@ import dynamic from "next/dynamic";
 import { ClientApiError } from "@/lib/client-api";
 import { CatalogRecordView } from "./assistant-catalog-record";
 const ReviewEditor = dynamic(() => import("./assistant-catalog-review-editor").then(module => module.CatalogReviewEditor), { ssr:false });
+const LookupPanel = dynamic(() => import("./assistant-catalog-lookup").then(module => module.CatalogLookupPanel), { ssr:false });
 
 const message = (cause: unknown) => cause instanceof Error ? cause.message : "Unable to inspect the component catalog.";
 const time = (value: string) => new Date(value).toLocaleString();
@@ -30,6 +31,7 @@ export function AssistantCatalogLibrary({ boardId, open, onClose }: { boardId: s
   const [notice, setNotice] = useState("");
   const [draft, setDraft] = useState<CatalogReviewSeed | null>(null);
   const [confirmedPart, setConfirmedPart] = useState<CatalogPart | null>(null);
+  const [lookupOpen,setLookupOpen] = useState(false),[lookupInitialized,setLookupInitialized] = useState(false);
   const before = cursors.at(-1), scope = JSON.stringify([filter, before]);
   const page = snapshot?.scope === scope ? snapshot.page : null;
   const currentError = error?.scope === scope ? error.message : "";
@@ -57,6 +59,8 @@ export function AssistantCatalogLibrary({ boardId, open, onClose }: { boardId: s
     <button type="button" className="pcb-tool" onClick={() => dialog.current?.close()} autoFocus>Close component catalog</button>
     <h2 id="catalog-library-heading">Project component catalog</h2>
     <p>Exact part identities and human-reviewed source claims, shared across this project’s boards. A catalog entry does not bind a part to a board component or certify a design.</p>
+    <button type="button" className="pcb-tool" aria-expanded={lookupOpen} onClick={() => {setLookupInitialized(true);setLookupOpen(value => !value);}}>{lookupOpen ? "Hide specification lookup" : "Find catalog specifications"}</button>
+    {lookupInitialized ? <LookupPanel boardId={boardId} active={open && lookupOpen} onInspect={(partId,revisionId) => {setSelection({partId,revisionId});setNotice("");window.requestAnimationFrame(() => {const heading=document.getElementById("catalog-part-heading");heading?.focus();heading?.scrollIntoView({block:"start"});});}} /> : null}
     <button type="button" className="pcb-tool" disabled={Boolean(draft)} onClick={() => { setDraft(newCatalogReview()); setNotice(""); }}>Author new part review</button>
     {draft ? <ReviewEditor boardId={boardId} active={open} seed={draft} onDiscard={() => setDraft(null)} onPublished={result => { setDraft(null); recorded(result,"Review"); }} onInspect={(partId,revisionId) => { setSelection({ partId,revisionId }); setNotice(""); window.requestAnimationFrame(() => { const heading = document.getElementById("catalog-part-heading"); heading?.focus(); heading?.scrollIntoView({ block:"start" }); }); }} /> : null}
     <section aria-labelledby="catalog-parts-heading"><h3 id="catalog-parts-heading">Catalog parts</h3>

@@ -146,6 +146,28 @@ def consistent_bounds(items):
         raise ValueError("Contradictory quantity bounds")
 
 
+def validate_condition_scope(status, raw_conditions):
+    if status in {"complete", "partial"} and not raw_conditions or status in {"unspecified", "not_applicable"} and raw_conditions:
+        raise ValueError("Condition status must describe the supplied conditions")
+    conditions = conditions_payload(raw_conditions)
+    if len({stable_digest(value) for value in conditions}) != len(conditions):
+        raise ValueError("Duplicate equivalent conditions")
+    types, quantities, labels = {}, {}, {}
+    for item in conditions:
+        signature = (item["kind"], item.get("dimension"))
+        if item["key"] in types and types[item["key"]] != signature:
+            raise ValueError("Condition keys must have consistent types and dimensions")
+        types[item["key"]] = signature
+        if item["kind"] == "quantity":
+            quantities.setdefault(item["key"], []).append((item["relation"], item["value"]))
+        elif item["key"] in labels and labels[item["key"]] != item["value"]:
+            raise ValueError("Contradictory text conditions")
+        else:
+            labels[item["key"]] = item["value"]
+    for bounds in quantities.values():
+        consistent_bounds(bounds)
+
+
 class AttributeBase(DcpModel):
     key: Key
     label: Label
@@ -155,25 +177,7 @@ class AttributeBase(DcpModel):
 
     @model_validator(mode="after")
     def conditions_binding(self):
-        if self.conditions_status in {"complete", "partial"} and not self.conditions or self.conditions_status in {"unspecified", "not_applicable"} and self.conditions:
-            raise ValueError("Condition status must describe the supplied conditions")
-        conditions = conditions_payload(self.conditions)
-        if len({stable_digest(value) for value in conditions}) != len(conditions):
-            raise ValueError("Duplicate equivalent conditions")
-        types, quantities, labels = {}, {}, {}
-        for item in conditions:
-            signature = (item["kind"], item.get("dimension"))
-            if item["key"] in types and types[item["key"]] != signature:
-                raise ValueError("Condition keys must have consistent types and dimensions")
-            types[item["key"]] = signature
-            if item["kind"] == "quantity":
-                quantities.setdefault(item["key"], []).append((item["relation"], item["value"]))
-            elif item["key"] in labels and labels[item["key"]] != item["value"]:
-                raise ValueError("Contradictory text conditions")
-            else:
-                labels[item["key"]] = item["value"]
-        for bounds in quantities.values():
-            consistent_bounds(bounds)
+        validate_condition_scope(self.conditions_status, self.conditions)
         return self
 
     def condition_key(self):
