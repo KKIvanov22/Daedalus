@@ -18,7 +18,7 @@ from unittest.mock import patch
 import uuid
 
 from fastapi import HTTPException
-from sqlalchemy import delete, event, func, select, update
+from sqlalchemy import delete, event, func, select, text, update
 from sqlalchemy.exc import DBAPIError
 
 from analysis_qa import Api
@@ -29,7 +29,7 @@ from server.assistant.catalog_review_check import ReviewCheckRequest, check_revi
 from server.assistant.spec_models import CreateSpecReview, PartIdentity, ReviewContent, SpecRevision, WithdrawSpecReview, stable_digest
 from server.assistant.catalog_lookup import SpecLookupRequest, lookup_specs
 from server.database import SessionLocal
-from server.models import ComponentCatalogDailyUsage, ComponentCatalogPart, ComponentSpecRevision, ComponentSpecSource, DatasheetJob, DatasheetParseJob
+from server.models import ComponentCatalogDailyUsage, ComponentCatalogPart, ComponentSpecRevision, ComponentSpecSource, ComponentSpecClaim, DatasheetJob, DatasheetParseJob, Project
 
 
 def browser_check(root, fixture, *, library=False, authoring=False, lookup=False):
@@ -226,6 +226,17 @@ def main():
         assert duplicate["part"]["stored_bytes"] == initial["part"]["stored_bytes"]
     pid = initial["part"]["part_id"]
     initial_id = initial["revision"]["revision_id"]
+    if content.attributes:
+        initial_uuid=uuid.UUID(initial_id)
+        with SessionLocal() as db:
+            assert db.scalar(select(func.count()).select_from(ComponentSpecClaim).where(ComponentSpecClaim.revision_id==initial_uuid))==len(content.attributes)
+        sql_failure(lambda db:db.execute(update(ComponentSpecClaim).where(ComponentSpecClaim.revision_id==initial_uuid).values(field_key="changed")),message="Catalog claim index is derived and immutable")
+        sql_failure(lambda db:db.execute(delete(ComponentSpecClaim).where(ComponentSpecClaim.revision_id==initial_uuid)),message="Catalog claim index cannot be detached")
+        sql_failure(lambda db:db.execute(text("""INSERT INTO component_spec_claims
+          SELECT revision_id,attribute_index,part_id,project_id,owner_user_id,field_key,kind,rating_kind,value_bound,condition_sha256,dimension,
+          CASE WHEN kind='quantity' THEN numeric_value+1 ELSE numeric_value END,CASE WHEN kind='text' THEN text_value||' changed' ELSE text_value END,text_sha256
+          FROM component_spec_claims WHERE revision_id=CAST(:revision AS uuid) AND attribute_index=0"""),{"revision":initial_id}),message="Catalog claim index does not match its canonical revision")
+
     stale_check = api.request(check_path, draft, owner)
     assert not stale_check["valid"] and stale_check["issues"][0]["code"] == "catalog_head_changed"
     assert stale_check["current_head"]["revision_id"] == initial_id and stale_check["expected_revision_id"] is None
@@ -459,6 +470,7 @@ def main():
         assert scan["scanned"] == 1 and not scan["complete"] and scan["next_cursor"]
         assert scan["candidates"][0]["head"]["part_id"] == labelled["part"]["part_id"] and scan["candidates"][0]["status"] == "unknown"
         search({**search_query,"cursor":scan["next_cursor"],"limit":2},expected=400)
+        search({**search_query,"cursor":scan["next_cursor"],"outcome":"met"},expected=400)
         search({**search_query,"cursor":scan["next_cursor"]+"tampered"},expected=400)
         ids, pages = [], 0
         while True:
@@ -467,6 +479,14 @@ def main():
             scan = search({**search_query,"cursor":scan["next_cursor"]})
             assert pages < 10
         assert len(ids) == len(set(ids)) == 3 and set(ids) == {pid,labelled["part"]["part_id"],alternate["part"]["part_id"]}
+        selected=search({**search_query,"outcome":"met","limit":5})
+        assert selected["selection_index"] == "catalog_claims/1" and selected["classification_counts"] == {"total":3,"met":1,"not_met":0,"unknown":2}
+        assert selected["scanned"] == 1 and selected["candidates"][0]["head"]["part_id"] == pid and selected["complete"]
+        unknown=search({**search_query,"outcome":"unknown","limit":5})
+        assert unknown["scanned"] == 2 and all(item["status"] == "unknown" for item in unknown["candidates"])
+        none=search({**search_query,"outcome":"met","constraints":[{**constraint,"unit":"A"}],"limit":5})
+        assert none["scanned"] == 0 and none["classification_counts"]["unknown"] == 3 and none["complete"]
+
         qualified_search = {**search_query,"package":content.identity.package,"mpn_contains":None,"limit":5}
         scan = search(qualified_search)
         own = next(item for item in scan["candidates"] if item["head"]["part_id"] == pid)
@@ -495,7 +515,20 @@ def main():
             finally:
                 event.remove(connection,"before_cursor_execute",observe_lookup)
             assert native_search.scanned and statements and all(statement.lstrip().upper().startswith("SELECT") and "FOR UPDATE" not in statement.upper() for statement in statements)
-        lookup_proof = {"record_sha256":result["record"]["sha256"],"selection_read_only":True,"ambiguity_did_not_select":True,"candidate_pagination_across_amendment":True,"search_source_predicates":True,"search_signed_pagination":True,"variant_part_id":labelled["part"]["part_id"]}
+        with SessionLocal() as db:
+            indexed_store=CatalogStore(db)
+            with patch.object(indexed_store,"record",wraps=indexed_store.record) as load_record:
+                selected=search_catalog(indexed_store,uuid.UUID(board_id),uid,CatalogSearchRequest(**{**search_query,"outcome":"met","limit":5}),qa_settings.jwt_secret_key)
+            assert selected.scanned == 1 and load_record.call_count == 1 and load_record.call_args.args[0] == uuid.UUID(pid)
+        with SessionLocal() as db:
+            count=db.scalar(select(func.count()).select_from(ComponentSpecClaim).where(ComponentSpecClaim.project_id==uuid.UUID(project_id)))
+            assert count>0
+            db.execute(delete(Project).where(Project.project_id==uuid.UUID(project_id),Project.owner_user_id==uid));db.flush()
+            assert db.scalar(select(func.count()).select_from(ComponentSpecClaim).where(ComponentSpecClaim.project_id==uuid.UUID(project_id))) == 0
+            db.rollback()
+            assert db.scalar(select(func.count()).select_from(ComponentSpecClaim).where(ComponentSpecClaim.project_id==uuid.UUID(project_id))) == count
+
+        lookup_proof = {"record_sha256":result["record"]["sha256"],"selection_read_only":True,"ambiguity_did_not_select":True,"candidate_pagination_across_amendment":True,"search_source_predicates":True,"search_signed_pagination":True,"indexed_selection_only_loaded_match":True,"index_cascade_rollback":True,"variant_part_id":labelled["part"]["part_id"]}
     fixture = {"board_id": board_id, "project_id": project_id, "document_id": document_id, "part_id": pid, "content": content.model_dump(mode="json"), "email": email, "password": password,
         "oldest_revision_id": initial_id, "oldest_sha256": initial["revision"]["record_sha256"], "citation": content.attributes[0].citations[0].model_dump(mode="json") if content.attributes else content.identity_evidence[0].model_dump(mode="json")}
     if args.browser_lookup:

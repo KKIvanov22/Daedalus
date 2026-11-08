@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { catalogApi } from "@/lib/assistant-catalog-api";
-import type { CatalogCondition, CatalogConstraint, CatalogReviewOptions, CatalogSearchResult } from "@/lib/assistant-catalog-contracts";
+import type { CatalogCondition, CatalogConstraint, CatalogReviewOptions, CatalogSearchRequest, CatalogSearchResult } from "@/lib/assistant-catalog-contracts";
 import { formMessage, ReviewSelect, ReviewText } from "./assistant-catalog-form-controls";
 
 const initialConstraint = ():CatalogConstraint => ({kind:"quantity",key:"",rating_kind:"informational",bound:"exact",condition_scope:{status:"unspecified",conditions:[]},relation:"ge",value:"",unit:""});
@@ -9,10 +9,11 @@ const initialConstraint = ():CatalogConstraint => ({kind:"quantity",key:"",ratin
 export function CatalogSearchPanel({boardId,active,onInspect}:{boardId:string;active:boolean;onInspect:(part:string,revision:string)=>void}) {
   const [manufacturer,setManufacturer] = useState(""),[packageName,setPackage] = useState(""),[mpn,setMpn] = useState("");
   const [constraints,setConstraints] = useState<CatalogConstraint[]>([initialConstraint()]),[cursors,setCursors] = useState<string[]>([]),[pageSize,setPageSize] = useState(5);
+  const [outcome,setOutcome] = useState<NonNullable<CatalogSearchRequest["outcome"]>>("all");
   const [options,setOptions] = useState<CatalogReviewOptions|null>(null),[optionsError,setOptionsError] = useState(""),[refresh,setRefresh] = useState(0);
   const [snapshot,setSnapshot] = useState<{scope:string;data:CatalogSearchResult}|null>(null),[error,setError] = useState<{scope:string;message:string}|null>(null),[busy,setBusy] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null),results = useRef<HTMLHeadingElement>(null),request = useRef<AbortController|null>(null);
-  const scope = JSON.stringify([boardId,manufacturer,packageName,mpn,constraints,cursors,pageSize]);
+  const scope = JSON.stringify([boardId,manufacturer,packageName,mpn,constraints,cursors,pageSize,outcome]);
   const data = snapshot?.scope === scope ? snapshot.data : null;
   useEffect(() => { if(active) { heading.current?.focus(); heading.current?.scrollIntoView({block:"start"}); } return () => request.current?.abort(); },[active,boardId]);
   useEffect(() => { if(data) { results.current?.focus(); results.current?.scrollIntoView({block:"start"}); } },[data]);
@@ -25,12 +26,12 @@ export function CatalogSearchPanel({boardId,active,onInspect}:{boardId:string;ac
   async function load(nextCursors:string[] = []) {
     if(!active || !options) return;
     request.current?.abort();const controller = new AbortController();request.current=controller;
-    const nextScope = JSON.stringify([boardId,manufacturer,packageName,mpn,constraints,nextCursors,pageSize]);
+    const nextScope = JSON.stringify([boardId,manufacturer,packageName,mpn,constraints,nextCursors,pageSize,outcome]);
     setCursors(nextCursors);setSnapshot(null);setError(null);setBusy(true);
     try {
-      const value = await catalogApi.search(boardId,{...(manufacturer ? {manufacturer} : {}),...(packageName ? {package:packageName} : {}),...(mpn ? {mpn_contains:mpn} : {}),constraints,limit:pageSize,...(nextCursors.length ? {cursor:nextCursors.at(-1)} : {})},controller.signal);
+      const value = await catalogApi.search(boardId,{...(manufacturer ? {manufacturer} : {}),...(packageName ? {package:packageName} : {}),...(mpn ? {mpn_contains:mpn} : {}),constraints,outcome,limit:pageSize,...(nextCursors.length ? {cursor:nextCursors.at(-1)} : {})},controller.signal);
       if(controller.signal.aborted) return;
-      if(value.schema !== "component_catalog_search/1" || value.project_id !== options.project_id) throw new Error("The search does not match this project or supported contract.");
+      if(value.schema !== "component_catalog_search/1" || value.selection_index !== "catalog_claims/1" || !value.classification_counts || value.project_id !== options.project_id) throw new Error("The search does not match this project or supported contract.");
       setSnapshot({scope:nextScope,data:value});
     } catch(cause) { if(!controller.signal.aborted) setError({scope:nextScope,message:formMessage(cause)}); }
     finally { if(request.current === controller) setBusy(false); }
@@ -39,19 +40,21 @@ export function CatalogSearchPanel({boardId,active,onInspect}:{boardId:string;ac
   return <section hidden={!active} aria-labelledby="catalog-search-heading" className="pcb-catalog-review-editor">
     <h3 id="catalog-search-heading" ref={heading} tabIndex={-1}>Catalog constraint search</h3>
     <p>Test fully qualified human-reviewed source values. Met means these source predicates hold; it does not establish board applicability or recommend a part. Rating, bound and the whole condition scope must be chosen explicitly. Unspecified conditions remain unspecified.</p>
-    <p>Each page scans the chosen number of identities, newest created first. Nonmatches and unknowns remain visible. Continue through all pages before concluding a catalog-wide search; heads can change between reads.</p>
+    <p>Select an outcome to search the claim index before loading source records. Counts include all outcomes in the identity scope; unknown claims never become matches. Pages follow newest identity creation first, and heads can change between reads.</p>
     {optionsError ? <p role="alert">{optionsError}</p> : null}<button type="button" className="pcb-tool" onClick={() => setRefresh(value => value+1)}>Reload search options</button>
     <fieldset disabled={busy || !options}><legend>Catalog search scope</legend>
       <ReviewText label="Search exact manufacturer (optional)" value={manufacturer} onChange={value => {setManufacturer(value);setCursors([]);}} />
       <ReviewText label="Search exact package (optional)" value={packageName} max={128} onChange={value => {setPackage(value);setCursors([]);}} />
       <ReviewText label="Search literal MPN substring (optional)" value={mpn} max={128} onChange={value => {setMpn(value);setCursors([]);}} />
+      <ReviewSelect label="Search candidate outcome" value={outcome} choices={["all","met","not_met","unknown"]} onChange={value => {if(value) {setOutcome(value as typeof outcome);setCursors([]);}}} />
       <ReviewSelect label="Search page size" value={String(pageSize)} choices={["1","5","10"]} onChange={value => {if(["1","5","10"].includes(value)) {setPageSize(Number(value));setCursors([]);}}} />
       {constraints.map((constraint,index) => <fieldset key={index}><legend>Catalog constraint {index+1}</legend><ConstraintEditor value={constraint} options={options} onChange={value => change(index,value)} /><button type="button" className="pcb-tool" disabled={constraints.length <= 1} onClick={() => {setConstraints(current => current.filter((_,i) => i !== index));setCursors([]);}}>Remove catalog constraint {index+1}</button></fieldset>)}
       <button type="button" className="pcb-tool" disabled={constraints.length >= 8} onClick={() => {setConstraints(current => [...current,initialConstraint()]);setCursors([]);}}>Add catalog constraint</button>
       <button type="button" className="pcb-tool" onClick={() => void load()}>Search catalog constraints</button>
     </fieldset>
     {busy ? <p role="status">Scanning catalog source predicates…</p> : null}{error?.scope === scope ? <p role="alert">{error.message}</p> : null}
-    {active && data ? <section aria-label="Catalog constraint search result"><h4 ref={results} tabIndex={-1}>Catalog scan: {data.scanned} identities</h4><p>Read began {new Date(data.read_started_at).toLocaleString()}. {data.complete ? "No older identities remain after this page." : "More identities remain; this page is not the complete search."} Order is creation time, without a preference ranking.</p>
+    {active && data ? <section aria-label="Catalog constraint search result"><h4 ref={results} tabIndex={-1}>Catalog scan: {data.scanned} {data.scanned === 1 ? "identity" : "identities"}</h4><p>Read began {new Date(data.read_started_at).toLocaleString()}. {data.complete ? "No older identities remain in the selected outcome after this page." : "More identities remain in the selected outcome; this page is not the complete search."} Order is creation time, without a preference ranking.</p>
+      <p>Index observation for this identity scope: {data.classification_counts.total} total, {data.classification_counts.met} met, {data.classification_counts.not_met} not met, {data.classification_counts.unknown} unknown. Counts precede canonical record rechecks; concurrent head changes can withhold a selected candidate.</p>
       <h5>Requested source predicates</h5><ol>{data.query.constraints.map((item,index) => <li className="pcb-catalog-note" key={index}>{item.key} · {item.rating_kind}{item.kind === "quantity" ? ` · ${item.bound}` : ""} · {item.condition_scope.status} conditions · {item.relation} {item.value}{item.kind === "quantity" ? ` ${item.unit}` : ""}{item.condition_scope.conditions.length ? <details><summary>Requested conditions for constraint {index+1}</summary><ul>{item.condition_scope.conditions.map((condition,i) => <li key={i}>{condition.key}: {condition.kind === "quantity" ? `${condition.relation} ${condition.value} ${condition.unit}` : condition.value}</li>)}</ul></details> : null}</li>)}</ol>
       {!data.candidates.length ? <p>No identities in this page and identity scope.</p> : null}
       <ul className="pcb-document-list">{data.candidates.map(candidate => <li key={candidate.head.part_id}>

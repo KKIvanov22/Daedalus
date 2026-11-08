@@ -91,14 +91,20 @@ test("exact specification lookup disambiguates identities and preserves rating, 
   await search.getByRole("textbox",{name:"Search literal MPN substring (optional)",exact:true}).fill(f.content.identity.mpn);
   await search.getByRole("combobox",{name:"Search page size",exact:true}).selectOption("1");
   await search.getByRole("button",{name:"Search catalog constraints",exact:true}).click();
-  await expect(search.getByRole("heading",{name:"Catalog scan: 1 identities",exact:true})).toBeFocused();
+  await expect(search.getByRole("heading",{name:"Catalog scan: 1 identity",exact:true})).toBeFocused();
   await expect(search.getByText("Constraint 1: unknown (declared missing)",{exact:true})).toBeVisible();
   await search.getByRole("button",{name:"Older search identities",exact:true}).click();
-  await expect(search.getByRole("heading",{name:"Catalog scan: 1 identities",exact:true})).toBeFocused();
+  await expect(search.getByRole("heading",{name:"Catalog scan: 1 identity",exact:true})).toBeFocused();
   await search.getByRole("button",{name:"Older search identities",exact:true}).click();
   await expect(search.getByText("Constraint 1: met (source value)",{exact:false})).toBeVisible();
   await expect(search.getByRole("button",{name:"Older search identities",exact:true})).toBeDisabled();
   await expect(search.getByText(`Source attribute 2: ${raw.value} ${raw.kind === "quantity" ? raw.unit : ""}`,{exact:false})).toBeVisible();
+  await expect(search.getByText("Index observation for this identity scope: 3 total, 1 met, 0 not met, 2 unknown.",{exact:false})).toBeVisible();
+  await search.getByRole("combobox",{name:"Search candidate outcome",exact:true}).selectOption("met");
+  await expect(search.getByRole("region",{name:"Catalog constraint search result",exact:true})).toHaveCount(0);
+  await search.getByRole("button",{name:"Search catalog constraints",exact:true}).click();
+  await expect(search.getByText("Constraint 1: met (source value)",{exact:false})).toBeVisible();
+  await expect(search.getByRole("button",{name:"Older search identities",exact:true})).toBeDisabled();
   await page.setViewportSize({width:390,height:844});
   expect(await dialog.evaluate(node=>node.scrollWidth<=node.clientWidth+1)).toBe(true);
   expect((await new AxeBuilder({page}).include('[aria-labelledby="catalog-library-heading"]').analyze()).violations).toEqual([]);
@@ -106,6 +112,7 @@ test("exact specification lookup disambiguates identities and preserves rating, 
   await page.setViewportSize({width:1280,height:720});
   await search.getByRole("button",{name:`Inspect search review ${f.content.identity.package}`,exact:true}).click();
   await expect(dialog.getByRole("heading",{name:/Review version/})).toBeFocused();
+  await search.getByRole("combobox",{name:"Search candidate outcome",exact:true}).selectOption("all");
   await constraint.getByRole("combobox",{name:"Constraint quantity relation",exact:true}).selectOption("gt");
   await expect(search.getByRole("region",{name:"Catalog constraint search result",exact:true})).toHaveCount(0);
   await search.getByRole("textbox",{name:"Search exact package (optional)",exact:true}).fill(f.content.identity.package);
@@ -173,5 +180,5 @@ test("exact specification lookup disambiguates identities and preserves rating, 
   await panel.getByRole("button",{name:"Read catalog specifications",exact:true}).click();
   await expect(panel.getByRole("heading",{name:"Lookup result: withdrawn",exact:true})).toBeVisible();
   const final=await (await page.request.get(`/api/assistant/catalog/parts/${f.part_id}`)).json();
-  await test.info().attach("catalog-lookup",{body:JSON.stringify({project_id:f.project_id,part_id:f.part_id,variant_part_id:f.variant_part_id,pinned_revision_id:meta.head_revision_id,pinned_sha256:meta.head_sha256,withdrawal_id:final.head_revision_id,withdrawal_sha256:final.head_sha256,conversion:f.quantity,historical_values_withheld:true,search_source_predicates:true,search_pagination:true,inference_used:false}),contentType:"application/json"});
+  await test.info().attach("catalog-lookup",{body:JSON.stringify({project_id:f.project_id,part_id:f.part_id,variant_part_id:f.variant_part_id,pinned_revision_id:meta.head_revision_id,pinned_sha256:meta.head_sha256,withdrawal_id:final.head_revision_id,withdrawal_sha256:final.head_sha256,conversion:f.quantity,historical_values_withheld:true,search_source_predicates:true,search_pagination:true,indexed_outcome_selection:true,inference_used:false}),contentType:"application/json"});
 });

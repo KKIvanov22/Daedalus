@@ -1,15 +1,18 @@
 """Bounded owned catalog scans; source predicates are never applicability proofs."""
 from datetime import datetime, timezone
 from decimal import Decimal
+import hashlib
+import json
 from typing import Annotated, Literal, Union
 import uuid
 
 from fastapi import HTTPException
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 from pydantic import AfterValidator, AwareDatetime, Field, model_validator
-from sqlalchemy import select, tuple_
+from sqlalchemy import and_, case, cast, func, literal, or_, select, tuple_
+from sqlalchemy.dialects.postgresql import JSONB
 
-from server.models import ComponentCatalogPart
+from server.models import ComponentCatalogPart, ComponentSpecClaim
 from .catalog_lookup import ConditionFilter, ExactPartText, LookupRecord, ReadQuantity, SpecFieldFilter, SpecLookupRequest, lookup_specs, exact_catalog_text
 from .catalog_review_check import ReviewHead
 from .dcp import DcpModel
@@ -53,6 +56,7 @@ class CatalogSearchRequest(DcpModel):
     package: ExactPartText | None = None
     mpn_contains: ExactPartText | None = None
     constraints: Annotated[list[CatalogConstraint], Field(min_length=1, max_length=8)]
+    outcome: Literal["all", "met", "not_met", "unknown"] = "all"
     limit: Annotated[int, Field(strict=True, ge=1, le=10)] = 5
     cursor: Annotated[str, Field(strict=True, max_length=2048)] | None = None
 
@@ -89,11 +93,20 @@ class SearchCandidate(DcpModel):
     checks: Annotated[list[ConstraintCheck], Field(min_length=1, max_length=8)]
 
 
+class ClassificationCounts(DcpModel):
+    total: Annotated[int, Field(strict=True, ge=0)] = 0
+    met: Annotated[int, Field(strict=True, ge=0)] = 0
+    not_met: Annotated[int, Field(strict=True, ge=0)] = 0
+    unknown: Annotated[int, Field(strict=True, ge=0)] = 0
+
+
 class CatalogSearchResult(DcpModel):
     schema_: Literal["component_catalog_search/1"] = Field(alias="schema", default="component_catalog_search/1")
     project_id: uuid.UUID
     read_started_at: AwareDatetime = Field(default_factory=lambda:datetime.now(timezone.utc))
     interpretation: Literal["human_reviewed_source_predicates_not_board_applicability"] = "human_reviewed_source_predicates_not_board_applicability"
+    selection_index: Literal["catalog_claims/1"] = "catalog_claims/1"
+    classification_counts: ClassificationCounts = Field(default_factory=ClassificationCounts)
     ordering: Literal["identity_created_descending_not_preference"] = "identity_created_descending_not_preference"
     query: CatalogSearchRequest
     candidates: Annotated[list[SearchCandidate], Field(max_length=10)] = Field(default_factory=list)
@@ -155,6 +168,39 @@ def evaluate_constraint(index, constraint, lookup):
     return check
 
 
+def indexed_predicates(constraint, project_id, user_id):
+    claim = ComponentSpecClaim
+    scope = func.component_catalog_scope_v1(cast(literal(json.dumps(constraint.condition_scope.model_dump(mode="json"))),JSONB))
+    predicates = [claim.revision_id == ComponentCatalogPart.head_revision_id, claim.project_id == project_id, claim.owner_user_id == user_id,
+        claim.field_key == constraint.key, claim.rating_kind == constraint.rating_kind, claim.condition_sha256 == scope]
+    if isinstance(constraint,QuantityConstraint):
+        expected = canonical_quantity(constraint.value,constraint.unit)
+        predicates += [claim.kind == "quantity",claim.value_bound == constraint.bound,claim.dimension == expected["dimension"]]
+        actual,target = claim.numeric_value,Decimal(expected["value"])
+    else:
+        predicates += [claim.kind == "text",claim.value_bound == ""]
+        actual,target = claim.text_value,constraint.value
+    relation = constraint.relation
+    matches = actual == target if relation == "eq" else actual != target if relation == "ne" else actual <= target if relation == "le" else actual < target if relation == "lt" else actual >= target if relation == "ge" else actual > target
+    true_predicates = [*predicates,matches]
+    if isinstance(constraint,TextConstraint) and relation == "eq":
+        # Fixed-size index key avoids oversized B-tree entries for UTF-8 text;
+        # exact text equality still guards the hash comparison.
+        true_predicates.append(claim.text_sha256 == hashlib.sha256(target.encode()).hexdigest())
+    known_true = select(literal(1)).where(*true_predicates).correlate(ComponentCatalogPart).exists()
+    known_false = select(literal(1)).where(*predicates,~matches).correlate(ComponentCatalogPart).exists()
+    return known_true, known_false
+
+
+def indexed_classification(request, project_id, user_id):
+    predicates = [indexed_predicates(item,project_id,user_id) for item in request.constraints]
+    all_true = and_(ComponentCatalogPart.state == "reviewed",*(item[0] for item in predicates))
+    any_false = and_(ComponentCatalogPart.state == "reviewed",or_(*(item[1] for item in predicates)))
+    outcome = case((any_false,"not_met"),(all_true,"met"),else_="unknown")
+    filters = {"all":literal(True),"met":all_true,"not_met":any_false,"unknown":and_(~all_true,~any_false)}
+    return outcome, filters[request.outcome]
+
+
 def search_catalog(store, board_id, user_id, request: CatalogSearchRequest, secret: str):
     project = store.documents.board_project(board_id,user_id)
     result = CatalogSearchResult(project_id=project.project_id,query=request)
@@ -168,11 +214,15 @@ def search_catalog(store, board_id, user_id, request: CatalogSearchRequest, secr
         query = query.where(exact_catalog_text(ComponentCatalogPart.package,request.package))
     if request.mpn_contains is not None:
         query = query.where(ComponentCatalogPart.mpn.collate("C").contains(request.mpn_contains,autoescape=True))
+    classification, selected = indexed_classification(request,project.project_id,user_id)
+    counts = store.db.execute(query.with_only_columns(classification,func.count()).group_by(classification)).all()
+    result.classification_counts = ClassificationCounts(total=sum(count for _status,count in counts),**{status:count for status,count in counts})
+    query = query.where(selected)
     if position:
         query = query.where(tuple_(ComponentCatalogPart.created_at,ComponentCatalogPart.part_id) < position)
-    # Each request scans at most ten immutable records (under 3 MiB stored
-    # input). Nonmatches and unknowns are returned, never silently skipped.
-    parts = list(store.db.scalars(query.order_by(ComponentCatalogPart.created_at.desc(),ComponentCatalogPart.part_id.desc()).limit(request.limit+1)))
+    # Index predicates select outcomes before any canonical body is loaded.
+    # Recheck at most ten immutable records (under 3 MiB total stored input).
+    rows = store.db.execute(query.add_columns(classification).order_by(ComponentCatalogPart.created_at.desc(),ComponentCatalogPart.part_id.desc()).limit(request.limit+1)).all()
     filters = [{"key":item.key,"rating_kind":item.rating_kind,"condition_scope":item.condition_scope.model_dump(mode="json"),
         **({"bound":item.bound} if isinstance(item,QuantityConstraint) else {})} for item in request.constraints]
     # Different predicates may intentionally test the same fully qualified
@@ -184,7 +234,7 @@ def search_catalog(store, board_id, user_id, request: CatalogSearchRequest, secr
             unique.append(item)
             digests.append(digest)
         positions.append(digests.index(digest))
-    for part in parts[:request.limit]:
+    for part, indexed_status in rows[:request.limit]:
         lookup = lookup_specs(store,board_id,user_id,SpecLookupRequest(selector={"kind":"part","part_id":part.part_id},expected_head_revision_id=part.head_revision_id,field_filter=unique))
         if lookup.current_head is None:
             raise HTTPException(500,"Catalog search failed head observation checks")
@@ -192,11 +242,13 @@ def search_catalog(store, board_id, user_id, request: CatalogSearchRequest, secr
             lookup.fields = [lookup.fields[position] for position in positions]
         checks = [evaluate_constraint(index,item,lookup) for index,item in enumerate(request.constraints)]
         status = "not_met" if any(check.status == "not_met" for check in checks) else "unknown" if any(check.status == "unknown" for check in checks) else "met"
+        if lookup.status != "head_changed" and status != indexed_status:
+            raise HTTPException(500,"Catalog selection index disagrees with its canonical revision")
         result.candidates.append(SearchCandidate(head=lookup.current_head,record=lookup.record,status=status,checks=checks))
     result.scanned = len(result.candidates)
-    result.complete = len(parts) <= request.limit
+    result.complete = len(rows) <= request.limit
     if not result.complete:
-        last = parts[request.limit-1]
+        last = rows[request.limit-1][0]
         result.next_cursor = signer.dumps({"binding":binding,"created_at":last.created_at.isoformat(),"part_id":str(last.part_id)})
     if len(result.model_dump_json(by_alias=True).encode()) > 512*1024:
         raise HTTPException(413,"Catalog search exceeds its response budget; request fewer constraints or a smaller page")

@@ -70,6 +70,17 @@
           "title": "Constraints",
           "type": "array"
         },
+        "outcome": {
+          "default": "all",
+          "enum": [
+            "all",
+            "met",
+            "not_met",
+            "unknown"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
         "limit": {
           "default": 5,
           "maximum": 10,
@@ -95,6 +106,37 @@
         "constraints"
       ],
       "title": "CatalogSearchRequest",
+      "type": "object"
+    },
+    "ClassificationCounts": {
+      "additionalProperties": false,
+      "properties": {
+        "total": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Total",
+          "type": "integer"
+        },
+        "met": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Met",
+          "type": "integer"
+        },
+        "not_met": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Not Met",
+          "type": "integer"
+        },
+        "unknown": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Unknown",
+          "type": "integer"
+        }
+      },
+      "title": "ClassificationCounts",
       "type": "object"
     },
     "ConditionFilter": {
@@ -933,6 +975,15 @@
       "default": "human_reviewed_source_predicates_not_board_applicability",
       "title": "Interpretation",
       "type": "string"
+    },
+    "selection_index": {
+      "const": "catalog_claims/1",
+      "default": "catalog_claims/1",
+      "title": "Selection Index",
+      "type": "string"
+    },
+    "classification_counts": {
+      "$ref": "#/$defs/ClassificationCounts"
     },
     "ordering": {
       "const": "identity_created_descending_not_preference",

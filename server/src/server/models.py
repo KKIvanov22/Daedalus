@@ -2,8 +2,9 @@
 
 import uuid
 from datetime import date, datetime
+from decimal import Decimal
 
-from sqlalchemy import BigInteger, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func, text
+from sqlalchemy import BigInteger, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint, func, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -647,6 +648,31 @@ class ComponentSpecRevision(Base):
     record_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     record_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class ComponentSpecClaim(Base):
+    __tablename__ = "component_spec_claims"
+    __table_args__ = (
+        CheckConstraint("attribute_index BETWEEN 0 AND 63", name="ck_spec_claim_position"),
+        CheckConstraint("(kind = 'quantity' AND numeric_value IS NOT NULL AND numeric_value BETWEEN -1e40 AND 1e40 AND text_value IS NULL AND text_sha256 IS NULL) OR (kind = 'text' AND numeric_value IS NULL AND text_value IS NOT NULL AND text_sha256 IS NOT NULL AND dimension = 'text' AND value_bound = '')", name="ck_spec_claim_value"),
+        Index("ix_spec_claim_scope", "revision_id", "field_key", "rating_kind", "value_bound", "condition_sha256"),
+        Index("ix_spec_claim_quantity", "project_id", "field_key", "rating_kind", "value_bound", "condition_sha256", "dimension", "numeric_value", "revision_id", postgresql_where=text("kind = 'quantity'")),
+        Index("ix_spec_claim_text", "project_id", "field_key", "rating_kind", "condition_sha256", "text_sha256", "revision_id", postgresql_where=text("kind = 'text'")),
+    )
+    revision_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("component_spec_revisions.revision_id", ondelete="CASCADE"), primary_key=True)
+    attribute_index: Mapped[int] = mapped_column(Integer, primary_key=True)
+    part_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    owner_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    field_key: Mapped[str] = mapped_column(String(64, collation="C"), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16, collation="C"), nullable=False)
+    rating_kind: Mapped[str] = mapped_column(String(32, collation="C"), nullable=False)
+    value_bound: Mapped[str] = mapped_column(String(16, collation="C"), nullable=False)
+    condition_sha256: Mapped[str] = mapped_column(String(64, collation="C"), nullable=False)
+    dimension: Mapped[str] = mapped_column(String(64, collation="C"), nullable=False)
+    numeric_value: Mapped[Decimal | None] = mapped_column(Numeric())
+    text_value: Mapped[str | None] = mapped_column(Text(collation="C"))
+    text_sha256: Mapped[str | None] = mapped_column(String(64, collation="C"))
 
 
 class ComponentSpecSource(Base):

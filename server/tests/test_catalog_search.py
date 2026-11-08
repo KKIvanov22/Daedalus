@@ -105,7 +105,7 @@ class CatalogSearchTests(unittest.TestCase):
         request=CatalogSearchRequest(constraints=[quantity(key=source.key,condition_scope=scope),quantity(key=source.key,relation="ge",condition_scope=equivalent)])
         part=SimpleNamespace(part_id=saved.part_id,head_revision_id=saved.revision_id,created_at=saved.created_at)
         store=Mock();store.documents.board_project.return_value=SimpleNamespace(project_id=saved.project_id)
-        store.db.scalars.return_value=[part,SimpleNamespace(part_id=uuid.uuid4(),created_at=saved.created_at)]
+        store.db.execute.side_effect=[Mock(all=Mock(return_value=[("unknown",2)])),Mock(all=Mock(return_value=[(part,"unknown"),(SimpleNamespace(part_id=uuid.uuid4(),created_at=saved.created_at),"unknown")]))]
         request.limit=1
         lookup=projection(saved,request.constraints[:1])
         from server.assistant.catalog_review_check import ReviewHead
@@ -128,6 +128,29 @@ class CatalogSearchTests(unittest.TestCase):
             expected={"$schema":"https://json-schema.org/draft/2020-12/schema","$id":f"https://daedalus.local/schemas/{name}/1",**model.model_json_schema(by_alias=True,mode=mode)}
             self.assertEqual(schema,expected)
             Draft202012Validator(schema,format_checker=FormatChecker()).validate(value.model_dump(mode="json",by_alias=True))
+
+    def test_selected_head_race_withholds_values_and_index_disagreement_fails_closed(self):
+        from server.assistant.catalog_review_check import ReviewHead
+        saved=record();source=saved.review.content.attributes[0]
+        request=CatalogSearchRequest(constraints=[quantity(key=source.key,rating_kind=source.rating_kind,bound=source.bound)],outcome="met")
+        head=ReviewHead(part_id=saved.part_id,revision_id=saved.revision_id,sha256="a"*64,version=1,state="reviewed",identity=saved.identity)
+        part=SimpleNamespace(part_id=saved.part_id,head_revision_id=saved.revision_id,created_at=saved.created_at)
+        def store(indexed_status):
+            value=Mock();value.documents.board_project.return_value=SimpleNamespace(project_id=saved.project_id)
+            value.db.execute.side_effect=[Mock(all=Mock(return_value=[(indexed_status,1)])),Mock(all=Mock(return_value=[(part,indexed_status)]))]
+            return value
+        raced=SpecLookupResult(project_id=saved.project_id,selector={"kind":"part","part_id":saved.part_id},status="head_changed",candidate_count=1,current_head=head)
+        with patch("server.assistant.catalog_search.lookup_specs",return_value=raced):
+            result=search_catalog(store("met"),uuid.uuid4(),uuid.uuid4(),request,"explicit-test-secret")
+        self.assertEqual(result.classification_counts.met,1)
+        self.assertEqual(result.candidates[0].status,"unknown")
+        self.assertIsNone(result.candidates[0].record)
+        self.assertEqual(result.candidates[0].checks[0].reason,"head_changed")
+        actual=projection(saved,request.constraints);actual.current_head=head
+        with patch("server.assistant.catalog_search.lookup_specs",return_value=actual),self.assertRaises(HTTPException) as error:
+            search_catalog(store("not_met"),uuid.uuid4(),uuid.uuid4(),request,"explicit-test-secret")
+        self.assertEqual(error.exception.status_code,500)
+        self.assertIn("disagrees",error.exception.detail)
 
 
 if __name__ == "__main__": unittest.main()

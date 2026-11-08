@@ -429,6 +429,17 @@
       "title": "Constraints",
       "type": "array"
     },
+    "outcome": {
+      "default": "all",
+      "enum": [
+        "all",
+        "met",
+        "not_met",
+        "unknown"
+      ],
+      "title": "Outcome",
+      "type": "string"
+    },
     "limit": {
       "default": 5,
       "maximum": 10,
