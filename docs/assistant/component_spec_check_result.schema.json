@@ -1,0 +1,220 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daedalus.local/schemas/component_spec_check_result/1",
+  "$defs": {
+    "PartIdentity": {
+      "additionalProperties": false,
+      "properties": {
+        "manufacturer": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Manufacturer",
+          "type": "string"
+        },
+        "mpn": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Mpn",
+          "type": "string"
+        },
+        "package": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Package",
+          "type": "string"
+        }
+      },
+      "required": [
+        "manufacturer",
+        "mpn",
+        "package"
+      ],
+      "title": "PartIdentity",
+      "type": "object"
+    },
+    "ReviewHead": {
+      "additionalProperties": false,
+      "properties": {
+        "part_id": {
+          "format": "uuid",
+          "title": "Part Id",
+          "type": "string"
+        },
+        "revision_id": {
+          "format": "uuid",
+          "title": "Revision Id",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        },
+        "state": {
+          "enum": [
+            "reviewed",
+            "withdrawn"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "identity": {
+          "$ref": "#/$defs/PartIdentity"
+        }
+      },
+      "required": [
+        "part_id",
+        "revision_id",
+        "sha256",
+        "version",
+        "state",
+        "identity"
+      ],
+      "title": "ReviewHead",
+      "type": "object"
+    },
+    "ReviewIssue": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 100,
+          "title": "Code",
+          "type": "string"
+        },
+        "path": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ]
+          },
+          "maxItems": 12,
+          "title": "Path",
+          "type": "array"
+        },
+        "message": {
+          "maxLength": 500,
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "path",
+        "message"
+      ],
+      "title": "ReviewIssue",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "component_spec_check/1",
+      "default": "component_spec_check/1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+    },
+    "expected_revision_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Expected Revision Id"
+    },
+    "valid": {
+      "title": "Valid",
+      "type": "boolean"
+    },
+    "publication": {
+      "const": "not_created",
+      "default": "not_created",
+      "title": "Publication",
+      "type": "string"
+    },
+    "admission_checked": {
+      "const": false,
+      "default": false,
+      "title": "Admission Checked",
+      "type": "boolean"
+    },
+    "content_sha256": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Content Sha256"
+    },
+    "bound_review_bytes": {
+      "anyOf": [
+        {
+          "maximum": 262144,
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Bound Review Bytes"
+    },
+    "current_head": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ReviewHead"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "issues": {
+      "items": {
+        "$ref": "#/$defs/ReviewIssue"
+      },
+      "maxItems": 20,
+      "title": "Issues",
+      "type": "array"
+    },
+    "issues_truncated": {
+      "default": false,
+      "title": "Issues Truncated",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "project_id",
+    "expected_revision_id",
+    "valid",
+    "content_sha256",
+    "bound_review_bytes",
+    "current_head",
+    "issues"
+  ],
+  "title": "ReviewCheckResult",
+  "type": "object"
+}

@@ -2,7 +2,7 @@
 
 The strict `component_spec/1` contracts, exact unit conversions, owned source binder, durable append-only catalog, authenticated review/history/withdrawal APIs and closed browser gateway are implemented. The editor reader and withdrawal workflow are implemented. Human review authoring/amendment forms, field-filtered lookup, bounded search/comparison and assistant tools remain A07 work. The backend workflow does not complete those pending features.
 
-`component_spec.schema.json` describes a complete revision. `component_spec_review.schema.json` describes new-review input. Regenerate both from `server` with `.venv/Scripts/python.exe tools/export_spec_schemas.py`. Published JSON Schema covers structure, enumerations and sizes; server validators additionally enforce cross-field semantics, Unicode normalization, budgets, consistent bounds and database-backed source ownership/citation checks. A JSON Schema pass alone does not establish a valid review.
+`component_spec.schema.json` describes a complete revision. `component_spec_review.schema.json` describes new-review input. Regenerate the catalog and preflight schemas from `server` with `.venv/Scripts/python.exe tools/export_spec_schemas.py`. Published JSON Schema covers structure, enumerations and sizes; server validators additionally enforce cross-field semantics, Unicode normalization, budgets, consistent bounds and database-backed source ownership/citation checks. A JSON Schema pass alone does not establish a valid review.
 
 ## Identity and authority
 
@@ -74,6 +74,8 @@ All routes authenticate the current project owner and submitting owner. Board ro
 | Method and path under `/assistant` | Behavior |
 | --- | --- |
 | `POST /boards/{board}/catalog/reviews` | `CreateSpecReview`; returns HTTP 201 with persisted revision metadata and current part metadata. |
+| `GET /boards/{board}/catalog/review-options` | Owned form metadata: actual `ReviewContent` JSON Schema, supported units, exact decimal syntax and conversion metadata. |
+| `POST /boards/{board}/catalog/reviews/check` | Read-only draft preflight; bounded semantic/source issues or advisory successful binding and content digest. |
 | `GET /boards/{board}/catalog` | Bounded part metadata, immutable creation-order `before` cursor, optional `state`, advertised operational limits. |
 | `GET /catalog/parts/{part}` | Current part/head metadata. A withdrawn head is explicit. |
 | `POST /catalog/parts/{part}/withdraw` | `WithdrawSpecReview`; appends a withdrawal with an explicit reason. |
@@ -98,6 +100,16 @@ For actual new QA accounts, real retrieval/archive/parsing, publication and brow
 ```
 
 This verifier supplies an explicit limited identity/pin-count QA review, tests concurrent duplicate requests and stale competing amendments, checks historical canonical bytes/hashes, rejects foreign scope and altered source proofs, exercises user-wide reservations across projects and daily-cap-safe maximum-length Unicode withdrawal, and verifies SQL tamper/hash/size/lineage/incomplete-publication rejection plus commit rollback. An explicitly supplied alternate orderable MPN must match the actual source ordering-row proof; no attribute values/conditions are inherited for it. It exercises part pagination while amending an older identity, then deletes only its newly created second QA project and checks aggregate cleanup/counter preservation. Browser checks use actual cookie-authenticated requests, canonical artifacts, explicit withdrawal, origin/body/method/path guards and the existing source-document UI. This is gateway coverage. No inference runs and no engineering safety verdict is generated.
+
+## Authoring preflight
+
+The owned `review-options` endpoint derives its units and validation schema directly from the running server contract. Unit scales and offsets are exact decimal strings; absolute temperatures and temperature differences remain separate dimensions. This supplies form choices without an independent browser-maintained unit registry.
+
+`component_spec_check_request.schema.json` accepts an explicit expected head and a draft `content` object. Incomplete/invalid fields produce at most twenty issues, with bounded paths/messages and an explicit truncation flag. Input values and exception contexts are omitted. Full `ReviewContent` validation remains authoritative, including the actual boolean human-review acknowledgement; preflight never fills or upgrades that acknowledgement. Foreign/missing boards still return 404 before content inspection. Missing or foreign source records produce the same fixed source issue within the authorized board scope.
+
+`component_spec_check_result.schema.json` describes the `component_spec_check/1` response. Success means strict content validation, exact current-head comparison and actual owned source/page/quote binding passed at the time of the read. It returns the SHA-256 of `stable_digest(content.model_dump(mode="json"))`, bound-review JSON byte count and current owned identity/head metadata. A mismatch reports the current owned head and leaves the requested base unchanged. Invalid results have no successful content digest or byte count.
+
+Preflight runs SELECT statements without row locks. It never creates catalog parts/revisions/source links, admits a daily review, reserves storage or changes the head. Every response explicitly states `publication: "not_created"` and `admission_checked: false`. It is not an approval token, capacity reservation, complete-record size guarantee or engineering verdict. Publication still revalidates content and exact expected head with its existing transactional locks, then checks current record/capacity/daily limits. Preflight and form metadata share the catalog read rate limit and retain the 128 KiB browser/API request limit. Draft objects are not exposed to model tools. Review authoring forms remain pending.
 
 ## Editor catalog inspection and withdrawal
 

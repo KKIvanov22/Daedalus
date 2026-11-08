@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daedalus.local/schemas/component_spec_check_request/1",
+  "additionalProperties": false,
+  "properties": {
+    "expected_revision_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Expected Revision Id"
+    },
+    "content": {
+      "additionalProperties": true,
+      "title": "Content",
+      "type": "object"
+    }
+  },
+  "required": [
+    "expected_revision_id",
+    "content"
+  ],
+  "title": "ReviewCheckRequest",
+  "type": "object"
+}

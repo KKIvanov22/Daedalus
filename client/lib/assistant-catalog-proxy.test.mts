@@ -7,6 +7,10 @@ test("catalog gateway exposes only owned catalog command and read shapes", () =>
   const search = new URLSearchParams("state=withdrawn&limit=2&owner_user_id=foreign");
   assert.equal(assistantProxyPath(["boards", id, "catalog"], "GET", search), `/assistant/boards/${id}/catalog?limit=2&state=withdrawn`);
   assert.ok(assistantProxyPath(["boards", id, "catalog", "reviews"], "POST", new URLSearchParams()));
+  assert.ok(assistantProxyPath(["boards", id, "catalog", "reviews", "check"], "POST", new URLSearchParams()));
+  assert.ok(assistantProxyPath(["boards", id, "catalog", "review-options"], "GET", new URLSearchParams()));
+  assert.equal(assistantProxyPath(["boards", id, "catalog", "reviews", "check"], "GET", new URLSearchParams()), null);
+  assert.equal(assistantProxyPath(["boards", id, "catalog", "review-options"], "POST", new URLSearchParams()), null);
   for (const suffix of [[], ["revisions"], ["revisions", id], ["revisions", id, "artifact"]]) assert.ok(assistantProxyPath(["catalog", "parts", id, ...suffix], "GET", new URLSearchParams()));
   assert.ok(assistantProxyPath(["catalog", "parts", id, "withdraw"], "POST", new URLSearchParams()));
   for (const path of [["catalog"], ["catalog", "parts"], ["catalog", "parts", id, "delete"], ["catalog", "parts", id, "revisions", id, "sources"], ["boards", id, "catalog", "arbitrary"]]) for (const method of ["GET", "POST"]) assert.equal(assistantProxyPath(path, method, new URLSearchParams()), null);

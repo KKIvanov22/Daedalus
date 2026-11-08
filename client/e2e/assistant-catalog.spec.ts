@@ -16,11 +16,33 @@ test("owned catalog gateway preserves immutable source records and explicit with
   const beforeResponse = await page.request.get(base);
   expect(beforeResponse.status()).toBe(200);
   const before = await beforeResponse.json();
+  const reviews = `/api/assistant/boards/${fixture!.board_id}/catalog/reviews`;
+  const options = await page.request.get(`/api/assistant/boards/${fixture!.board_id}/catalog/review-options`);
+  expect(options.status()).toBe(200);
+  expect((await options.json()).project_id).toBe(fixture!.project_id);
+  const draft = { expected_revision_id: before.head_revision_id, content: fixture!.content };
+  const checkedResponse = await page.request.post(`${reviews}/check`, { headers: { Origin: origin }, data: draft });
+  expect(checkedResponse.status()).toBe(200);
+  const checked = await checkedResponse.json();
+  expect(checked.schema).toBe("component_spec_check/1");
+  expect(checked.valid).toBe(true);
+  expect(checked.publication).toBe("not_created");
+  expect(checked.admission_checked).toBe(false);
+  expect(checked.current_head.revision_id).toBe(before.head_revision_id);
+  expect((await (await page.request.get(base)).json()).version).toBe(before.version);
+  const unchecked = await page.request.post(`${reviews}/check`, { headers: { Origin: origin }, data: { ...draft, content: { ...fixture!.content, source_reviewed: false } } });
+  expect(unchecked.status()).toBe(200);
+  expect((await unchecked.json()).valid).toBe(false);
+  expect((await page.request.get(`${reviews}/check`)).status()).toBe(404);
+  expect((await page.request.post(`${reviews}/check`, { headers: { Origin: "https://foreign.invalid" }, data: draft })).status()).toBe(403);
+  expect((await page.request.post(`${reviews}/check`, { headers: { Origin: origin }, data: { padding: "x".repeat(128*1024) } })).status()).toBe(413);
   const created = await page.evaluate(async ({ board, content, previous }) => {
     const response = await fetch(`/api/assistant/boards/${board}/catalog/reviews`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_request_id: crypto.randomUUID(), expected_revision_id: previous, content }) });
     return { status: response.status, body: await response.json() };
   }, { board: fixture!.board_id, content: fixture!.content, previous: before.head_revision_id });
   expect(created.status).toBe(201);
+  const staleCheck = await page.request.post(`${reviews}/check`, { headers: { Origin: origin }, data: draft });
+  expect((await staleCheck.json()).issues[0].code).toBe("catalog_head_changed");
   const id = created.body.revision.revision_id as string;
   expect(created.body.revision.version).toBe(before.version+1);
   const bytes = await page.evaluate(async path => {
@@ -66,5 +88,5 @@ test("owned catalog gateway preserves immutable source records and explicit with
   const dialog = page.getByRole("dialog", { name: "Project document library", exact: true });
   await dialog.getByRole("button", { name: `Inspect document ${fixture!.document_id}`, exact: true }).click();
   await expect(dialog.getByText("Unparsed PDF", { exact: false })).toBeVisible();
-  await test.info().attach("catalog-gateway", { body: JSON.stringify({ part_id: fixture!.part_id, revision_id: id, record_sha256: bytes.sha, withdrawal_id: removed.body.revision.revision_id, final_version: removed.body.part.version, source_receipt_status: "unparsed", inference_used: false }), contentType: "application/json" });
+  await test.info().attach("catalog-gateway", { body: JSON.stringify({ part_id: fixture!.part_id, revision_id: id, record_sha256: bytes.sha, withdrawal_id: removed.body.revision.revision_id, final_version: removed.body.part.version, preflight_content_sha256: checked.content_sha256, source_receipt_status: "unparsed", inference_used: false }), contentType: "application/json" });
 });

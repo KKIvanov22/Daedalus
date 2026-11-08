@@ -3,11 +3,12 @@ import json
 from pathlib import Path
 
 from server.assistant.spec_models import CreateSpecReview, SpecRevision
+from server.assistant.catalog_review_check import ReviewCheckRequest, ReviewCheckResult
 
 
 def main():
     root = Path(__file__).resolve().parents[2]/"docs/assistant"
-    for name, model, mode in [("component_spec", SpecRevision, "serialization"), ("component_spec_review", CreateSpecReview, "validation")]:
+    for name, model, mode in [("component_spec", SpecRevision, "serialization"), ("component_spec_review", CreateSpecReview, "validation"), ("component_spec_check_request", ReviewCheckRequest, "validation"), ("component_spec_check_result", ReviewCheckResult, "serialization")]:
         schema = {"$schema": "https://json-schema.org/draft/2020-12/schema", "$id": f"https://daedalus.local/schemas/{name}/1", **model.model_json_schema(by_alias=True, mode=mode)}
         (root/(name+".schema.json")).write_text(json.dumps(schema, ensure_ascii=True, indent=2)+"\n", encoding="utf-8")
 

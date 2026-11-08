@@ -8,6 +8,7 @@ from sqlalchemy import select, tuple_
 from server.api.dependencies import CurrentUser, DbSession, RateLimiterDependency
 from server.assistant.catalog_config import CatalogSettings
 from server.assistant.catalog_store import CatalogStore, part_payload, revision_payload
+from server.assistant.catalog_review_check import ReviewCheckRequest, ReviewCheckResult, check_review, review_options
 from server.assistant.spec_models import CreateSpecReview, WithdrawSpecReview
 from server.models import ComponentCatalogPart, ComponentSpecRevision
 from server.services.rate_limit_service import RateLimitExceeded
@@ -27,6 +28,19 @@ def rate(limiter, user_id, *, write=False):
 def create_review(board_id: uuid.UUID, body: CreateSpecReview, user: CurrentUser, db: DbSession, limiter: RateLimiterDependency):
     rate(limiter, user.user_id, write=True)
     return CatalogStore(db, config).review(board_id, user.user_id, body)
+
+
+@router.get("/boards/{board_id}/catalog/review-options")
+def get_review_options(board_id: uuid.UUID, user: CurrentUser, db: DbSession, limiter: RateLimiterDependency):
+    rate(limiter, user.user_id)
+    project = CatalogStore(db, config).documents.board_project(board_id, user.user_id)
+    return review_options(project.project_id)
+
+
+@router.post("/boards/{board_id}/catalog/reviews/check", response_model=ReviewCheckResult)
+def check_review_draft(board_id: uuid.UUID, body: ReviewCheckRequest, user: CurrentUser, db: DbSession, limiter: RateLimiterDependency):
+    rate(limiter, user.user_id)
+    return check_review(CatalogStore(db, config), board_id, user.user_id, body)
 
 
 @router.get("/boards/{board_id}/catalog")

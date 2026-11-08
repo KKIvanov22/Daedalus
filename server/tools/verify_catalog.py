@@ -18,14 +18,15 @@ from unittest.mock import patch
 import uuid
 
 from fastapi import HTTPException
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, event, func, select, update
 from sqlalchemy.exc import DBAPIError
 
 from analysis_qa import Api
 from spec_qa import compile_identity_variant, compile_review_case
 from server.assistant.catalog_config import CatalogSettings, WITHDRAWAL_RESERVED_BYTES
 from server.assistant.catalog_store import CatalogStore
-from server.assistant.spec_models import CreateSpecReview, PartIdentity, SpecRevision, WithdrawSpecReview
+from server.assistant.catalog_review_check import ReviewCheckRequest, check_review
+from server.assistant.spec_models import CreateSpecReview, PartIdentity, SpecRevision, WithdrawSpecReview, stable_digest
 from server.database import SessionLocal
 from server.models import ComponentCatalogDailyUsage, ComponentCatalogPart, ComponentSpecRevision, ComponentSpecSource, DatasheetJob, DatasheetParseJob
 
@@ -115,6 +116,47 @@ def main():
     second_project, second_board, second_document, second_parse, second_content = source_fixture()
     path = f"/assistant/boards/{board_id}/catalog/reviews"
 
+    # The authoring preflight binds real archived source/page proofs but must
+    # not publish, reserve capacity, lock parents or accept unchecked authority.
+    draft = {"expected_revision_id": None, "content": content.model_dump(mode="json")}
+    check_path = path+"/check"
+    options_path = f"/assistant/boards/{board_id}/catalog/review-options"
+    options = api.request(options_path, token=owner)
+    assert options["schema"] == "component_spec_form/1" and options["project_id"] == project_id
+    assert options["units_version"] == "catalog_units/1"
+    assert next(unit for unit in options["units"] if unit["unit"] == "degC")["offset"] == "273.15"
+    api.request(options_path, token=foreign, expected=404)
+    api.request(check_path, draft, foreign, expected=404)
+    api.request(check_path, draft, expected=401)
+    api.request(check_path, {**draft, "padding": "x"*131072}, owner, expected=413)
+    checked = api.request(check_path, draft, owner)
+    assert checked["valid"] and checked["publication"] == "not_created" and checked["admission_checked"] is False
+    assert checked["current_head"] is None and checked["issues"] == []
+    assert checked["content_sha256"] == stable_digest(draft["content"])
+    unchecked = api.request(check_path, {**draft, "content": {**draft["content"], "source_reviewed": False}}, owner)
+    assert not unchecked["valid"] and any(issue["path"] == ["source_reviewed"] for issue in unchecked["issues"])
+    altered_content = content.model_dump(mode="json")
+    altered_content["identity_evidence"][0]["location"]["text_sha256"] = "0"*64
+    altered = api.request(check_path, {**draft, "content": altered_content}, owner)
+    assert not altered["valid"] and altered["issues"][0]["code"] == "spec_citation_text_mismatch"
+    other_project = api.request(f"/assistant/boards/{second_board}/catalog/reviews/check", draft, owner)
+    assert not other_project["valid"] and other_project["issues"][0]["code"] == "spec_source_not_found"
+    with SessionLocal() as db:
+        connection = db.connection()
+        statements = []
+        def observe(_conn, _cursor, statement, _parameters, _context, _many):
+            statements.append(statement)
+        event.listen(connection, "before_cursor_execute", observe)
+        try:
+            native = check_review(CatalogStore(db), uuid.UUID(board_id), uid, ReviewCheckRequest(**draft))
+        finally:
+            event.remove(connection, "before_cursor_execute", observe)
+        assert native.valid and native.content_sha256 == checked["content_sha256"]
+        assert statements and all(statement.lstrip().upper().startswith("SELECT") and "FOR UPDATE" not in statement.upper() for statement in statements)
+        assert db.scalar(select(func.count()).select_from(ComponentCatalogPart).where(ComponentCatalogPart.owner_user_id == uid)) == 0
+        assert db.scalar(select(func.count()).select_from(ComponentSpecRevision).where(ComponentSpecRevision.owner_user_id == uid)) == 0
+        assert db.scalar(select(func.count()).select_from(ComponentCatalogDailyUsage).where(ComponentCatalogDailyUsage.scope == "user", ComponentCatalogDailyUsage.scope_id == uid)) == 0
+
     def request(expected=None, values=content):
         return CreateSpecReview(client_request_id=uuid.uuid4(), expected_revision_id=expected, content=values)
 
@@ -139,6 +181,9 @@ def main():
         assert duplicate["part"]["stored_bytes"] == initial["part"]["stored_bytes"]
     pid = initial["part"]["part_id"]
     initial_id = initial["revision"]["revision_id"]
+    stale_check = api.request(check_path, draft, owner)
+    assert not stale_check["valid"] and stale_check["issues"][0]["code"] == "catalog_head_changed"
+    assert stale_check["current_head"]["revision_id"] == initial_id and stale_check["expected_revision_id"] is None
     with SessionLocal() as db:
         try:
             CatalogStore(db, tight).review(uuid.UUID(second_board), uid, request(values=second_content))
@@ -308,7 +353,7 @@ def main():
     browser = browser_check(Path(__file__).resolve().parents[2], fixture, library=args.browser_library) if args.browser or args.browser_library else None
     print(json.dumps({"verification": "passed", "board_id": board_id, "project_id": project_id, "document_id": document_id, "parse_id": parse_id, "part_id": pid,
         "pinned_revision_id": rid, "pinned_record_sha256": first["revision"]["record_sha256"], "pinned_record_bytes": len(original), "final_version": part(pid)["version"], "browser": browser,
-        "alternate_part_id": alternate["part"]["part_id"], "part_pagination_across_amendment": True, "source_claim_scope": "explicit identity and pin-count QA only", "inference_used": False}, indent=2))
+        "alternate_part_id": alternate["part"]["part_id"], "part_pagination_across_amendment": True, "preflight": {"content_sha256": checked["content_sha256"], "select_only": True, "publication": "not_created", "admission_checked": False}, "source_claim_scope": "explicit identity and pin-count QA only", "inference_used": False}, indent=2))
 
 
 if __name__ == "__main__":
