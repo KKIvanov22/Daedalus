@@ -84,6 +84,11 @@
 .pcb-catalog-url { overflow-wrap:anywhere; }
 .pcb-catalog-library .pcb-catalog-source-window { max-height:24rem; overflow:auto; }
 .pcb-catalog-source-window mark { background:#d5efb8; color:#10200f; }
+.pcb-catalog-review-editor { border-top:2px solid #729d87; margin-top:1rem; padding-top:1rem; }
+.pcb-catalog-review-editor input,.pcb-catalog-review-editor select,.pcb-catalog-review-editor textarea { max-width:100%; min-width:0; }
+.pcb-catalog-review-editor input[type="checkbox"] { flex:none; height:1rem; width:1rem; }
+.pcb-catalog-review-editor .field>span { overflow-wrap:anywhere; }
+.pcb-catalog-check { border:1px solid #8be3b1; margin:1rem 0; overflow-wrap:anywhere; padding:.8rem; }
 @media (max-width:600px) { .pcb-document-facts { grid-template-columns:minmax(0,1fr); } .pcb-document-facts dd { margin:0 0 .6rem; } }
 .pcb-analysis-dialog>button { float:none; }
 .pcb-analysis-dialog>button:first-child { float:right; }

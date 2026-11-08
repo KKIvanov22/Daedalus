@@ -2,6 +2,7 @@
 import hashlib
 import json
 from decimal import Decimal
+from types import MappingProxyType
 from typing import Annotated, Literal, Union
 import unicodedata
 import uuid
@@ -34,6 +35,7 @@ Label = Annotated[str, Field(strict=True, min_length=1, max_length=160), AfterVa
 Note = Annotated[str, Field(strict=True, min_length=1, max_length=4000), AfterValidator(clean_note)]
 Key = Annotated[str, Field(strict=True, pattern=r"^[a-z][a-z0-9_]{0,63}$")]
 Number = Annotated[str, Field(strict=True, max_length=38, pattern="^"+DECIMAL_PATTERN+"$")]
+RATING_BOUNDS = MappingProxyType({"guaranteed": ("minimum", "maximum", "exact"), "absolute_maximum": ("minimum", "maximum"), "recommended_operating": ("minimum", "maximum", "nominal"), "typical": ("typical",), "nominal": ("nominal",), "informational": ("exact",)})
 
 
 def stable_digest(value) -> str:
@@ -187,8 +189,7 @@ class QuantityAttribute(AttributeBase):
 
     @model_validator(mode="after")
     def rating_binding(self):
-        allowed = {"guaranteed": {"minimum", "maximum", "exact"}, "absolute_maximum": {"minimum", "maximum"}, "recommended_operating": {"minimum", "maximum", "nominal"}, "typical": {"typical"}, "nominal": {"nominal"}, "informational": {"exact"}}
-        if self.bound not in allowed[self.rating_kind]:
+        if self.bound not in RATING_BOUNDS[self.rating_kind]:
             raise ValueError("The bound is incompatible with the rating kind")
         canonical_quantity(self.value, self.unit)
         return self

@@ -31,22 +31,22 @@ from server.database import SessionLocal
 from server.models import ComponentCatalogDailyUsage, ComponentCatalogPart, ComponentSpecRevision, ComponentSpecSource, DatasheetJob, DatasheetParseJob
 
 
-def browser_check(root, fixture, *, library=False):
+def browser_check(root, fixture, *, library=False, authoring=False):
     allowed = {"PATH", "SYSTEMROOT", "WINDIR", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP", "HOME", "HOMEDRIVE", "HOMEPATH", "PROGRAMFILES", "PROGRAMFILES(X86)"}
     environment = {key: value for key, value in os.environ.items() if key.upper() in allowed}
-    name = "catalog-library" if library else "catalog"
+    name = "catalog-authoring" if authoring else "catalog-library" if library else "catalog"
     report = root/f"client/test-results/{name}-report.json"
-    environment.update({"PCB_E2E_CATALOG_LIBRARY" if library else "PCB_E2E_CATALOG": json.dumps(fixture), "PLAYWRIGHT_JSON_OUTPUT_NAME": str(report)})
+    environment.update({"PCB_E2E_CATALOG_AUTHORING" if authoring else "PCB_E2E_CATALOG_LIBRARY" if library else "PCB_E2E_CATALOG": json.dumps(fixture), "PLAYWRIGHT_JSON_OUTPUT_NAME": str(report)})
     node = shutil.which("node")
     assert node, "Node and Chrome are required for browser verification"
-    subprocess.run([node, "node_modules/@playwright/test/cli.js", "test", f"e2e/assistant-{name}.spec.ts", "--workers=1", f"--output=test-results/{name}-runtime", "--reporter=line,json"], cwd=root/"client", env=environment, check=True, timeout=210)
+    subprocess.run([node, "node_modules/@playwright/test/cli.js", "test", f"e2e/assistant-{name}.spec.ts", "--workers=1", f"--output=test-results/{name}-runtime", "--reporter=line,json"], cwd=root/"client", env=environment, check=True, timeout=360 if authoring else 210)
     data = json.loads(report.read_bytes())
     for suite in data["suites"]:
         for spec in suite["specs"]:
             for case in spec["tests"]:
                 for result in case["results"]:
                     for attachment in result.get("attachments", []):
-                        if attachment["name"] == ("catalog-library" if library else "catalog-gateway"):
+                        if attachment["name"] == ("catalog-authoring" if authoring else "catalog-library" if library else "catalog-gateway"):
                             return json.loads(base64.b64decode(attachment["body"])) if attachment.get("body") else json.loads(Path(attachment["path"]).read_bytes())
     raise AssertionError("Browser did not attach its actual catalog verification identity")
 
@@ -75,6 +75,8 @@ def main():
     browser_mode = parser.add_mutually_exclusive_group()
     browser_mode.add_argument("--browser", action="store_true")
     browser_mode.add_argument("--browser-library", action="store_true")
+    browser_mode.add_argument("--browser-authoring", action="store_true")
+    browser_mode.add_argument("--browser-authoring-only", action="store_true", help="Fresh real source/archive/parser/form workflow without repeating the separate native catalog fault matrix")
     args = parser.parse_args()
     assert args.case.stat().st_size <= 131072
     case = json.loads(args.case.read_bytes())
@@ -83,12 +85,11 @@ def main():
     name, password = "parse_qa_catalog_"+uuid.uuid4().hex[:12], secrets.token_urlsafe(32)
     email = name+"@example.com"
     owner = api.request("/auth/register", {"username": name, "email": email, "password": password, "display_name": "Catalog lifecycle QA"}, expected=201)["access_token"]
-    foreign = api.register()
     uid = uuid.UUID(api.request("/auth/me", token=owner)["user_id"])
 
-    def source_fixture():
-        project = api.request("/projects", {"name": "Owned catalog lifecycle QA"}, owner, 201)
-        board = api.request(f"/projects/{project['project_id']}/boards", {"name": "Source-backed catalog QA", "width_nm": 60000000, "height_nm": 40000000}, owner, 201)
+    def source_fixture(existing=None):
+        project = {"project_id": existing[0]} if existing else api.request("/projects", {"name": "Owned catalog lifecycle QA"}, owner, 201)
+        board = {"board_id": existing[1]} if existing else api.request(f"/projects/{project['project_id']}/boards", {"name": "Source-backed catalog QA", "width_nm": 60000000, "height_nm": 40000000}, owner, 201)
         document = api.request(f"/assistant/boards/{board['board_id']}/documents", {"client_request_id": str(uuid.uuid4()), "source_id": args.source_id, "url": args.url}, owner, 202)
         deadline = time.monotonic()+180
         while time.monotonic() < deadline:
@@ -112,6 +113,18 @@ def main():
             content, _ = compile_review_case(db, job, case)
         return project["project_id"], board["board_id"], document["document_id"], parsed["parse_id"], content
 
+    def authoring_fixture():
+        project, board, document, parsed, values = source_fixture()
+        _, _, extra_document, extra_parse, extra_values = source_fixture(existing=(project,board))
+        return {"project_id":project,"board_id":board,"document_id":document,"parse_id":parsed,"part_id":"","content":values.model_dump(mode="json"),
+            "second_document_id":extra_document,"second_parse_id":extra_parse,"second_content":extra_values.model_dump(mode="json"),"email":email,"password":password}
+
+    if args.browser_authoring_only:
+        result = browser_check(Path(__file__).resolve().parents[2], authoring_fixture(), authoring=True)
+        print(json.dumps({"verification":"passed","native_catalog_fault_matrix":"not_repeated","browser":result,"inference_used":False},indent=2))
+        return
+
+    foreign = api.register()
     project_id, board_id, document_id, parse_id, content = source_fixture()
     second_project, second_board, second_document, second_parse, second_content = source_fixture()
     path = f"/assistant/boards/{board_id}/catalog/reviews"
@@ -124,6 +137,7 @@ def main():
     options = api.request(options_path, token=owner)
     assert options["schema"] == "component_spec_form/1" and options["project_id"] == project_id
     assert options["units_version"] == "catalog_units/1"
+    assert options["rating_bounds"]["typical"] == ["typical"]
     assert next(unit for unit in options["units"] if unit["unit"] == "degC")["offset"] == "273.15"
     api.request(options_path, token=foreign, expected=404)
     api.request(check_path, draft, foreign, expected=404)
@@ -350,7 +364,9 @@ def main():
                     time.sleep(min(5, max(0, until-time.monotonic())))
     fixture = {"board_id": board_id, "project_id": project_id, "document_id": document_id, "part_id": pid, "content": content.model_dump(mode="json"), "email": email, "password": password,
         "oldest_revision_id": initial_id, "oldest_sha256": initial["revision"]["record_sha256"], "citation": content.attributes[0].citations[0].model_dump(mode="json") if content.attributes else content.identity_evidence[0].model_dump(mode="json")}
-    browser = browser_check(Path(__file__).resolve().parents[2], fixture, library=args.browser_library) if args.browser or args.browser_library else None
+    if args.browser_authoring:
+        fixture.update(authoring_fixture())
+    browser = browser_check(Path(__file__).resolve().parents[2], fixture, library=args.browser_library, authoring=args.browser_authoring) if args.browser or args.browser_library or args.browser_authoring else None
     print(json.dumps({"verification": "passed", "board_id": board_id, "project_id": project_id, "document_id": document_id, "parse_id": parse_id, "part_id": pid,
         "pinned_revision_id": rid, "pinned_record_sha256": first["revision"]["record_sha256"], "pinned_record_bytes": len(original), "final_version": part(pid)["version"], "browser": browser,
         "alternate_part_id": alternate["part"]["part_id"], "part_pagination_across_amendment": True, "preflight": {"content_sha256": checked["content_sha256"], "select_only": True, "publication": "not_created", "admission_checked": False}, "source_claim_scope": "explicit identity and pin-count QA only", "inference_used": False}, indent=2))

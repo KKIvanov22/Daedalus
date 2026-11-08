@@ -10,7 +10,7 @@ from server.models import ComponentCatalogPart
 from .catalog_store import CatalogStore
 from .dcp import DcpModel
 from .spec_binding import bind_review, SpecBindingError
-from .spec_models import PartIdentity, ReviewContent, stable_digest
+from .spec_models import PartIdentity, ReviewContent, RATING_BOUNDS, stable_digest
 from .spec_source_resolver import SqlSpecSourceResolver
 from .spec_units import DECIMAL_PATTERN, UNITS, VERSION
 
@@ -66,6 +66,7 @@ class ReviewCheckResult(DcpModel):
 def review_options(project_id):
     return {"schema": "component_spec_form/1", "project_id": str(project_id), "units_version": VERSION,
         "quantity_pattern": DECIMAL_PATTERN,
+        "rating_bounds": {rating: list(bounds) for rating, bounds in RATING_BOUNDS.items()},
         "units": [{"unit": name, "dimension": dimension, "canonical_unit": canonical, "scale": str(scale), "offset": str(offset)} for name, (dimension, canonical, scale, offset) in UNITS.items()],
         "content_schema": ReviewContent.model_json_schema(mode="validation")}
 
