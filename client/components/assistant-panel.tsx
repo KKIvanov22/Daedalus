@@ -5,6 +5,8 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { assistantApi, streamAssistantEvents } from "@/lib/assistant-api";
 import { ClientApiError } from "@/lib/client-api";
+import { catalogEvidenceRecords, type CatalogEvidenceRecord } from "@/lib/assistant-catalog-evidence";
+import type { PreferredCatalogRecord } from "./assistant-catalog-library";
 import { assistantErrorMessage, mergeAssistantMessages } from "@/lib/assistant-state";
 import type { AssistantCapabilities, AssistantEntityType, AssistantEvidence, AssistantHighlight, AssistantMessage, AssistantSession } from "@/lib/assistant-contracts";
 import "./assistant-panel.css";
@@ -73,6 +75,7 @@ export function AssistantPanel({ boardId, revision, dirty, saving, selectionCoun
   const [documentsInitialized, setDocumentsInitialized] = useState(false);
   const catalogButton = useRef<HTMLButtonElement>(null);
   const [catalogOpen, setCatalogOpen] = useState(false);
+  const [preferredCatalog,setPreferredCatalog] = useState<PreferredCatalogRecord|null>(null);
   const [catalogInitialized, setCatalogInitialized] = useState(false);
   const retry = useRef<{ sessionId: string; payload: Parameters<typeof assistantApi.send>[1] } | null>(null);
   const active = messages.some(message => !terminal.has(message.status));
@@ -84,6 +87,7 @@ export function AssistantPanel({ boardId, revision, dirty, saving, selectionCoun
     catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to prepare the model scenario."); }
     finally { setPreparingSpice(false); }
   }
+  function openCatalogEvidence(record:CatalogEvidenceRecord) { setEvidence(null);setPreferredCatalog({...record,requestId:crypto.randomUUID()});setCatalogInitialized(true);setCatalogOpen(true); }
   function openAnalysis(jobId: string | null = null) { setPreferredJob(jobId); setAnalysisInitialized(true); setAnalysisOpen(true); }
 
   useEffect(() => {
@@ -279,7 +283,7 @@ export function AssistantPanel({ boardId, revision, dirty, saving, selectionCoun
     <p className="pcb-assistant-context">Saved revision {revision} · {selectionCount ? `${selectionCount} selected` : "Board overview"}</p>
     <div className="pcb-assistant-engineering-tools"><AssistantScenarioEditor boardId={boardId} revision={revision} entities={entities} prepareContext={prepareContext} disabled={active || submitting || saving || observedRevision > revision} /><button type="button" className="pcb-tool" disabled={!spiceBoard || preparingSpice || active || submitting || saving || observedRevision > revision} onClick={() => void openSpice()}>{preparingSpice ? "Preparing models…" : "SPICE scenarios"}</button><button ref={analysisButton} type="button" className="pcb-tool" onClick={() => openAnalysis()}>Analyses</button><button ref={documentsButton} type="button" className="pcb-tool" onClick={() => { setDocumentsInitialized(true); setDocumentsOpen(true); }}>Documents</button><button ref={catalogButton} type="button" className="pcb-tool" onClick={() => { setCatalogInitialized(true); setCatalogOpen(true); }}>Catalog</button></div>
     {documentsInitialized ? <DocumentLibrary key={boardId} boardId={boardId} open={documentsOpen} onClose={() => { setDocumentsOpen(false); documentsButton.current?.focus(); }} /> : null}
-    {catalogInitialized ? <CatalogLibrary key={boardId} boardId={boardId} open={catalogOpen} onClose={() => { setCatalogOpen(false); catalogButton.current?.focus(); }} /> : null}
+    {catalogInitialized ? <CatalogLibrary key={boardId} boardId={boardId} open={catalogOpen} preferredRecord={preferredCatalog} onClose={() => { setCatalogOpen(false); catalogButton.current?.focus(); }} /> : null}
     {spiceInitialized && spiceBoard ? <SpiceScenarioEditor boardId={boardId} revision={revision} initialRevision={spiceInitialRevision} board={spiceBoard} open={spiceOpen} disabled={active || submitting || saving || observedRevision > revision} dirty={dirty} selected={spiceSelected} prepareContext={prepareContext} onClose={() => setSpiceOpen(false)} onSaved={scenario => setPreferredScenario(scenario.scenario_id)} /> : null}
     <button type="button" className="pcb-tool" onClick={() => { setRebindInitialized(true); setRebindOpen(true); }}>Reuse saved scenario</button>
     {rebindInitialized ? <ScenarioRebinding boardId={boardId} revision={revision} open={rebindOpen} dirty={dirty} disabled={active || submitting || saving || observedRevision > revision} prepareContext={prepareContext} onClose={() => setRebindOpen(false)} onSaved={scenario => { if (scenario.inputs.spice) setPreferredScenario(scenario.scenario_id); }} /> : null}
@@ -319,6 +323,6 @@ export function AssistantPanel({ boardId, revision, dirty, saving, selectionCoun
       <div className="pcb-assistant-controls"><button type="submit" className="pcb-tool" disabled={loading || submitting || active || saving || observedRevision > revision || !consent || !capabilities?.ready || !text.trim()}>{submitting ? "Sending…" : "Ask assistant"}</button><button type="button" className="pcb-tool" disabled={!active || !sessionId} onClick={() => { void assistantApi.cancel(sessionId).catch(cause => setError(cause instanceof Error ? cause.message : "Unable to stop this turn.")); }}>Stop</button><label className="pcb-assistant-tier"><span>Reasoning tier</span><select value={tier} onChange={event => setTier(event.target.value as typeof tier)} disabled={submitting || active}><option value="fast">Fast</option><option value="standard">Standard</option><option value="deep">Deep</option></select></label></div>
       <p className="pcb-assistant-connection" role="status">{sessionId ? connection : "New conversation"}{capabilities?.model ? ` · ${capabilities.model}` : ""}</p>
     </form>
-    {evidence ? <dialog className="pcb-assistant-evidence-dialog" aria-label="Assistant evidence inspector" ref={node => { if (node && !node.open) node.showModal(); }} onClose={() => setEvidence(null)}><button type="button" className="pcb-tool" autoFocus onClick={event => event.currentTarget.closest("dialog")?.close()}>Close evidence</button><h2>Evidence</h2>{!evidence.length ? <p>No tool results were recorded for this turn.</p> : evidence.map(run => <article key={run.call_id}><h3>{run.tool.replaceAll("_", " ")}</h3><p>Revision {run.result.rev} · {run.result.status} · {run.duration_ms} ms</p>{run.result.warnings.map((warning, index) => <p key={index}>{warning}</p>)}{["run_spice", "get_analysis", "get_waveform_window"].includes(run.tool) && typeof run.result.data.job_id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(run.result.data.job_id) ? <button type="button" className="pcb-tool" onClick={() => { setEvidence(null); openAnalysis(String(run.result.data.job_id)); }}>View analysis and waveforms</button> : null}<pre>{JSON.stringify(run.result.data, null, 2)}</pre></article>)}</dialog> : null}
+    {evidence ? <dialog className="pcb-assistant-evidence-dialog" aria-label="Assistant evidence inspector" ref={node => { if (node && !node.open) node.showModal(); }} onClose={() => setEvidence(null)}><button type="button" className="pcb-tool" autoFocus onClick={event => event.currentTarget.closest("dialog")?.close()}>Close evidence</button><h2>Evidence</h2>{!evidence.length ? <p>No tool results were recorded for this turn.</p> : evidence.map(run => <article key={run.call_id}><h3>{run.tool.replaceAll("_", " ")}</h3><p>Revision {run.result.rev} · {run.result.status} · {run.duration_ms} ms</p>{run.result.warnings.map((warning, index) => <p key={index}>{warning}</p>)}{["run_spice", "get_analysis", "get_waveform_window"].includes(run.tool) && typeof run.result.data.job_id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(run.result.data.job_id) ? <button type="button" className="pcb-tool" onClick={() => { setEvidence(null); openAnalysis(String(run.result.data.job_id)); }}>View analysis and waveforms</button> : null}{catalogEvidenceRecords(run,boardId).map(record => <button type="button" className="pcb-tool" key={`${record.partId}:${record.revisionId}`} onClick={() => openCatalogEvidence(record)}>Inspect catalog review {record.mpn} version {record.version}</button>)}<pre>{JSON.stringify(run.result.data, null, 2)}</pre></article>)}</dialog> : null}
   </section>;
 }

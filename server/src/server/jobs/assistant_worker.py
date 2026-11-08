@@ -22,6 +22,7 @@ from server.assistant.quotas import settle
 from server.assistant.retention_policy import visible, unavailable
 from server.assistant.scenarios import scenario_snapshot
 from server.assistant.analysis_tools import AnalysisTools
+from server.assistant.catalog_tools import CatalogTools
 from server.assistant.analysis_store import WAKE_QUEUE as ANALYSIS_WAKE_QUEUE
 from server.core.config import settings
 from server.database import SessionLocal
@@ -185,7 +186,8 @@ async def execute(message_id):
             redis.ltrim(ANALYSIS_WAKE_QUEUE, 0, 999)
 
         analyses = AnalysisTools(session_factory=SessionLocal, wake=wake_analysis, **analysis_scope)
-        orchestrator = Orchestrator(projection, adapter_for(config), CursorCodec(settings.jwt_secret_key), budget, scenarios, analyses)
+        catalog = CatalogTools(session_factory=SessionLocal,board_id=analysis_scope["board_id"],revision_id=analysis_scope["revision_id"],revision=analysis_scope["revision"],user_id=analysis_scope["user_id"],secret=settings.jwt_secret_key,max_bytes=budget.max_tool_bytes)
+        orchestrator = Orchestrator(projection, adapter_for(config), CursorCodec(settings.jwt_secret_key), budget, scenarios, analyses, catalog)
 
         async def check():
             await asyncio.to_thread(control, message_id)

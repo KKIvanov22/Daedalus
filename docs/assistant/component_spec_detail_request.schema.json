@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daedalus.local/schemas/component_spec_detail_request/1",
+  "additionalProperties": false,
+  "properties": {
+    "part_id": {
+      "format": "uuid",
+      "title": "Part Id",
+      "type": "string"
+    },
+    "revision_id": {
+      "format": "uuid",
+      "title": "Revision Id",
+      "type": "string"
+    },
+    "section": {
+      "enum": [
+        "overview",
+        "attributes",
+        "conditions",
+        "citations",
+        "sources",
+        "source_references",
+        "revision_evidence",
+        "identity_evidence",
+        "missing",
+        "review_note"
+      ],
+      "title": "Section",
+      "type": "string"
+    },
+    "attribute_index": {
+      "anyOf": [
+        {
+          "maximum": 63,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Attribute Index"
+    },
+    "source_index": {
+      "anyOf": [
+        {
+          "maximum": 7,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Source Index"
+    },
+    "cursor": {
+      "anyOf": [
+        {
+          "maxLength": 2048,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Cursor"
+    },
+    "max_characters": {
+      "default": 1024,
+      "maximum": 2048,
+      "minimum": 128,
+      "title": "Max Characters",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "part_id",
+    "revision_id",
+    "section"
+  ],
+  "title": "CatalogDetailArgs",
+  "type": "object"
+}

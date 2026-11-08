@@ -19,10 +19,12 @@ const pause = (signal: AbortSignal) => new Promise<void>(resolve => {
   const timer = setTimeout(finish, 8000); signal.addEventListener("abort", finish, { once: true });
   if (signal.aborted) finish();
 });
-type Selection = { partId: string; revisionId: string };
+type Selection = { partId: string; revisionId: string; sha256?:string; projectId?:string };
+export type PreferredCatalogRecord = Selection & {requestId:string};
 
-export function AssistantCatalogLibrary({ boardId, open, onClose }: { boardId: string; open: boolean; onClose: () => void }) {
+export function AssistantCatalogLibrary({ boardId, open, onClose, preferredRecord }: { boardId: string; open: boolean; onClose: () => void; preferredRecord?:PreferredCatalogRecord|null }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const appliedPreferred=useRef<string|null>(null);
   const [filter, setFilter] = useState<"all" | "reviewed" | "withdrawn">("all");
   const [cursors, setCursors] = useState<string[]>([]), [refresh, setRefresh] = useState(0);
   const [snapshot, setSnapshot] = useState<{ scope: string; page: CatalogPage } | null>(null);
@@ -48,10 +50,16 @@ export function AssistantCatalogLibrary({ boardId, open, onClose }: { boardId: s
     if (!open) return;
     const controller = new AbortController();
     void catalogApi.list(boardId, filter, before, controller.signal).then(result => {
-      if (!controller.signal.aborted) { setSnapshot({ scope, page: result }); setError(null); }
+      if (!controller.signal.aborted) {
+        setSnapshot({ scope, page: result }); setError(null);
+        if(preferredRecord && appliedPreferred.current !== preferredRecord.requestId) {
+          appliedPreferred.current=preferredRecord.requestId;setSelection(preferredRecord);setNotice("");
+          window.requestAnimationFrame(() => {const heading=document.getElementById("catalog-record-heading") ?? document.getElementById("catalog-part-heading");heading?.focus();heading?.scrollIntoView({block:"start"});});
+        }
+      }
     }).catch(cause => { if (!controller.signal.aborted) setError({ scope, message: message(cause) }); });
     return () => controller.abort();
-  }, [boardId, filter, before, scope, refresh, open]);
+  }, [boardId, filter, before, scope, refresh, open,preferredRecord]);
   function recorded(result: CatalogResponse, kind = "Withdrawal") {
     setConfirmedPart(result.part);
     setSelection({ partId: result.part.part_id, revisionId: result.revision.revision_id }); setRefresh(value => value+1);
@@ -83,7 +91,7 @@ export function AssistantCatalogLibrary({ boardId, open, onClose }: { boardId: s
       {page && !page.parts.length ? <p>No parts in this catalog page and state.</p> : null}
       <ul className="pcb-document-list">{page?.parts.map(part => <li key={part.part_id}><button type="button" className="pcb-tool" aria-label={`Inspect catalog part ${part.part_id}`} aria-pressed={selection?.partId === part.part_id} onClick={() => { setSelection({ partId: part.part_id, revisionId: part.head_revision_id }); setNotice(""); }}>Inspect {part.identity.mpn}</button><span>{part.identity.manufacturer} · {part.identity.package}</span><span>{part.state} · version {part.version} · {time(part.updated_at)}</span></li>)}</ul>
     </section>
-    {open && selection ? <PartInspector key={selection.partId} selection={selection} onSelect={id => { setSelection(current => current ? { ...current, revisionId: id } : current); setNotice(""); }} intent={intents.get(selection.partId) ?? null} saveIntent={intent => saveIntent(selection.partId, intent)} onRecorded={recorded} notice={notice} confirmedPart={confirmedPart} canAuthor={!draft && !intents.has(selection.partId)} onAuthor={value => { setDraft(value); setNotice(""); }} /> : null}
+    {open && selection ? <PartInspector key={selection.partId} selection={selection} onSelect={id => { setSelection(current => current ? id === current.revisionId ? current : {partId:current.partId,revisionId:id,projectId:current.projectId} : current); setNotice(""); }} intent={intents.get(selection.partId) ?? null} saveIntent={intent => saveIntent(selection.partId, intent)} onRecorded={recorded} notice={notice} confirmedPart={confirmedPart} canAuthor={!draft && !intents.has(selection.partId)} onAuthor={value => { setDraft(value); setNotice(""); }} /> : null}
   </dialog>;
 }
 
@@ -96,7 +104,7 @@ function PartInspector({ selection, onSelect, intent, saveIntent, onRecorded, no
   const [snapshot, setSnapshot] = useState<{ scope: string; data: CatalogSnapshot } | null>(null), [recordError, setRecordError] = useState<{ scope: string; message: string } | null>(null);
   const [actionError, setActionError] = useState("");
   const [recordRefresh, setRecordRefresh] = useState(0);
-  const recordScope = JSON.stringify([selection.revisionId, recordRefresh]);
+  const recordScope = JSON.stringify([selection.revisionId, recordRefresh,selection.sha256,selection.projectId]);
   const data = snapshot?.scope === recordScope ? snapshot.data : null;
   const currentRecordError = recordError?.scope === recordScope ? recordError.message : "";
   const current = part?.head_revision_id === selection.revisionId;
@@ -120,10 +128,13 @@ function PartInspector({ selection, onSelect, intent, saveIntent, onRecorded, no
   useEffect(() => {
     const controller = new AbortController();
     void catalogApi.snapshot(selection.partId, selection.revisionId, controller.signal).then(result => {
-      if (!controller.signal.aborted) { setSnapshot({ scope: recordScope, data: result }); setRecordError(null); }
+      if (!controller.signal.aborted) {
+        if(selection.sha256 && result.metadata.revision.record_sha256 !== selection.sha256 || selection.projectId && result.record.project_id !== selection.projectId) throw new Error("The saved review does not match its cited evidence pin and project.");
+        setSnapshot({ scope: recordScope, data: result }); setRecordError(null);
+      }
     }).catch(cause => { if (!controller.signal.aborted) setRecordError({ scope: recordScope, message: message(cause) }); });
     return () => controller.abort();
-  }, [selection.partId, selection.revisionId, recordRefresh, recordScope]);
+  }, [selection.partId, selection.revisionId,selection.sha256,selection.projectId, recordRefresh, recordScope]);
   function refreshCurrent() { partReadEpoch.current += 1; setRefresh(value => value+1); }
   function confirmed(result: CatalogResponse) { refreshCurrent(); setPart(result.part); setPartError(""); setActionError(""); onRecorded(result); }
   function choose(id: string) { setActionError(""); onSelect(id); }
@@ -136,7 +147,7 @@ function PartInspector({ selection, onSelect, intent, saveIntent, onRecorded, no
     {!part ? <p>Loading current part…</p> : <>
       <h4>{part.identity.mpn}</h4><p>{part.identity.manufacturer} · {part.identity.package}</p><p>Current catalog state: <strong>{part.state}</strong> · version {part.version}</p>
       {!current ? <p className="pcb-assistant-notice">Historical review selected. Its claims are not the current catalog snapshot. <button type="button" className="pcb-tool" onClick={() => choose(part.head_revision_id)}>Inspect current record</button></p> : null}
-      <Withdrawal key={selection.revisionId} part={part} revisionId={selection.revisionId} enabled={Boolean(current && !partError && part.state === "reviewed" && canAuthor)} intent={intent} saveIntent={saveIntent} onRecorded={confirmed} onConflict={cause => { setActionError(cause); refreshCurrent(); }} />
+      <Withdrawal key={selection.revisionId} part={part} revisionId={selection.revisionId} enabled={Boolean(current && !partError && data && part.state === "reviewed" && canAuthor)} intent={intent} saveIntent={saveIntent} onRecorded={confirmed} onConflict={cause => { setActionError(cause); refreshCurrent(); }} />
     </>}
     {history ? <RevisionHistory partId={selection.partId} selected={selection.revisionId} onSelect={choose} /> : null}
     {currentRecordError ? <p role="alert" className="pcb-assistant-error">{currentRecordError}</p> : null}

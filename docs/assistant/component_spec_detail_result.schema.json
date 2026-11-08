@@ -1,0 +1,297 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daedalus.local/schemas/component_spec_detail_result/1",
+  "$defs": {
+    "LookupRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "part_id": {
+          "format": "uuid",
+          "title": "Part Id",
+          "type": "string"
+        },
+        "revision_id": {
+          "format": "uuid",
+          "title": "Revision Id",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "record_bytes": {
+          "maximum": 294912,
+          "minimum": 1,
+          "title": "Record Bytes",
+          "type": "integer"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        },
+        "state": {
+          "enum": [
+            "reviewed",
+            "withdrawn"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "identity": {
+          "$ref": "#/$defs/PartIdentity"
+        },
+        "previous_revision_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Previous Revision Id"
+        },
+        "previous_sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Previous Sha256"
+        }
+      },
+      "required": [
+        "part_id",
+        "revision_id",
+        "sha256",
+        "record_bytes",
+        "version",
+        "state",
+        "identity",
+        "previous_revision_id",
+        "previous_sha256"
+      ],
+      "title": "LookupRecord",
+      "type": "object"
+    },
+    "PartIdentity": {
+      "additionalProperties": false,
+      "properties": {
+        "manufacturer": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Manufacturer",
+          "type": "string"
+        },
+        "mpn": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Mpn",
+          "type": "string"
+        },
+        "package": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Package",
+          "type": "string"
+        }
+      },
+      "required": [
+        "manufacturer",
+        "mpn",
+        "package"
+      ],
+      "title": "PartIdentity",
+      "type": "object"
+    },
+    "ReviewHead": {
+      "additionalProperties": false,
+      "properties": {
+        "part_id": {
+          "format": "uuid",
+          "title": "Part Id",
+          "type": "string"
+        },
+        "revision_id": {
+          "format": "uuid",
+          "title": "Revision Id",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        },
+        "state": {
+          "enum": [
+            "reviewed",
+            "withdrawn"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "identity": {
+          "$ref": "#/$defs/PartIdentity"
+        }
+      },
+      "required": [
+        "part_id",
+        "revision_id",
+        "sha256",
+        "version",
+        "state",
+        "identity"
+      ],
+      "title": "ReviewHead",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "component_spec_detail/1",
+      "default": "component_spec_detail/1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+    },
+    "read_started_at": {
+      "format": "date-time",
+      "title": "Read Started At",
+      "type": "string"
+    },
+    "record": {
+      "$ref": "#/$defs/LookupRecord"
+    },
+    "current_head": {
+      "$ref": "#/$defs/ReviewHead"
+    },
+    "is_current": {
+      "title": "Is Current",
+      "type": "boolean"
+    },
+    "section": {
+      "enum": [
+        "overview",
+        "attributes",
+        "conditions",
+        "citations",
+        "sources",
+        "source_references",
+        "revision_evidence",
+        "identity_evidence",
+        "missing",
+        "review_note"
+      ],
+      "title": "Section",
+      "type": "string"
+    },
+    "attribute_index": {
+      "anyOf": [
+        {
+          "maximum": 63,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Attribute Index"
+    },
+    "source_index": {
+      "anyOf": [
+        {
+          "maximum": 7,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Source Index"
+    },
+    "encoding": {
+      "const": "section_json/1",
+      "default": "section_json/1",
+      "title": "Encoding",
+      "type": "string"
+    },
+    "section_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Section Sha256",
+      "type": "string"
+    },
+    "section_characters": {
+      "minimum": 1,
+      "title": "Section Characters",
+      "type": "integer"
+    },
+    "offset": {
+      "minimum": 0,
+      "title": "Offset",
+      "type": "integer"
+    },
+    "content_fragment": {
+      "maxLength": 2048,
+      "minLength": 1,
+      "title": "Content Fragment",
+      "type": "string"
+    },
+    "fragment_is_full_section": {
+      "title": "Fragment Is Full Section",
+      "type": "boolean"
+    },
+    "complete": {
+      "title": "Complete",
+      "type": "boolean"
+    },
+    "next_cursor": {
+      "anyOf": [
+        {
+          "maxLength": 2048,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Next Cursor"
+    }
+  },
+  "required": [
+    "project_id",
+    "read_started_at",
+    "record",
+    "current_head",
+    "is_current",
+    "section",
+    "attribute_index",
+    "source_index",
+    "section_sha256",
+    "section_characters",
+    "offset",
+    "content_fragment",
+    "fragment_is_full_section",
+    "complete",
+    "next_cursor"
+  ],
+  "title": "CatalogDetailResult",
+  "type": "object"
+}
