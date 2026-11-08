@@ -6,12 +6,17 @@ test("catalog gateway exposes only owned catalog command and read shapes", () =>
   const id = "12345678-1234-1234-1234-123456789012";
   const search = new URLSearchParams("state=withdrawn&limit=2&owner_user_id=foreign");
   assert.equal(assistantProxyPath(["boards", id, "catalog"], "GET", search), `/assistant/boards/${id}/catalog?limit=2&state=withdrawn`);
+  const exact=new URLSearchParams({mpn:"Part+%_é",owner_user_id:"foreign"});
+  assert.equal(assistantProxyPath(["boards",id,"catalog"],"GET",exact),`/assistant/boards/${id}/catalog?mpn=Part%2B%25_%C3%A9`);
+  assert.equal(assistantProxyPath(["catalog","parts",id],"GET",exact),`/assistant/catalog/parts/${id}`);
   assert.ok(assistantProxyPath(["boards", id, "catalog", "reviews"], "POST", new URLSearchParams()));
   assert.ok(assistantProxyPath(["boards", id, "catalog", "reviews", "check"], "POST", new URLSearchParams()));
   assert.ok(assistantProxyPath(["boards", id, "catalog", "lookup"], "POST", new URLSearchParams()));
   assert.equal(assistantProxyPath(["boards", id, "catalog", "lookup"], "GET", new URLSearchParams()), null);
   assert.ok(assistantProxyPath(["boards", id, "catalog", "search"], "POST", new URLSearchParams()));
   assert.equal(assistantProxyPath(["boards", id, "catalog", "search"], "GET", new URLSearchParams()), null);
+  assert.ok(assistantProxyPath(["boards", id, "catalog", "compare"], "POST", new URLSearchParams()));
+  assert.equal(assistantProxyPath(["boards", id, "catalog", "compare"], "GET", new URLSearchParams()), null);
   assert.ok(assistantProxyPath(["boards", id, "catalog", "review-options"], "GET", new URLSearchParams()));
   assert.equal(assistantProxyPath(["boards", id, "catalog", "reviews", "check"], "GET", new URLSearchParams()), null);
   assert.equal(assistantProxyPath(["boards", id, "catalog", "review-options"], "POST", new URLSearchParams()), null);

@@ -9,6 +9,7 @@ import dynamic from "next/dynamic";
 import { ClientApiError } from "@/lib/client-api";
 import { CatalogRecordView } from "./assistant-catalog-record";
 const ReviewEditor = dynamic(() => import("./assistant-catalog-review-editor").then(module => module.CatalogReviewEditor), { ssr:false });
+const ComparisonPanel = dynamic(() => import("./assistant-catalog-compare").then(module => module.CatalogComparisonPanel), { ssr:false });
 const SearchPanel = dynamic(() => import("./assistant-catalog-search").then(module => module.CatalogSearchPanel), { ssr:false });
 const LookupPanel = dynamic(() => import("./assistant-catalog-lookup").then(module => module.CatalogLookupPanel), { ssr:false });
 
@@ -34,6 +35,7 @@ export function AssistantCatalogLibrary({ boardId, open, onClose, preferredRecor
   const [notice, setNotice] = useState("");
   const [draft, setDraft] = useState<CatalogReviewSeed | null>(null);
   const [confirmedPart, setConfirmedPart] = useState<CatalogPart | null>(null);
+  const [comparisonOpen,setComparisonOpen] = useState(false),[comparisonInitialized,setComparisonInitialized] = useState(false);
   const [searchOpen,setSearchOpen] = useState(false),[searchInitialized,setSearchInitialized] = useState(false);
   const [lookupOpen,setLookupOpen] = useState(false),[lookupInitialized,setLookupInitialized] = useState(false);
   const before = cursors.at(-1), scope = JSON.stringify([filter, before]);
@@ -65,9 +67,9 @@ export function AssistantCatalogLibrary({ boardId, open, onClose, preferredRecor
     setSelection({ partId: result.part.part_id, revisionId: result.revision.revision_id }); setRefresh(value => value+1);
     setNotice(`${kind} recorded as version ${result.revision.version}.${result.is_current ? "" : " A later review is current."}`);
   }
-  function inspect(partId: string, revisionId: string) {
+  function inspect(partId: string, revisionId: string, sha256?:string, projectId?:string) {
     const alreadySelected = selection?.partId === partId && selection.revisionId === revisionId;
-    setSelection({partId,revisionId});setNotice("");
+    setSelection({partId,revisionId,sha256,projectId});setNotice("");
     window.requestAnimationFrame(() => {
       const heading = (alreadySelected ? document.getElementById("catalog-record-heading") : null) ?? document.getElementById("catalog-part-heading");
       heading?.focus();heading?.scrollIntoView({block:"start"});
@@ -77,6 +79,8 @@ export function AssistantCatalogLibrary({ boardId, open, onClose, preferredRecor
     <button type="button" className="pcb-tool" onClick={() => dialog.current?.close()} autoFocus>Close component catalog</button>
     <h2 id="catalog-library-heading">Project component catalog</h2>
     <p>Exact part identities and human-reviewed source claims, shared across this project’s boards. A catalog entry does not bind a part to a board component or certify a design.</p>
+    <button type="button" className="pcb-tool" aria-expanded={comparisonOpen} onClick={()=>{setComparisonInitialized(true);setComparisonOpen(value=>!value);}}>{comparisonOpen?"Hide source comparison":"Compare catalog reviews"}</button>
+    {comparisonInitialized?<ComparisonPanel boardId={boardId} active={open&&comparisonOpen} onInspect={inspect}/>:null}
     <button type="button" className="pcb-tool" aria-expanded={searchOpen} onClick={() => {setSearchInitialized(true);setSearchOpen(value => !value);}}>{searchOpen ? "Hide constraint search" : "Search catalog by constraints"}</button>
     {searchInitialized ? <SearchPanel boardId={boardId} active={open && searchOpen} onInspect={inspect} /> : null}
     <button type="button" className="pcb-tool" aria-expanded={lookupOpen} onClick={() => {setLookupInitialized(true);setLookupOpen(value => !value);}}>{lookupOpen ? "Hide specification lookup" : "Find catalog specifications"}</button>

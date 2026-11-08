@@ -7,7 +7,7 @@ from typing import Literal
 
 from .dcp import DcpModel
 
-ToolsetName = Literal["navigation", "scenarios", "simulation", "geometry", "checks", "catalog"]
+ToolsetName = Literal["navigation", "scenarios", "simulation", "geometry", "checks", "catalog", "catalog_compare"]
 
 
 class SelectToolsetArgs(DcpModel):
@@ -22,6 +22,7 @@ TOOLSETS = {
     "geometry": ("get_geometry_slice", "get_routing_summary", "get_stackup", "get_design_constraints"),
     "checks": ("run_erc", "run_drc"),
     "catalog": ("get_component_specs", "search_component_catalog", "get_component_spec_detail"),
+    "catalog_compare": ("compare_component_specs", "get_component_spec_detail"),
 }
 SELECTOR_DESCRIPTION = (
     "Switch the tool schemas for the next step; call this alone. Replaces the current set, keeping earlier evidence. "
@@ -30,6 +31,7 @@ SELECTOR_DESCRIPTION = (
     "simulation: submit SPICE jobs, inspect actual status/history and waveform windows. "
     "geometry: scoped routing aggregates, physical copper slices, stackup and design constraints. checks: ERC/DRC. "
     "catalog: exact owned reviewed source specifications, indexed source-predicate candidates and pinned source detail pages. "
+    "catalog_compare: explicit pinned source field matrices and user-specified numeric preference tradeoffs. "
     "Selection runs no analysis, supplies no engineering evidence and grants no permissions."
 )
 

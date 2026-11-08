@@ -9,8 +9,9 @@ from server.api.dependencies import CurrentUser, DbSession, RateLimiterDependenc
 from server.assistant.catalog_config import CatalogSettings
 from server.assistant.catalog_store import CatalogStore, part_payload, revision_payload
 from server.assistant.catalog_review_check import ReviewCheckRequest, ReviewCheckResult, check_review, review_options
-from server.assistant.catalog_lookup import SpecLookupRequest, SpecLookupResult, lookup_specs
+from server.assistant.catalog_lookup import SpecLookupRequest, SpecLookupResult, lookup_specs, ExactPartText, exact_catalog_text
 from server.assistant.catalog_search import CatalogSearchRequest, CatalogSearchResult, search_catalog
+from server.assistant.catalog_compare import CatalogComparisonRequest, CatalogComparisonResult, compare_specs
 from server.core.config import settings
 from server.assistant.spec_models import CreateSpecReview, WithdrawSpecReview
 from server.models import ComponentCatalogPart, ComponentSpecRevision
@@ -47,11 +48,13 @@ def check_review_draft(board_id: uuid.UUID, body: ReviewCheckRequest, user: Curr
 
 
 @router.get("/boards/{board_id}/catalog")
-def list_parts(board_id: uuid.UUID, user: CurrentUser, db: DbSession, limiter: RateLimiterDependency, before: uuid.UUID | None = None, state: Literal["reviewed", "withdrawn"] | None = None, limit: Annotated[int, Query(ge=1, le=50)] = 20):
+def list_parts(board_id: uuid.UUID, user: CurrentUser, db: DbSession, limiter: RateLimiterDependency, before: uuid.UUID | None = None, state: Literal["reviewed", "withdrawn"] | None = None, limit: Annotated[int, Query(ge=1, le=50)] = 20, mpn: ExactPartText | None = None):
     rate(limiter, user.user_id)
     store = CatalogStore(db, config)
     project = store.documents.board_project(board_id, user.user_id)
     query = select(ComponentCatalogPart).where(ComponentCatalogPart.project_id == project.project_id, ComponentCatalogPart.owner_user_id == user.user_id, ComponentCatalogPart.version > 0)
+    if mpn is not None:
+        query = query.where(exact_catalog_text(ComponentCatalogPart.mpn,mpn))
     if before:
         # Cursor binding resolves against the same owned project independent
         # of a caller's state filter; UUIDs never escape their project scope.
@@ -75,6 +78,12 @@ def lookup_catalog(board_id: uuid.UUID, body: SpecLookupRequest, user: CurrentUs
 def search_catalog_parts(board_id: uuid.UUID, body: CatalogSearchRequest, user: CurrentUser, db: DbSession, limiter: RateLimiterDependency):
     rate(limiter, user.user_id)
     return search_catalog(CatalogStore(db, config), board_id, user.user_id, body, settings.jwt_secret_key)
+
+
+@router.post("/boards/{board_id}/catalog/compare", response_model=CatalogComparisonResult)
+def compare_catalog(board_id: uuid.UUID, body: CatalogComparisonRequest, user: CurrentUser, db: DbSession, limiter: RateLimiterDependency):
+    rate(limiter,user.user_id)
+    return compare_specs(CatalogStore(db,config),board_id,user.user_id,body)
 
 
 @router.get("/catalog/parts/{part_id}")

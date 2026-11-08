@@ -5,7 +5,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const object = (value:unknown):Record<string,unknown>|null => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string,unknown> : null;
 
 export function catalogEvidenceRecords(run:AssistantEvidence,boardId:string):CatalogEvidenceRecord[] {
-  if(!["get_component_specs","search_component_catalog","get_component_spec_detail"].includes(run.tool) || run.result.board_id !== boardId || !["ok","partial"].includes(run.result.status)) return [];
+  if(!["get_component_specs","search_component_catalog","get_component_spec_detail","compare_component_specs"].includes(run.tool) || run.result.board_id !== boardId || !["ok","partial"].includes(run.result.status)) return [];
   const data=run.result.data;
   if(data.schema !== "catalog_tool/1" || typeof data.project_id !== "string" || !uuid.test(data.project_id) || !Array.isArray(data.catalog_records) || data.catalog_records.length > 5) return [];
   const values:CatalogEvidenceRecord[]=[],seen=new Set<string>();

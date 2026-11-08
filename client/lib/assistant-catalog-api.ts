@@ -2,17 +2,18 @@ import { assistantRequest as request } from "./assistant-request";
 import { browserSessionFetch } from "./session-coordinator";
 import { ClientApiError } from "./client-api";
 import { CATALOG_RECORD_MAX_BYTES, verifyCatalogBytes } from "./assistant-catalog-integrity";
-import type { CatalogPage, CatalogPart, CatalogHistory, CatalogResponse, CatalogSnapshot, CatalogSource, CatalogTextLocation, WithdrawalIntent, CatalogDraftContent, CatalogReviewCheck, CatalogReviewOptions, CatalogReviewIntent, CatalogLookupRequest, CatalogLookupResult, CatalogSearchRequest, CatalogSearchResult } from "./assistant-catalog-contracts";
+import type { CatalogPage, CatalogPart, CatalogHistory, CatalogResponse, CatalogSnapshot, CatalogSource, CatalogTextLocation, WithdrawalIntent, CatalogDraftContent, CatalogReviewCheck, CatalogReviewOptions, CatalogReviewIntent, CatalogLookupRequest, CatalogLookupResult, CatalogSearchRequest, CatalogSearchResult, CatalogComparisonRequest, CatalogComparisonResult } from "./assistant-catalog-contracts";
 import { documentApi } from "./assistant-document-api";
 import { parseApi } from "./assistant-parse-api";
 
 export const catalogApi = {
+  compare: (boardId:string, query:CatalogComparisonRequest, signal:AbortSignal) => request<CatalogComparisonResult>(`/boards/${boardId}/catalog/compare`,query,signal),
   search: (boardId:string, query:CatalogSearchRequest, signal:AbortSignal) => request<CatalogSearchResult>(`/boards/${boardId}/catalog/search`,query,signal),
   lookup: (boardId:string, query:CatalogLookupRequest, signal:AbortSignal) => request<CatalogLookupResult>(`/boards/${boardId}/catalog/lookup`,query,signal),
   options: (boardId: string, signal: AbortSignal) => request<CatalogReviewOptions>(`/boards/${boardId}/catalog/review-options`, undefined, signal),
   check: (boardId: string, expected: string | null, content: CatalogDraftContent, signal: AbortSignal) => request<CatalogReviewCheck>(`/boards/${boardId}/catalog/reviews/check`, { expected_revision_id: expected, content }, signal),
   publish: (boardId: string, intent: CatalogReviewIntent, signal: AbortSignal) => request<CatalogResponse>(`/boards/${boardId}/catalog/reviews`, intent, signal),
-  list: (boardId: string, state: "all" | "reviewed" | "withdrawn", before?: string, signal?: AbortSignal) => request<CatalogPage>(`/boards/${boardId}/catalog?${new URLSearchParams({ limit: "20", ...(state !== "all" ? { state } : {}), ...(before ? { before } : {}) })}`, undefined, signal),
+  list: (boardId: string, state: "all" | "reviewed" | "withdrawn", before?: string, signal?: AbortSignal, identity?:{mpn:string}) => request<CatalogPage>(`/boards/${boardId}/catalog?${new URLSearchParams({ limit: "20", ...(state !== "all" ? { state } : {}), ...(before ? { before } : {}),...(identity?.mpn ? {mpn:identity.mpn} : {}) })}`, undefined, signal),
   part: (id: string, signal?: AbortSignal) => request<CatalogPart>(`/catalog/parts/${id}`, undefined, signal),
   history: (id: string, before?: string, signal?: AbortSignal) => request<CatalogHistory>(`/catalog/parts/${id}/revisions?${new URLSearchParams({ limit: "20", ...(before ? { before } : {}) })}`, undefined, signal),
   withdraw: (id: string, intent: WithdrawalIntent, signal: AbortSignal) => request<CatalogResponse>(`/catalog/parts/${id}/withdraw`, { client_request_id: intent.id, expected_revision_id: intent.revision_id, reason: intent.reason }, signal),

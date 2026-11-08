@@ -32,12 +32,12 @@ from server.database import SessionLocal
 from server.models import ComponentCatalogDailyUsage, ComponentCatalogPart, ComponentSpecRevision, ComponentSpecSource, ComponentSpecClaim, DatasheetJob, DatasheetParseJob, Project
 
 
-def browser_check(root, fixture, *, library=False, authoring=False, lookup=False, tools=False):
+def browser_check(root, fixture, *, library=False, authoring=False, lookup=False, tools=False, compare=False):
     allowed = {"PATH", "SYSTEMROOT", "WINDIR", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP", "HOME", "HOMEDRIVE", "HOMEPATH", "PROGRAMFILES", "PROGRAMFILES(X86)"}
     environment = {key: value for key, value in os.environ.items() if key.upper() in allowed}
-    name = "catalog-tools" if tools else "catalog-lookup" if lookup else "catalog-authoring" if authoring else "catalog-library" if library else "catalog"
+    name = "catalog-compare" if compare else "catalog-tools" if tools else "catalog-lookup" if lookup else "catalog-authoring" if authoring else "catalog-library" if library else "catalog"
     report = root/f"client/test-results/{name}-report.json"
-    environment.update({"PCB_E2E_CATALOG_TOOLS" if tools else "PCB_E2E_CATALOG_LOOKUP" if lookup else "PCB_E2E_CATALOG_AUTHORING" if authoring else "PCB_E2E_CATALOG_LIBRARY" if library else "PCB_E2E_CATALOG": json.dumps(fixture), "PLAYWRIGHT_JSON_OUTPUT_NAME": str(report)})
+    environment.update({"PCB_E2E_CATALOG_COMPARE" if compare else "PCB_E2E_CATALOG_TOOLS" if tools else "PCB_E2E_CATALOG_LOOKUP" if lookup else "PCB_E2E_CATALOG_AUTHORING" if authoring else "PCB_E2E_CATALOG_LIBRARY" if library else "PCB_E2E_CATALOG": json.dumps(fixture), "PLAYWRIGHT_JSON_OUTPUT_NAME": str(report)})
     node = shutil.which("node")
     assert node, "Node and Chrome are required for browser verification"
     subprocess.run([node, "node_modules/@playwright/test/cli.js", "test", f"e2e/assistant-{name}.spec.ts", "--workers=1", f"--output=test-results/{name}-runtime", "--reporter=line,json"], cwd=root/"client", env=environment, check=True, timeout=360 if authoring else 210)
@@ -47,7 +47,7 @@ def browser_check(root, fixture, *, library=False, authoring=False, lookup=False
             for case in spec["tests"]:
                 for result in case["results"]:
                     for attachment in result.get("attachments", []):
-                        if attachment["name"] == ("catalog-tools" if tools else "catalog-lookup" if lookup else "catalog-authoring" if authoring else "catalog-library" if library else "catalog-gateway"):
+                        if attachment["name"] == ("catalog-compare" if compare else "catalog-tools" if tools else "catalog-lookup" if lookup else "catalog-authoring" if authoring else "catalog-library" if library else "catalog-gateway"):
                             return json.loads(base64.b64decode(attachment["body"])) if attachment.get("body") else json.loads(Path(attachment["path"]).read_bytes())
     raise AssertionError("Browser did not attach its actual catalog verification identity")
 
@@ -77,6 +77,7 @@ def main():
     browser_mode.add_argument("--browser", action="store_true")
     browser_mode.add_argument("--browser-library", action="store_true")
     browser_mode.add_argument("--browser-lookup", action="store_true")
+    browser_mode.add_argument("--browser-compare-only",action="store_true",help="Fresh actual source-bound comparison, head/history guards and production browser workflow")
     browser_mode.add_argument("--browser-catalog-tools",action="store_true",help="Real read-only catalog traces on a cancelled turn and browser pin navigation; no inference")
     browser_mode.add_argument("--model-catalog",action="store_true",help="One actual configured model turn using owned lookup/search evidence; no provider fallback")
     browser_mode.add_argument("--browser-lookup-only", action="store_true", help="Fresh real source/catalog/lookup/search browser workflow without repeating the separate native catalog fault matrix")
@@ -132,7 +133,7 @@ def main():
         variant["review_note"] = "Explicit exact-label ambiguity QA using the publisher's package code. No package equivalence or distinct physical product is inferred; only identity evidence was reviewed."
         return ReviewContent.model_validate(variant)
 
-    if args.browser_lookup_only or args.browser_catalog_tools or args.model_catalog:
+    if args.browser_lookup_only or args.browser_catalog_tools or args.model_catalog or args.browser_compare_only:
         project, board, document, parsed, values = source_fixture()
         path = f"/assistant/boards/{board}/catalog/reviews"
         def publish(values):
@@ -141,8 +142,21 @@ def main():
         with SessionLocal() as db:
             alternate_values, _ = compile_identity_variant(db,db.get(DatasheetParseJob,uuid.UUID(parsed)),case,args.alternate_mpn)
         alternate = publish(alternate_values)
-        labelled = publish(package_label_review(values))
+        if args.browser_compare_only:
+            assert case.get("comparison_review"),"Supply an explicit second comparison review; no attribute inheritance"
+            with SessionLocal() as db:
+                comparison_values,_=compile_review_case(db,db.get(DatasheetParseJob,uuid.UUID(parsed)),{**case,**case["comparison_review"]})
+            labelled=publish(comparison_values)
+        else:
+            labelled = publish(package_label_review(values))
         fixture={"project_id":project,"board_id":board,"document_id":document,"part_id":first["part"]["part_id"],"variant_part_id":labelled["part"]["part_id"],"content":values.model_dump(mode="json"),"quantity":case["lookup_quantity_case"],"text_case":case.get("lookup_text_case"),"email":email,"password":password}
+        if args.browser_compare_only:
+            from catalog_comparison_qa import verify
+            fixture["comparison_part_id"]=labelled["part"]["part_id"]
+            native=verify(api,owner,fixture)
+            result=browser_check(Path(__file__).resolve().parents[2],{**fixture,**native},compare=True)
+            print(json.dumps({"verification":"passed","project_id":project,"board_id":board,"document_id":document,"parse_id":parsed,"native":native,"browser":result,"inference_used":False},indent=2))
+            return
         if args.browser_catalog_tools or args.model_catalog:
             from catalog_tool_qa import native_evidence,model_turn
             result=native_evidence(api,owner,fixture,browser_check) if args.browser_catalog_tools else model_turn(api,owner,fixture,browser_check)

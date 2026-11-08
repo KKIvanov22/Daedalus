@@ -1,0 +1,1123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daedalus.local/schemas/component_spec_comparison_result/1",
+  "$defs": {
+    "CandidateComparison": {
+      "additionalProperties": false,
+      "properties": {
+        "left_index": {
+          "maximum": 3,
+          "minimum": 0,
+          "title": "Left Index",
+          "type": "integer"
+        },
+        "right_index": {
+          "maximum": 3,
+          "minimum": 0,
+          "title": "Right Index",
+          "type": "integer"
+        },
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/FieldComparison"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Fields",
+          "type": "array"
+        },
+        "preference_result": {
+          "enum": [
+            "left_dominates",
+            "right_dominates",
+            "tie",
+            "tradeoff",
+            "not_requested",
+            "insufficient_evidence"
+          ],
+          "title": "Preference Result",
+          "type": "string"
+        }
+      },
+      "required": [
+        "left_index",
+        "right_index",
+        "fields",
+        "preference_result"
+      ],
+      "title": "CandidateComparison",
+      "type": "object"
+    },
+    "ComparedCandidate": {
+      "additionalProperties": false,
+      "properties": {
+        "requested": {
+          "$ref": "#/$defs/ComparisonCandidate"
+        },
+        "status": {
+          "enum": [
+            "matched",
+            "withdrawn",
+            "head_changed"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "record": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LookupRecord"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "current_head": {
+          "$ref": "#/$defs/ReviewHead"
+        },
+        "is_current": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Is Current"
+        },
+        "cells": {
+          "items": {
+            "$ref": "#/$defs/ComparisonCell"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Cells",
+          "type": "array"
+        }
+      },
+      "required": [
+        "requested",
+        "status",
+        "record",
+        "current_head",
+        "is_current",
+        "cells"
+      ],
+      "title": "ComparedCandidate",
+      "type": "object"
+    },
+    "ComparisonCandidate": {
+      "additionalProperties": false,
+      "properties": {
+        "part_id": {
+          "format": "uuid",
+          "title": "Part Id",
+          "type": "string"
+        },
+        "revision_id": {
+          "format": "uuid",
+          "title": "Revision Id",
+          "type": "string"
+        },
+        "expected_head_revision_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Head Revision Id"
+        }
+      },
+      "required": [
+        "part_id",
+        "revision_id"
+      ],
+      "title": "ComparisonCandidate",
+      "type": "object"
+    },
+    "ComparisonCell": {
+      "additionalProperties": false,
+      "properties": {
+        "field_index": {
+          "maximum": 7,
+          "minimum": 0,
+          "title": "Field Index",
+          "type": "integer"
+        },
+        "status": {
+          "enum": [
+            "matched",
+            "declared_missing",
+            "not_reviewed",
+            "scope_not_reviewed",
+            "withdrawn",
+            "head_changed",
+            "incompatible_type",
+            "incompatible_target_unit"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "observation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConstraintObservation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "source_scope": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConditionFilter"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "converted_value": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Converted Value"
+        },
+        "declared_missing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MissingAttribute"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "field_index",
+        "status"
+      ],
+      "title": "ComparisonCell",
+      "type": "object"
+    },
+    "ConditionFilter": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "complete",
+            "partial",
+            "unspecified",
+            "not_applicable"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "conditions": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "quantity": "#/$defs/QuantityCondition",
+                "text": "#/$defs/TextCondition"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/QuantityCondition"
+              },
+              {
+                "$ref": "#/$defs/TextCondition"
+              }
+            ]
+          },
+          "maxItems": 16,
+          "title": "Conditions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "status",
+        "conditions"
+      ],
+      "title": "ConditionFilter",
+      "type": "object"
+    },
+    "ConstraintObservation": {
+      "additionalProperties": false,
+      "properties": {
+        "attribute_index": {
+          "maximum": 63,
+          "minimum": 0,
+          "title": "Attribute Index",
+          "type": "integer"
+        },
+        "kind": {
+          "enum": [
+            "quantity",
+            "text"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "value": {
+          "maxLength": 2000,
+          "title": "Value",
+          "type": "string"
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "enum": [
+                "1",
+                "%",
+                "V",
+                "uV",
+                "mV",
+                "kV",
+                "A",
+                "pA",
+                "nA",
+                "uA",
+                "mA",
+                "W",
+                "uW",
+                "mW",
+                "kW",
+                "Ohm",
+                "uOhm",
+                "mOhm",
+                "kOhm",
+                "MOhm",
+                "F",
+                "pF",
+                "nF",
+                "uF",
+                "mF",
+                "H",
+                "nH",
+                "uH",
+                "mH",
+                "Hz",
+                "kHz",
+                "MHz",
+                "GHz",
+                "s",
+                "ps",
+                "ns",
+                "us",
+                "ms",
+                "m",
+                "nm",
+                "um",
+                "mm",
+                "cm",
+                "K",
+                "degC",
+                "delta_K",
+                "delta_degC",
+                "K/W",
+                "degC/W",
+                "J",
+                "nJ",
+                "uJ",
+                "mJ",
+                "C",
+                "pC",
+                "nC",
+                "uC",
+                "mC",
+                "dB"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Unit"
+        },
+        "canonical": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReadQuantity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "attribute_index",
+        "kind",
+        "value",
+        "unit",
+        "canonical"
+      ],
+      "title": "ConstraintObservation",
+      "type": "object"
+    },
+    "FieldComparison": {
+      "additionalProperties": false,
+      "properties": {
+        "field_index": {
+          "maximum": 7,
+          "minimum": 0,
+          "title": "Field Index",
+          "type": "integer"
+        },
+        "relation": {
+          "enum": [
+            "equal",
+            "less",
+            "greater",
+            "different",
+            "incomparable"
+          ],
+          "title": "Relation",
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "source_values",
+            "missing_or_unreviewed_scope",
+            "incompatible_dimension",
+            "incompatible_type",
+            "incompatible_target_unit"
+          ],
+          "title": "Reason",
+          "type": "string"
+        },
+        "preference_result": {
+          "enum": [
+            "left",
+            "right",
+            "tie",
+            "not_requested",
+            "unknown"
+          ],
+          "title": "Preference Result",
+          "type": "string"
+        },
+        "left_minus_right": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReadQuantity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "field_index",
+        "relation",
+        "reason",
+        "preference_result"
+      ],
+      "title": "FieldComparison",
+      "type": "object"
+    },
+    "LookupRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "part_id": {
+          "format": "uuid",
+          "title": "Part Id",
+          "type": "string"
+        },
+        "revision_id": {
+          "format": "uuid",
+          "title": "Revision Id",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "record_bytes": {
+          "maximum": 294912,
+          "minimum": 1,
+          "title": "Record Bytes",
+          "type": "integer"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        },
+        "state": {
+          "enum": [
+            "reviewed",
+            "withdrawn"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "identity": {
+          "$ref": "#/$defs/PartIdentity"
+        },
+        "previous_revision_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Previous Revision Id"
+        },
+        "previous_sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Previous Sha256"
+        }
+      },
+      "required": [
+        "part_id",
+        "revision_id",
+        "sha256",
+        "record_bytes",
+        "version",
+        "state",
+        "identity",
+        "previous_revision_id",
+        "previous_sha256"
+      ],
+      "title": "LookupRecord",
+      "type": "object"
+    },
+    "MissingAttribute": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "not_specified",
+            "not_reviewed",
+            "ambiguous",
+            "unreadable",
+            "not_applicable"
+          ],
+          "title": "Reason",
+          "type": "string"
+        },
+        "note": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "reason",
+        "note"
+      ],
+      "title": "MissingAttribute",
+      "type": "object"
+    },
+    "PartIdentity": {
+      "additionalProperties": false,
+      "properties": {
+        "manufacturer": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Manufacturer",
+          "type": "string"
+        },
+        "mpn": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Mpn",
+          "type": "string"
+        },
+        "package": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Package",
+          "type": "string"
+        }
+      },
+      "required": [
+        "manufacturer",
+        "mpn",
+        "package"
+      ],
+      "title": "PartIdentity",
+      "type": "object"
+    },
+    "QuantityComparisonField": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "quantity",
+          "title": "Kind",
+          "type": "string"
+        },
+        "key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "rating_kind": {
+          "enum": [
+            "guaranteed",
+            "absolute_maximum",
+            "recommended_operating",
+            "typical",
+            "nominal",
+            "informational"
+          ],
+          "title": "Rating Kind",
+          "type": "string"
+        },
+        "bound": {
+          "enum": [
+            "minimum",
+            "maximum",
+            "typical",
+            "nominal",
+            "exact"
+          ],
+          "title": "Bound",
+          "type": "string"
+        },
+        "condition_scope": {
+          "$ref": "#/$defs/ConditionFilter"
+        },
+        "target_unit": {
+          "anyOf": [
+            {
+              "enum": [
+                "1",
+                "%",
+                "V",
+                "uV",
+                "mV",
+                "kV",
+                "A",
+                "pA",
+                "nA",
+                "uA",
+                "mA",
+                "W",
+                "uW",
+                "mW",
+                "kW",
+                "Ohm",
+                "uOhm",
+                "mOhm",
+                "kOhm",
+                "MOhm",
+                "F",
+                "pF",
+                "nF",
+                "uF",
+                "mF",
+                "H",
+                "nH",
+                "uH",
+                "mH",
+                "Hz",
+                "kHz",
+                "MHz",
+                "GHz",
+                "s",
+                "ps",
+                "ns",
+                "us",
+                "ms",
+                "m",
+                "nm",
+                "um",
+                "mm",
+                "cm",
+                "K",
+                "degC",
+                "delta_K",
+                "delta_degC",
+                "K/W",
+                "degC/W",
+                "J",
+                "nJ",
+                "uJ",
+                "mJ",
+                "C",
+                "pC",
+                "nC",
+                "uC",
+                "mC",
+                "dB"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target Unit"
+        },
+        "preference": {
+          "default": "none",
+          "enum": [
+            "lower",
+            "higher",
+            "none"
+          ],
+          "title": "Preference",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "key",
+        "rating_kind",
+        "bound",
+        "condition_scope"
+      ],
+      "title": "QuantityComparisonField",
+      "type": "object"
+    },
+    "QuantityCondition": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "quantity",
+          "title": "Kind",
+          "type": "string"
+        },
+        "key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "relation": {
+          "enum": [
+            "eq",
+            "le",
+            "lt",
+            "ge",
+            "gt"
+          ],
+          "title": "Relation",
+          "type": "string"
+        },
+        "value": {
+          "maxLength": 38,
+          "pattern": "^-?(?:0|[1-9][0-9]{0,17})(?:\\.[0-9]{1,18})?$",
+          "title": "Value",
+          "type": "string"
+        },
+        "unit": {
+          "enum": [
+            "1",
+            "%",
+            "V",
+            "uV",
+            "mV",
+            "kV",
+            "A",
+            "pA",
+            "nA",
+            "uA",
+            "mA",
+            "W",
+            "uW",
+            "mW",
+            "kW",
+            "Ohm",
+            "uOhm",
+            "mOhm",
+            "kOhm",
+            "MOhm",
+            "F",
+            "pF",
+            "nF",
+            "uF",
+            "mF",
+            "H",
+            "nH",
+            "uH",
+            "mH",
+            "Hz",
+            "kHz",
+            "MHz",
+            "GHz",
+            "s",
+            "ps",
+            "ns",
+            "us",
+            "ms",
+            "m",
+            "nm",
+            "um",
+            "mm",
+            "cm",
+            "K",
+            "degC",
+            "delta_K",
+            "delta_degC",
+            "K/W",
+            "degC/W",
+            "J",
+            "nJ",
+            "uJ",
+            "mJ",
+            "C",
+            "pC",
+            "nC",
+            "uC",
+            "mC",
+            "dB"
+          ],
+          "title": "Unit",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "key",
+        "relation",
+        "value",
+        "unit"
+      ],
+      "title": "QuantityCondition",
+      "type": "object"
+    },
+    "ReadQuantity": {
+      "additionalProperties": false,
+      "properties": {
+        "dimension": {
+          "maxLength": 64,
+          "title": "Dimension",
+          "type": "string"
+        },
+        "unit": {
+          "enum": [
+            "1",
+            "%",
+            "V",
+            "uV",
+            "mV",
+            "kV",
+            "A",
+            "pA",
+            "nA",
+            "uA",
+            "mA",
+            "W",
+            "uW",
+            "mW",
+            "kW",
+            "Ohm",
+            "uOhm",
+            "mOhm",
+            "kOhm",
+            "MOhm",
+            "F",
+            "pF",
+            "nF",
+            "uF",
+            "mF",
+            "H",
+            "nH",
+            "uH",
+            "mH",
+            "Hz",
+            "kHz",
+            "MHz",
+            "GHz",
+            "s",
+            "ps",
+            "ns",
+            "us",
+            "ms",
+            "m",
+            "nm",
+            "um",
+            "mm",
+            "cm",
+            "K",
+            "degC",
+            "delta_K",
+            "delta_degC",
+            "K/W",
+            "degC/W",
+            "J",
+            "nJ",
+            "uJ",
+            "mJ",
+            "C",
+            "pC",
+            "nC",
+            "uC",
+            "mC",
+            "dB"
+          ],
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "maxLength": 128,
+          "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dimension",
+        "unit",
+        "value"
+      ],
+      "title": "ReadQuantity",
+      "type": "object"
+    },
+    "ReviewHead": {
+      "additionalProperties": false,
+      "properties": {
+        "part_id": {
+          "format": "uuid",
+          "title": "Part Id",
+          "type": "string"
+        },
+        "revision_id": {
+          "format": "uuid",
+          "title": "Revision Id",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        },
+        "state": {
+          "enum": [
+            "reviewed",
+            "withdrawn"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "identity": {
+          "$ref": "#/$defs/PartIdentity"
+        }
+      },
+      "required": [
+        "part_id",
+        "revision_id",
+        "sha256",
+        "version",
+        "state",
+        "identity"
+      ],
+      "title": "ReviewHead",
+      "type": "object"
+    },
+    "TextComparisonField": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "text",
+          "title": "Kind",
+          "type": "string"
+        },
+        "key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "rating_kind": {
+          "const": "informational",
+          "title": "Rating Kind",
+          "type": "string"
+        },
+        "condition_scope": {
+          "$ref": "#/$defs/ConditionFilter"
+        },
+        "preference": {
+          "const": "none",
+          "default": "none",
+          "title": "Preference",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "key",
+        "rating_kind",
+        "condition_scope"
+      ],
+      "title": "TextComparisonField",
+      "type": "object"
+    },
+    "TextCondition": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "text",
+          "title": "Kind",
+          "type": "string"
+        },
+        "key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "value": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "key",
+        "value"
+      ],
+      "title": "TextCondition",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "component_spec_comparison/1",
+      "default": "component_spec_comparison/1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+    },
+    "read_started_at": {
+      "format": "date-time",
+      "title": "Read Started At",
+      "type": "string"
+    },
+    "interpretation": {
+      "const": "human_reviewed_source_comparison_not_board_applicability",
+      "default": "human_reviewed_source_comparison_not_board_applicability",
+      "title": "Interpretation",
+      "type": "string"
+    },
+    "fields": {
+      "items": {
+        "discriminator": {
+          "mapping": {
+            "quantity": "#/$defs/QuantityComparisonField",
+            "text": "#/$defs/TextComparisonField"
+          },
+          "propertyName": "kind"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/QuantityComparisonField"
+          },
+          {
+            "$ref": "#/$defs/TextComparisonField"
+          }
+        ]
+      },
+      "maxItems": 8,
+      "minItems": 1,
+      "title": "Fields",
+      "type": "array"
+    },
+    "candidates": {
+      "items": {
+        "$ref": "#/$defs/ComparedCandidate"
+      },
+      "maxItems": 4,
+      "minItems": 2,
+      "title": "Candidates",
+      "type": "array"
+    },
+    "pairs": {
+      "items": {
+        "$ref": "#/$defs/CandidateComparison"
+      },
+      "maxItems": 6,
+      "title": "Pairs",
+      "type": "array"
+    },
+    "preferred_frontier": {
+      "anyOf": [
+        {
+          "items": {
+            "maximum": 3,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 4,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Preferred Frontier"
+    },
+    "frontier_status": {
+      "default": "not_requested",
+      "enum": [
+        "not_requested",
+        "insufficient_evidence",
+        "complete_for_requested_preferences"
+      ],
+      "title": "Frontier Status",
+      "type": "string"
+    }
+  },
+  "required": [
+    "project_id",
+    "fields"
+  ],
+  "title": "CatalogComparisonResult",
+  "type": "object"
+}
