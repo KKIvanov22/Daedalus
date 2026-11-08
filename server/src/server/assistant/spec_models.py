@@ -22,8 +22,16 @@ def clean_text(value: str) -> str:
     return value
 
 
+def clean_note(value: str) -> str:
+    if value != value.strip() or not value or unicodedata.normalize("NFC", value) != value:
+        raise ValueError("Use nonempty NFC text without surrounding whitespace")
+    if any(char not in "\t\n\r" and unicodedata.category(char) in {"Cc", "Cf", "Cs"} for char in value):
+        raise ValueError("Hidden control and formatting characters are not allowed")
+    return value
+
+
 Label = Annotated[str, Field(strict=True, min_length=1, max_length=160), AfterValidator(clean_text)]
-Note = Annotated[str, Field(strict=True, min_length=1, max_length=4000), AfterValidator(clean_text)]
+Note = Annotated[str, Field(strict=True, min_length=1, max_length=4000), AfterValidator(clean_note)]
 Key = Annotated[str, Field(strict=True, pattern=r"^[a-z][a-z0-9_]{0,63}$")]
 Number = Annotated[str, Field(strict=True, max_length=38, pattern="^"+DECIMAL_PATTERN+"$")]
 

@@ -13,7 +13,7 @@ class Api:
             raise ValueError("QA account creation is restricted to a local stack")
         self.base_url = base_url.rstrip("/")
 
-    def request(self, path, body=None, token=None, expected=200, binary=False, method=None, with_status=False):
+    def request(self, path, body=None, token=None, expected=200, binary=False, method=None, with_status=False, with_headers=False):
         headers = {"Content-Type": "application/json"}
         if token:
             headers["Authorization"] = "Bearer "+token
@@ -24,13 +24,14 @@ class Api:
             response = error
         with response:
             status = response.status
+            response_headers = {key.lower(): value for key, value in response.headers.items()}
             raw = response.read()
         allowed = (expected,) if isinstance(expected, int) else expected
         if status not in allowed:
             detail = "authentication response omitted" if path.startswith("/auth/") else raw.decode(errors="replace")
             raise AssertionError(f"{path}: HTTP {status}: {detail}")
         data = raw if binary else json.loads(raw) if raw else None
-        return (status, data) if with_status else data
+        return (status, data, response_headers) if with_headers else (status, data) if with_status else data
 
     def register(self):
         name = "analysis_lifecycle_"+uuid.uuid4().hex[:12]

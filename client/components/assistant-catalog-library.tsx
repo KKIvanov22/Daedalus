@@ -1,0 +1,174 @@
+"use client";
+
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { catalogApi } from "@/lib/assistant-catalog-api";
+import { withdrawalReason } from "@/lib/assistant-catalog-integrity";
+import type { CatalogHistory, CatalogPage, CatalogPart, CatalogResponse, CatalogSnapshot, WithdrawalIntent } from "@/lib/assistant-catalog-contracts";
+import { ClientApiError } from "@/lib/client-api";
+import { CatalogRecordView } from "./assistant-catalog-record";
+
+const message = (cause: unknown) => cause instanceof Error ? cause.message : "Unable to inspect the component catalog.";
+const time = (value: string) => new Date(value).toLocaleString();
+const pause = (signal: AbortSignal) => new Promise<void>(resolve => {
+  const finish = () => { clearTimeout(timer); signal.removeEventListener("abort", finish); resolve(); };
+  const timer = setTimeout(finish, 8000); signal.addEventListener("abort", finish, { once: true });
+  if (signal.aborted) finish();
+});
+type Selection = { partId: string; revisionId: string };
+
+export function AssistantCatalogLibrary({ boardId, open, onClose }: { boardId: string; open: boolean; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [filter, setFilter] = useState<"all" | "reviewed" | "withdrawn">("all");
+  const [cursors, setCursors] = useState<string[]>([]), [refresh, setRefresh] = useState(0);
+  const [snapshot, setSnapshot] = useState<{ scope: string; page: CatalogPage } | null>(null);
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [error, setError] = useState<{ scope: string; message: string } | null>(null);
+  const [intents, setIntents] = useState<Map<string, WithdrawalIntent>>(() => new Map());
+  const [notice, setNotice] = useState("");
+  const before = cursors.at(-1), scope = JSON.stringify([filter, before]);
+  const page = snapshot?.scope === scope ? snapshot.page : null;
+  const currentError = error?.scope === scope ? error.message : "";
+  function saveIntent(id: string, intent: WithdrawalIntent | null) {
+    setIntents(current => { const next = new Map(current); if (intent) next.set(id, intent); else next.delete(id); return next; });
+  }
+  useEffect(() => {
+    if (open) { if (!dialog.current?.open) dialog.current?.showModal(); }
+    else dialog.current?.close();
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    void catalogApi.list(boardId, filter, before, controller.signal).then(result => {
+      if (!controller.signal.aborted) { setSnapshot({ scope, page: result }); setError(null); }
+    }).catch(cause => { if (!controller.signal.aborted) setError({ scope, message: message(cause) }); });
+    return () => controller.abort();
+  }, [boardId, filter, before, scope, refresh, open]);
+  function recorded(result: CatalogResponse) {
+    setSelection({ partId: result.part.part_id, revisionId: result.revision.revision_id }); setRefresh(value => value+1);
+    setNotice(`Withdrawal recorded as version ${result.revision.version}.${result.is_current ? "" : " A later review is current."}`);
+  }
+  return <dialog ref={dialog} className="pcb-assistant-evidence-dialog pcb-analysis-dialog pcb-document-library pcb-catalog-library" aria-labelledby="catalog-library-heading" onClose={onClose}>
+    <button type="button" className="pcb-tool" onClick={() => dialog.current?.close()} autoFocus>Close component catalog</button>
+    <h2 id="catalog-library-heading">Project component catalog</h2>
+    <p>Exact part identities and human-reviewed source claims, shared across this project’s boards. A catalog entry does not bind a part to a board component or certify a design.</p>
+    <section aria-labelledby="catalog-parts-heading"><h3 id="catalog-parts-heading">Catalog parts</h3>
+      <label className="field">Catalog state<select value={filter} onChange={event => { setFilter(event.target.value as typeof filter); setCursors([]); }}><option value="all">All states</option><option value="reviewed">Reviewed</option><option value="withdrawn">Withdrawn</option></select></label>
+      <div className="pcb-document-controls"><button type="button" className="pcb-tool" onClick={() => setRefresh(value => value+1)}>Refresh catalog</button><button type="button" className="pcb-tool" disabled={!cursors.length} onClick={() => setCursors(current => current.slice(0, -1))}>Newer parts</button><button type="button" className="pcb-tool" disabled={!page?.next_cursor} onClick={() => { if (page?.next_cursor) setCursors(current => [...current, page.next_cursor!]); }}>Older parts</button></div>
+      {currentError ? <p role="alert" className="pcb-assistant-error">{currentError}</p> : null}
+      {!page && !currentError ? <p>Loading catalog parts…</p> : null}
+      {page && !page.parts.length ? <p>No parts in this catalog page and state.</p> : null}
+      <ul className="pcb-document-list">{page?.parts.map(part => <li key={part.part_id}><button type="button" className="pcb-tool" aria-label={`Inspect catalog part ${part.part_id}`} aria-pressed={selection?.partId === part.part_id} onClick={() => { setSelection({ partId: part.part_id, revisionId: part.head_revision_id }); setNotice(""); }}>Inspect {part.identity.mpn}</button><span>{part.identity.manufacturer} · {part.identity.package}</span><span>{part.state} · version {part.version} · {time(part.updated_at)}</span></li>)}</ul>
+    </section>
+    {open && selection ? <PartInspector key={selection.partId} selection={selection} onSelect={id => { setSelection(current => current ? { ...current, revisionId: id } : current); setNotice(""); }} intent={intents.get(selection.partId) ?? null} saveIntent={intent => saveIntent(selection.partId, intent)} onRecorded={recorded} notice={notice} /> : null}
+  </dialog>;
+}
+
+function PartInspector({ selection, onSelect, intent, saveIntent, onRecorded, notice }: { selection: Selection; onSelect: (id: string) => void; intent: WithdrawalIntent | null; saveIntent: (value: WithdrawalIntent | null) => void; onRecorded: (result: CatalogResponse) => void; notice: string }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const partReadEpoch = useRef(0);
+  const [part, setPart] = useState<CatalogPart | null>(null), [partError, setPartError] = useState("");
+  const [refresh, setRefresh] = useState(0), [history, setHistory] = useState(false);
+  const [snapshot, setSnapshot] = useState<{ scope: string; data: CatalogSnapshot } | null>(null), [recordError, setRecordError] = useState<{ scope: string; message: string } | null>(null);
+  const [actionError, setActionError] = useState("");
+  const [recordRefresh, setRecordRefresh] = useState(0);
+  const recordScope = JSON.stringify([selection.revisionId, recordRefresh]);
+  const data = snapshot?.scope === recordScope ? snapshot.data : null;
+  const currentRecordError = recordError?.scope === recordScope ? recordError.message : "";
+  const current = part?.head_revision_id === selection.revisionId;
+  useEffect(() => { heading.current?.focus(); }, []);
+  useEffect(() => { if (notice) { heading.current?.focus(); heading.current?.scrollIntoView({ block: "start" }); } }, [notice]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        do {
+          const epoch = partReadEpoch.current;
+          const result = await catalogApi.part(selection.partId, controller.signal);
+          if (controller.signal.aborted || epoch !== partReadEpoch.current) return;
+          setPart(result); setPartError("");
+          await pause(controller.signal);
+        } while (!controller.signal.aborted);
+      } catch (cause) { if (!controller.signal.aborted) setPartError(message(cause)); }
+    })();
+    return () => controller.abort();
+  }, [selection.partId, refresh]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void catalogApi.snapshot(selection.partId, selection.revisionId, controller.signal).then(result => {
+      if (!controller.signal.aborted) { setSnapshot({ scope: recordScope, data: result }); setRecordError(null); }
+    }).catch(cause => { if (!controller.signal.aborted) setRecordError({ scope: recordScope, message: message(cause) }); });
+    return () => controller.abort();
+  }, [selection.partId, selection.revisionId, recordRefresh, recordScope]);
+  function refreshCurrent() { partReadEpoch.current += 1; setRefresh(value => value+1); }
+  function confirmed(result: CatalogResponse) { refreshCurrent(); setPart(result.part); setPartError(""); setActionError(""); onRecorded(result); }
+  function choose(id: string) { setActionError(""); onSelect(id); }
+  return <section className="pcb-analysis-result" aria-labelledby="catalog-part-heading">
+    <h3 ref={heading} tabIndex={-1} id="catalog-part-heading">Part inspection</h3>
+    {notice ? <p role="status">{notice}</p> : null}
+    {actionError ? <p role="alert" className="pcb-assistant-error">{actionError}</p> : null}
+    {partError ? <p role="alert" className="pcb-assistant-error">Current catalog state could not be confirmed. {partError}</p> : null}
+    <div className="pcb-document-controls"><button type="button" className="pcb-tool" onClick={refreshCurrent}>Refresh part state</button><button type="button" className="pcb-tool" onClick={() => setHistory(value => !value)} aria-expanded={history}>{history ? "Hide review history" : "Show review history"}</button></div>
+    {!part ? <p>Loading current part…</p> : <>
+      <h4>{part.identity.mpn}</h4><p>{part.identity.manufacturer} · {part.identity.package}</p><p>Current catalog state: <strong>{part.state}</strong> · version {part.version}</p>
+      {!current ? <p className="pcb-assistant-notice">Historical review selected. Its claims are not the current catalog snapshot. <button type="button" className="pcb-tool" onClick={() => choose(part.head_revision_id)}>Inspect current record</button></p> : null}
+      <Withdrawal key={selection.revisionId} part={part} revisionId={selection.revisionId} enabled={Boolean(current && !partError && part.state === "reviewed")} intent={intent} saveIntent={saveIntent} onRecorded={confirmed} onConflict={cause => { setActionError(cause); refreshCurrent(); }} />
+    </>}
+    {history ? <RevisionHistory partId={selection.partId} selected={selection.revisionId} onSelect={choose} /> : null}
+    {currentRecordError ? <p role="alert" className="pcb-assistant-error">{currentRecordError}</p> : null}
+    <button type="button" className="pcb-tool" onClick={() => { choose(selection.revisionId); setRecordRefresh(value => value+1); }}>Reload review snapshot</button>
+    {!data && !currentRecordError ? <p>Checking the pinned review snapshot…</p> : null}
+    {data ? <CatalogRecordView key={recordScope} snapshot={data} onPrevious={choose} focusOnLoad={!notice} /> : null}
+  </section>;
+}
+
+function RevisionHistory({ partId, selected, onSelect }: { partId: string; selected: string; onSelect: (id: string) => void }) {
+  const [cursors, setCursors] = useState<string[]>([]), [refresh, setRefresh] = useState(0);
+  const [snapshot, setSnapshot] = useState<{ before: string | undefined; data: CatalogHistory } | null>(null), [error, setError] = useState("");
+  const before = cursors.at(-1), data = snapshot && snapshot.before === before ? snapshot.data : null;
+  useEffect(() => {
+    const controller = new AbortController();
+    void catalogApi.history(partId, before, controller.signal).then(result => { if (!controller.signal.aborted) { setSnapshot({ before, data: result }); setError(""); } }).catch(cause => { if (!controller.signal.aborted) setError(message(cause)); });
+    return () => controller.abort();
+  }, [partId, before, refresh]);
+  return <section aria-labelledby="catalog-review-history-heading"><h4 id="catalog-review-history-heading">Review history</h4>
+    <div className="pcb-document-controls"><button type="button" className="pcb-tool" onClick={() => setRefresh(value => value+1)}>Refresh review history</button><button type="button" className="pcb-tool" disabled={!cursors.length} onClick={() => setCursors(current => current.slice(0, -1))}>Newer reviews</button><button type="button" className="pcb-tool" disabled={!data?.next_cursor} onClick={() => { if (data?.next_cursor) setCursors(current => [...current, data.next_cursor!]); }}>Older reviews</button></div>
+    {error ? <p role="alert" className="pcb-assistant-error">{error}</p> : null}
+    {!data && !error ? <p>Loading review history…</p> : null}
+    <ul className="pcb-document-list">{data?.revisions.map(row => <li key={row.revision_id}><button type="button" className="pcb-tool" aria-label={`Inspect review ${row.revision_id}`} aria-pressed={selected === row.revision_id} onClick={() => onSelect(row.revision_id)}>Inspect version {row.version}</button><span>{row.state} · {time(row.created_at)}</span></li>)}</ul>
+  </section>;
+}
+
+function Withdrawal({ part, revisionId, enabled, intent, saveIntent, onRecorded, onConflict }: { part: CatalogPart; revisionId: string; enabled: boolean; intent: WithdrawalIntent | null; saveIntent: (value: WithdrawalIntent | null) => void; onRecorded: (result: CatalogResponse) => void; onConflict: (message: string) => void }) {
+  const [reason, setReason] = useState(() => intent?.reason ?? ""), [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  const lifetime = useRef<AbortController | null>(null);
+  useEffect(() => { const controller = new AbortController(); lifetime.current = controller; return () => { controller.abort(); lifetime.current = null; }; }, []);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const signal = lifetime.current?.signal;
+    if (!signal || busy || !intent && !enabled) return;
+    setError("");
+    try {
+      const pending = intent ?? { id: crypto.randomUUID(), revision_id: revisionId, reason: withdrawalReason(reason) };
+      if (!intent) saveIntent(pending);
+      setBusy(true);
+      const result = await catalogApi.withdraw(part.part_id, pending, signal);
+      if (signal.aborted) return;
+      saveIntent(null); onRecorded(result);
+    } catch (cause) {
+      if (!signal.aborted) {
+        if (cause instanceof ClientApiError && cause.status === 409) { saveIntent(null); onConflict(message(cause)); }
+        else setError(message(cause));
+      }
+    } finally { if (!signal.aborted) setBusy(false); }
+  }
+  if (!enabled && !intent) return null;
+  return <form aria-label="Withdraw catalog review" onSubmit={event => void submit(event)} className="pcb-catalog-withdrawal">
+    <fieldset disabled={busy}><legend>{intent ? "Resolve saved withdrawal" : "Withdraw current claims"}</legend><p>Withdrawal appends a reason and removes the current claims from catalog use. Earlier reviews remain in history.</p>
+      {intent ? <p className="pcb-assistant-notice">A withdrawal submission is unconfirmed. Check the same saved request before making another change.</p> : null}
+      <label className="field">Withdrawal reason<textarea value={reason} onChange={event => setReason(event.target.value)} readOnly={Boolean(intent)} required maxLength={8000} rows={3} aria-describedby="catalog-withdrawal-length" /></label>
+      <p id="catalog-withdrawal-length" className="pcb-analysis-hint">{[...reason.trim().normalize("NFC")].length.toLocaleString()} / 4,000 characters</p>
+      <button type="submit" className="pcb-tool">{busy ? "Checking withdrawal…" : intent ? "Check saved withdrawal" : "Withdraw current review"}</button>
+    </fieldset>
+    {error ? <p role="alert" className="pcb-assistant-error">{error}</p> : null}
+  </form>;
+}

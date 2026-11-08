@@ -1,0 +1,21 @@
+import type { DocumentReceipt } from "./assistant-document-api";
+
+export type CatalogIdentity = { manufacturer: string; mpn: string; package: string };
+export type CatalogPart = { part_id: string; project_id: string; identity: CatalogIdentity; identity_sha256: string; head_revision_id: string; head_sha256: string; state: "reviewed" | "withdrawn"; version: number; review_count: number; stored_bytes: number; withdrawal_reserved_bytes: number; created_at: string; updated_at: string };
+export type CatalogRevision = { revision_id: string; part_id: string; project_id: string; reviewed_by_user_id: string; version: number; previous_revision_id: string | null; previous_sha256: string | null; state: "reviewed" | "withdrawn"; record_sha256: string; record_bytes: number; created_at: string };
+export type CatalogResponse = { part: CatalogPart; revision: CatalogRevision; is_current: boolean };
+export type CatalogPage = { parts: CatalogPart[]; next_cursor: string | null; limits: { part_reviews: number; record_bytes: number; user_storage_bytes: number; project_storage_bytes: number; user_parts: number; project_parts: number } };
+export type CatalogHistory = { part: CatalogPart; revisions: CatalogRevision[]; next_cursor: string | null };
+export type CatalogTextLocation = { method: "parsed_text"; page: number; section: string; text_sha256: string; offset: number; quote: string };
+export type CatalogLocation = CatalogTextLocation | { method: "pdf_visual_review"; page: number; section: string };
+export type CatalogCitation = { document_id: string; location: CatalogLocation };
+export type CatalogSource = { document_id: string; parse_id: string; receipt: DocumentReceipt; parser_sha256: string; parse_result_sha256: string; parsed_at: string; document_pages: number };
+export type CatalogSourceReference = { document_id: string; parse_id: string; pdf_sha256: string; document_revision: string; revision_evidence: CatalogLocation[] };
+export type CatalogCondition = { kind: "quantity"; key: string; relation: "eq" | "lt" | "le" | "gt" | "ge"; value: string; unit: string } | { kind: "text"; key: string; value: string };
+export type CatalogAttributeBase = { key: string; label: string; conditions_status: "complete" | "partial" | "unspecified" | "not_applicable"; conditions: CatalogCondition[]; citations: CatalogCitation[] };
+export type CatalogAttribute = CatalogAttributeBase & ({ kind: "quantity"; rating_kind: "guaranteed" | "absolute_maximum" | "recommended_operating" | "typical" | "nominal" | "informational"; bound: "minimum" | "maximum" | "typical" | "nominal" | "exact"; value: string; unit: string } | { kind: "text"; rating_kind: "informational"; value: string });
+export type CatalogMissing = { key: string; reason: "not_specified" | "not_reviewed" | "ambiguous" | "unreadable" | "not_applicable"; note: string };
+export type CatalogReviewContent = { identity: CatalogIdentity; sources: CatalogSourceReference[]; identity_evidence: CatalogCitation[]; attributes: CatalogAttribute[]; missing: CatalogMissing[]; review_note: string; source_reviewed: true };
+export type CatalogRecord = { schema: "component_spec/1"; revision_id: string; part_id: string; project_id: string; reviewed_by_user_id: string; created_at: string; version: number; previous_revision_id: string | null; previous_sha256: string | null; identity: CatalogIdentity; state: "reviewed" | "withdrawn"; review: { content: CatalogReviewContent; sources: CatalogSource[]; interpretation: "human_reviewed_source_claims"; units_version: "catalog_units/1" } | null; withdrawal_reason: string | null };
+export type CatalogSnapshot = { record: CatalogRecord; bytes: Uint8Array<ArrayBuffer>; metadata: CatalogResponse };
+export type WithdrawalIntent = { id: string; revision_id: string; reason: string };

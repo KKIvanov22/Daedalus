@@ -14,7 +14,7 @@ from pydantic import ValidationError
 from sqlalchemy.dialects import postgresql
 
 from server.assistant.spec_binding import bind_review, SpecBindingError, TextWindowProof
-from server.assistant.spec_models import BoundReview, BoundSource, CreateSpecReview, PartIdentity, QuantityAttribute, ReviewContent, SpecRevision, TextLocation
+from server.assistant.spec_models import BoundReview, BoundSource, CreateSpecReview, PartIdentity, QuantityAttribute, ReviewContent, SpecRevision, TextLocation, WithdrawSpecReview
 from server.assistant.spec_source_resolver import SqlSpecSourceResolver
 from server.assistant.spec_units import canonical_quantity, Unit, UNITS
 
@@ -80,6 +80,15 @@ class SpecUnitTests(unittest.TestCase):
 
 
 class SpecContractTests(unittest.TestCase):
+    def test_human_notes_preserve_paragraphs_without_allowing_hidden_controls(self):
+        reason = "Explicit withdrawal reason.\n\nA second paragraph with a source-review correction."
+        request = WithdrawSpecReview(client_request_id=uuid.uuid4(), expected_revision_id=uuid.uuid4(), reason=reason)
+        self.assertEqual(request.reason, reason)
+        self.assertEqual(ReviewContent.model_validate(content(review_note=reason)).review_note, reason)
+        for invalid in [" a", "a ", "a\x00b", "a\u200bb", "e\u0301"]:
+            with self.subTest(invalid=invalid), self.assertRaises(ValidationError):
+                WithdrawSpecReview(client_request_id=uuid.uuid4(), expected_revision_id=uuid.uuid4(), reason=invalid)
+
     def test_identity_has_no_implicit_alias_or_package_equivalence(self):
         identity = PartIdentity(**content()["identity"])
         for change in [{"mpn": "control-a"}, {"mpn": "CONTROL-A/B"}, {"package": "QA-4"}, {"manufacturer": "Explicit QA manufacturer"}]:

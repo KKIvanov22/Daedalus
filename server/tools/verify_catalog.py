@@ -30,21 +30,22 @@ from server.database import SessionLocal
 from server.models import ComponentCatalogDailyUsage, ComponentCatalogPart, ComponentSpecRevision, ComponentSpecSource, DatasheetJob, DatasheetParseJob
 
 
-def browser_check(root, fixture):
+def browser_check(root, fixture, *, library=False):
     allowed = {"PATH", "SYSTEMROOT", "WINDIR", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP", "HOME", "HOMEDRIVE", "HOMEPATH", "PROGRAMFILES", "PROGRAMFILES(X86)"}
     environment = {key: value for key, value in os.environ.items() if key.upper() in allowed}
-    report = root/"client/test-results/catalog-report.json"
-    environment.update(PCB_E2E_CATALOG=json.dumps(fixture), PLAYWRIGHT_JSON_OUTPUT_NAME=str(report))
+    name = "catalog-library" if library else "catalog"
+    report = root/f"client/test-results/{name}-report.json"
+    environment.update({"PCB_E2E_CATALOG_LIBRARY" if library else "PCB_E2E_CATALOG": json.dumps(fixture), "PLAYWRIGHT_JSON_OUTPUT_NAME": str(report)})
     node = shutil.which("node")
     assert node, "Node and Chrome are required for browser verification"
-    subprocess.run([node, "node_modules/@playwright/test/cli.js", "test", "e2e/assistant-catalog.spec.ts", "--workers=1", "--output=test-results/catalog-runtime", "--reporter=line,json"], cwd=root/"client", env=environment, check=True, timeout=180)
+    subprocess.run([node, "node_modules/@playwright/test/cli.js", "test", f"e2e/assistant-{name}.spec.ts", "--workers=1", f"--output=test-results/{name}-runtime", "--reporter=line,json"], cwd=root/"client", env=environment, check=True, timeout=210)
     data = json.loads(report.read_bytes())
     for suite in data["suites"]:
         for spec in suite["specs"]:
             for case in spec["tests"]:
                 for result in case["results"]:
                     for attachment in result.get("attachments", []):
-                        if attachment["name"] == "catalog-gateway":
+                        if attachment["name"] == ("catalog-library" if library else "catalog-gateway"):
                             return json.loads(base64.b64decode(attachment["body"])) if attachment.get("body") else json.loads(Path(attachment["path"]).read_bytes())
     raise AssertionError("Browser did not attach its actual catalog verification identity")
 
@@ -70,7 +71,9 @@ def main():
     parser.add_argument("--url", required=True)
     parser.add_argument("--case", required=True, type=Path)
     parser.add_argument("--alternate-mpn", required=True, help="Explicit alternate orderable MPN in the supplied identity/package source row")
-    parser.add_argument("--browser", action="store_true")
+    browser_mode = parser.add_mutually_exclusive_group()
+    browser_mode.add_argument("--browser", action="store_true")
+    browser_mode.add_argument("--browser-library", action="store_true")
     args = parser.parse_args()
     assert args.case.stat().st_size <= 131072
     case = json.loads(args.case.read_bytes())
@@ -283,7 +286,26 @@ def main():
         assert db.get(DatasheetParseJob, uuid.UUID(second_parse)) is None
         assert db.scalar(select(ComponentCatalogDailyUsage.reviews).where(ComponentCatalogDailyUsage.scope == "project", ComponentCatalogDailyUsage.scope_id == uuid.UUID(second_project))) == 1
         assert db.get(DatasheetJob, uuid.UUID(document_id)).receipt["status"] == "unparsed"
-    browser = browser_check(Path(__file__).resolve().parents[2], {"board_id": board_id, "project_id": project_id, "document_id": document_id, "part_id": pid, "content": content.model_dump(mode="json"), "email": email, "password": password}) if args.browser else None
+    if args.browser_library:
+        # Build a real multi-page review history through HTTP, respecting the
+        # production write limiter and its actual Retry-After response.
+        for number in range(max(0, 21-current["part"]["version"])):
+            body = request(uuid.UUID(current["revision"]["revision_id"]), content.model_copy(update={"review_note": f"Explicit source-backed UI history QA amendment {number+1}."}))
+            deadline = time.monotonic()+130
+            while True:
+                status, result, headers = api.request(path, body.model_dump(mode="json"), owner, expected=(201, 429), with_headers=True)
+                if status == 201:
+                    current = result; break
+                assert result["detail"] == "Catalog request limit exceeded", result["detail"]
+                delay = int(headers["retry-after"])
+                assert 0 < delay <= 60 and time.monotonic()+delay <= deadline
+                print(json.dumps({"catalog_rate_limit_wait_seconds": delay}), flush=True)
+                until = time.monotonic()+delay
+                while time.monotonic() < until:
+                    time.sleep(min(5, max(0, until-time.monotonic())))
+    fixture = {"board_id": board_id, "project_id": project_id, "document_id": document_id, "part_id": pid, "content": content.model_dump(mode="json"), "email": email, "password": password,
+        "oldest_revision_id": initial_id, "oldest_sha256": initial["revision"]["record_sha256"], "citation": content.attributes[0].citations[0].model_dump(mode="json") if content.attributes else content.identity_evidence[0].model_dump(mode="json")}
+    browser = browser_check(Path(__file__).resolve().parents[2], fixture, library=args.browser_library) if args.browser or args.browser_library else None
     print(json.dumps({"verification": "passed", "board_id": board_id, "project_id": project_id, "document_id": document_id, "parse_id": parse_id, "part_id": pid,
         "pinned_revision_id": rid, "pinned_record_sha256": first["revision"]["record_sha256"], "pinned_record_bytes": len(original), "final_version": part(pid)["version"], "browser": browser,
         "alternate_part_id": alternate["part"]["part_id"], "part_pagination_across_amendment": True, "source_claim_scope": "explicit identity and pin-count QA only", "inference_used": False}, indent=2))

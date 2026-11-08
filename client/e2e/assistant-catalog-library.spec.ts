@@ -1,0 +1,133 @@
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test } from "@playwright/test";
+
+type Fixture = { project_id: string; board_id: string; document_id: string; part_id: string; email: string; password: string; content: Record<string, unknown>; oldest_revision_id: string; oldest_sha256: string; citation: { location: { page: number; section: string; quote: string } } };
+const configured = process.env.PCB_E2E_CATALOG_LIBRARY;
+const fixture = configured ? JSON.parse(configured) as Fixture : null;
+
+test("catalog UI inspects immutable reviews and source proofs, rejects stale withdrawal and resolves lost delivery", async ({ page }) => {
+  test.skip(!fixture, "Run verify_catalog.py --browser-library with actual source-backed review history.");
+  test.setTimeout(150_000);
+  const origin = new URL(test.info().project.use.baseURL as string).origin;
+  expect((await page.request.post("/api/auth/login", { headers: { Origin: origin }, data: { email: fixture!.email, password: fixture!.password, cookie_consent: true } })).status()).toBe(200);
+  await page.goto(`/projects/${fixture!.project_id}/boards/${fixture!.board_id}`);
+  await expect(page.locator("canvas").first()).toBeVisible();
+  await page.getByRole("tab", { name: "Assistant", exact: true }).click();
+  const base = `/api/assistant/catalog/parts/${fixture!.part_id}`;
+  const initial = await (await page.request.get(base)).json();
+  const id = initial.head_revision_id as string;
+  await page.route(`**${base}/revisions/${id}/artifact`, async route => {
+    const actual = await route.fetch(); expect(actual.status()).toBe(200);
+    const body = await actual.body(); body[0] ^= 1;
+    // Only response delivery is altered. The stored record is unchanged.
+    await route.fulfill({ response: actual, body });
+  }, { times: 1 });
+  await page.getByRole("button", { name: "Catalog", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Project component catalog", exact: true });
+  await dialog.getByRole("button", { name: `Inspect catalog part ${fixture!.part_id}`, exact: true }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("The review does not match its saved SHA-256.");
+  await expect(dialog.getByRole("heading", { name: `Review version ${initial.version}`, exact: true })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Reload review snapshot", exact: true }).click();
+  await expect(dialog.getByRole("heading", { name: `Review version ${initial.version}`, exact: true })).toBeFocused();
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  const recordDownload = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Download review record", exact: true }).click();
+  const reviewFile = await recordDownload;
+  expect(reviewFile.suggestedFilename()).toBe(`component-spec-${id}.json`);
+  const raw = await readFile((await reviewFile.path())!);
+  expect(createHash("sha256").update(raw).digest("hex")).toBe(initial.head_sha256);
+  const record = JSON.parse(raw.toString("utf-8"));
+  expect(record.review.content.identity).toEqual(initial.identity);
+  const pdfDownload = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Download pinned PDF", exact: true }).click();
+  const pdfFile = await pdfDownload;
+  const pdf = await readFile((await pdfFile.path())!);
+  expect(createHash("sha256").update(pdf).digest("hex")).toBe(record.review.sources[0].receipt.sha256);
+  const where = fixture!.citation.location;
+  const citation = dialog.locator("details.pcb-catalog-citation").filter({ has: page.getByText(`Page ${where.page} · ${where.section}`, { exact: true }) }).first();
+  await citation.locator("summary").click();
+  await citation.getByRole("button", { name: "Inspect cited text", exact: true }).click();
+  const pre = citation.getByLabel(`Source text page ${where.page}`, { exact: true });
+  await expect(pre).toBeFocused();
+  expect((await pre.textContent())!.startsWith(where.quote)).toBe(true);
+  expect(await pre.locator("mark").textContent()).toBe(where.quote);
+  await page.screenshot({ path: test.info().outputPath("catalog-source-desktop.png") });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await pre.evaluate(node => node.scrollIntoView({ block: "start" }));
+  expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth+1)).toBe(true);
+  expect((await new AxeBuilder({ page }).include('[aria-labelledby="catalog-library-heading"]').analyze()).violations).toEqual([]);
+  await page.screenshot({ path: test.info().outputPath("catalog-source-mobile.png") });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await dialog.getByRole("button", { name: "Show review history", exact: true }).click();
+  await dialog.getByRole("button", { name: "Older reviews", exact: true }).click();
+  await dialog.getByRole("button", { name: `Inspect review ${fixture!.oldest_revision_id}`, exact: true }).click();
+  await expect(dialog.getByRole("heading", { name: "Review version 1", exact: true })).toBeFocused();
+  await expect(dialog.getByText("Historical review selected.", { exact: false })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Withdraw current review", exact: true })).toHaveCount(0);
+  const oldDownload = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Download review record", exact: true }).click();
+  const historical = await oldDownload;
+  expect(createHash("sha256").update(await readFile((await historical.path())!)).digest("hex")).toBe(fixture!.oldest_sha256);
+  await dialog.getByRole("button", { name: "Inspect current record", exact: true }).click();
+  await expect(dialog.getByRole("heading", { name: `Review version ${initial.version}`, exact: true })).toBeFocused();
+
+  // Hold actual part-read delivery while another real review commits, so
+  // optimistic concurrency is exercised rather than fabricated metadata.
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route(`**${base}`, async route => {
+    const actual = await route.fetch(); expect(actual.status()).toBe(200);
+    await gate; await route.fulfill({ response: actual }).catch(() => undefined);
+  });
+  let freshId = "", freshVersion = 0;
+  try {
+    await dialog.getByRole("textbox", { name: "Withdrawal reason", exact: true }).fill("Stale withdrawal UI control.");
+    const changed = await page.request.post(`/api/assistant/boards/${fixture!.board_id}/catalog/reviews`, { headers: { Origin: origin }, data: { client_request_id: crypto.randomUUID(), expected_revision_id: id, content: { ...fixture!.content, review_note: "Explicit external amendment for stale-withdrawal UI QA." } } });
+    expect(changed.status()).toBe(201);
+    const actual = await changed.json(); freshId = actual.revision.revision_id; freshVersion = actual.revision.version;
+    await dialog.getByRole("button", { name: "Withdraw current review", exact: true }).click();
+    await expect(dialog.getByRole("alert")).toContainText("current");
+  } finally { release(); await page.unroute(`**${base}`); }
+  await expect(dialog.getByText("Historical review selected.", { exact: false })).toBeVisible();
+  await dialog.getByRole("button", { name: "Inspect current record", exact: true }).click();
+  await expect(dialog.getByRole("heading", { name: `Review version ${freshVersion}`, exact: true })).toBeFocused();
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  const reason = "Explicit UI QA withdrawal.\n\nSource claims are being retracted through the catalog.";
+  await dialog.getByRole("textbox", { name: "Withdrawal reason", exact: true }).fill(reason);
+  let committed = "", intent = "";
+  await page.route(`**${base}/withdraw`, async route => {
+    const actual = await route.fetch(); expect(actual.status()).toBe(201);
+    const body = await actual.json(); committed = body.revision.revision_id;
+    intent = route.request().postDataJSON().client_request_id;
+    expect(route.request().postDataJSON().expected_revision_id).toBe(freshId);
+    await route.abort("failed");
+  }, { times: 1 });
+  await dialog.getByRole("button", { name: "Withdraw current review", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  expect(committed).toBeTruthy();
+  await dialog.getByRole("button", { name: "Close component catalog", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Catalog", exact: true })).toBeFocused();
+  await page.getByRole("button", { name: "Catalog", exact: true }).click();
+  await expect(dialog.getByRole("textbox", { name: "Withdrawal reason", exact: true })).toHaveValue(reason);
+  const retried = page.waitForResponse(response => response.url().endsWith(`/catalog/parts/${fixture!.part_id}/withdraw`) && response.request().method() === "POST");
+  await dialog.getByRole("button", { name: "Check saved withdrawal", exact: true }).click();
+  const response = await retried;
+  expect(response.status()).toBe(201);
+  expect(response.request().postDataJSON().client_request_id).toBe(intent);
+  expect((await response.json()).revision.revision_id).toBe(committed);
+  await expect(dialog.getByRole("status")).toContainText("Withdrawal recorded as version");
+  await expect(dialog.getByRole("heading", { name: "Part inspection", exact: true })).toBeFocused();
+  await expect(dialog.getByRole("status")).toBeInViewport();
+  await expect(dialog.getByRole("heading", { name: "Withdrawal reason", exact: true })).toBeVisible();
+  expect(await dialog.getByText(reason, { exact: true }).textContent()).toBe(reason);
+  expect((await new AxeBuilder({ page }).include('[aria-labelledby="catalog-library-heading"]').analyze()).violations).toEqual([]);
+  await page.screenshot({ path: test.info().outputPath("catalog-withdrawal-desktop.png") });
+  await page.reload(); await expect(page.locator("canvas").first()).toBeVisible();
+  await page.getByRole("tab", { name: "Assistant", exact: true }).click();
+  await page.getByRole("button", { name: "Catalog", exact: true }).click();
+  await dialog.getByRole("button", { name: `Inspect catalog part ${fixture!.part_id}`, exact: true }).click();
+  await expect(dialog.getByRole("heading", { name: "Withdrawal reason", exact: true })).toBeVisible();
+  await test.info().attach("catalog-library", { body: JSON.stringify({ part_id: fixture!.part_id, initial_revision_id: id, historical_revision_id: fixture!.oldest_revision_id, external_revision_id: freshId, withdrawal_id: committed, lost_delivery_reused_intent: true, source_pdf_sha256: record.review.sources[0].receipt.sha256, source_page: where.page, inference_used: false }), contentType: "application/json" });
+});
