@@ -10,6 +10,8 @@ from server.assistant.catalog_config import CatalogSettings
 from server.assistant.catalog_store import CatalogStore, part_payload, revision_payload
 from server.assistant.catalog_review_check import ReviewCheckRequest, ReviewCheckResult, check_review, review_options
 from server.assistant.catalog_lookup import SpecLookupRequest, SpecLookupResult, lookup_specs
+from server.assistant.catalog_search import CatalogSearchRequest, CatalogSearchResult, search_catalog
+from server.core.config import settings
 from server.assistant.spec_models import CreateSpecReview, WithdrawSpecReview
 from server.models import ComponentCatalogPart, ComponentSpecRevision
 from server.services.rate_limit_service import RateLimitExceeded
@@ -67,6 +69,12 @@ def list_parts(board_id: uuid.UUID, user: CurrentUser, db: DbSession, limiter: R
 def lookup_catalog(board_id: uuid.UUID, body: SpecLookupRequest, user: CurrentUser, db: DbSession, limiter: RateLimiterDependency):
     rate(limiter, user.user_id)
     return lookup_specs(CatalogStore(db, config), board_id, user.user_id, body)
+
+
+@router.post("/boards/{board_id}/catalog/search", response_model=CatalogSearchResult)
+def search_catalog_parts(board_id: uuid.UUID, body: CatalogSearchRequest, user: CurrentUser, db: DbSession, limiter: RateLimiterDependency):
+    rate(limiter, user.user_id)
+    return search_catalog(CatalogStore(db, config), board_id, user.user_id, body, settings.jwt_secret_key)
 
 
 @router.get("/catalog/parts/{part_id}")

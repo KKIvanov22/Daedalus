@@ -77,6 +77,7 @@ def main():
     browser_mode.add_argument("--browser", action="store_true")
     browser_mode.add_argument("--browser-library", action="store_true")
     browser_mode.add_argument("--browser-lookup", action="store_true")
+    browser_mode.add_argument("--browser-lookup-only", action="store_true", help="Fresh real source/catalog/lookup/search browser workflow without repeating the separate native catalog fault matrix")
     browser_mode.add_argument("--browser-authoring", action="store_true")
     browser_mode.add_argument("--browser-authoring-only", action="store_true", help="Fresh real source/archive/parser/form workflow without repeating the separate native catalog fault matrix")
     args = parser.parse_args()
@@ -120,6 +121,34 @@ def main():
         _, _, extra_document, extra_parse, extra_values = source_fixture(existing=(project,board))
         return {"project_id":project,"board_id":board,"document_id":document,"parse_id":parsed,"part_id":"","content":values.model_dump(mode="json"),
             "second_document_id":extra_document,"second_parse_id":extra_parse,"second_content":extra_values.model_dump(mode="json"),"email":email,"password":password}
+
+    def package_label_review(values):
+        variant = values.model_dump(mode="json")
+        variant["identity"]["package"] = case["lookup_package_label"]
+        variant["attributes"] = []
+        variant["missing"] = [{"key":key,"reason":"not_reviewed","note":"Explicit exact publisher package-code-label ambiguity control; no attribute values were inherited."} for key in sorted({item.key for item in [*values.attributes,*values.missing]})]
+        variant["review_note"] = "Explicit exact-label ambiguity QA using the publisher's package code. No package equivalence or distinct physical product is inferred; only identity evidence was reviewed."
+        return ReviewContent.model_validate(variant)
+
+    if args.browser_lookup_only:
+        project, board, document, parsed, values = source_fixture()
+        path = f"/assistant/boards/{board}/catalog/reviews"
+        def publish(values):
+            return api.request(path,CreateSpecReview(client_request_id=uuid.uuid4(),expected_revision_id=None,content=values).model_dump(mode="json"),owner,201)
+        first = publish(values)
+        with SessionLocal() as db:
+            alternate_values, _ = compile_identity_variant(db,db.get(DatasheetParseJob,uuid.UUID(parsed)),case,args.alternate_mpn)
+        alternate = publish(alternate_values)
+        labelled = publish(package_label_review(values))
+        fixture={"project_id":project,"board_id":board,"document_id":document,"part_id":first["part"]["part_id"],"variant_part_id":labelled["part"]["part_id"],"content":values.model_dump(mode="json"),"quantity":case["lookup_quantity_case"],"text_case":case.get("lookup_text_case"),"email":email,"password":password}
+        result=browser_check(Path(__file__).resolve().parents[2],fixture,lookup=True)
+        lookup_path=f"/assistant/boards/{board}/catalog/lookup"
+        current=api.request(lookup_path,{"selector":{"kind":"part","part_id":first["part"]["part_id"]}},owner)
+        historical=api.request(lookup_path,{"selector":{"kind":"part","part_id":first["part"]["part_id"],"revision_id":first["revision"]["revision_id"]}},owner)
+        assert current["status"] == "withdrawn" and not current["attributes"] and current["provenance"] is None
+        assert historical["status"] == "matched" and not historical["is_current"] and historical["record"]["sha256"] == first["revision"]["record_sha256"] and historical["current_head"]["state"] == "withdrawn"
+        print(json.dumps({"verification":"passed","native_catalog_fault_matrix":"not_repeated","project_id":project,"board_id":board,"document_id":document,"parse_id":parsed,"part_id":first["part"]["part_id"],"alternate_part_id":alternate["part"]["part_id"],"browser":result,"current_withdrawal_and_historical_pin":"passed","inference_used":False},indent=2))
+        return
 
     if args.browser_authoring_only:
         result = browser_check(Path(__file__).resolve().parents[2], authoring_fixture(), authoring=True)
@@ -369,12 +398,7 @@ def main():
         quantity = case["lookup_quantity_case"]
         package_label = case["lookup_package_label"]
         assert package_label != content.identity.package and any(package_label in item.location.quote for item in content.identity_evidence if item.location.method == "parsed_text")
-        variant = content.model_dump(mode="json")
-        variant["identity"]["package"] = package_label
-        variant["attributes"] = []
-        variant["missing"] = [{"key":key,"reason":"not_reviewed","note":"Explicit exact publisher package-code-label ambiguity control; no attribute values were inherited."} for key in sorted({item.key for item in [*content.attributes,*content.missing]})]
-        variant["review_note"] = "Explicit exact-label ambiguity QA using the publisher's package code. No package equivalence or distinct physical product is inferred; only identity evidence was reviewed."
-        labelled = submit(request(values=ReviewContent.model_validate(variant)))
+        labelled = submit(request(values=package_label_review(content)))
         lookup_path = f"/assistant/boards/{board_id}/catalog/lookup"
         selector = {"kind":"mpn","mpn":content.identity.mpn}
         exact = {**selector,"manufacturer":content.identity.manufacturer,"package":content.identity.package}
@@ -424,16 +448,66 @@ def main():
                 event.remove(connection,"before_cursor_execute",observe_lookup)
             assert native_lookup.record.revision_id == uuid.UUID(current["revision"]["revision_id"])
             assert statements and all(statement.lstrip().upper().startswith("SELECT") and "FOR UPDATE" not in statement.upper() for statement in statements)
-        lookup_proof = {"record_sha256":result["record"]["sha256"],"selection_read_only":True,"ambiguity_did_not_select":True,"candidate_pagination_across_amendment":True,"variant_part_id":labelled["part"]["part_id"]}
+        search_path = f"/assistant/boards/{board_id}/catalog/search"
+        constraint = {"kind":"quantity","key":quantity["key"],"rating_kind":"informational","bound":"exact","condition_scope":{"status":"unspecified","conditions":[]},"relation":"ge","value":quantity["expected_value"],"unit":quantity["target_unit"]}
+        search_query = {"manufacturer":content.identity.manufacturer,"mpn_contains":content.identity.mpn,"constraints":[constraint],"limit":1}
+        def search(body, *, token=owner, expected=200):
+            return api.request(search_path,body,token,expected)
+        search(search_query,token=foreign,expected=404);search(search_query,token=None,expected=401)
+        search({**search_query,"constraints":[{key:value for key,value in constraint.items() if key != "condition_scope"}]},expected=422)
+        scan = search(search_query)
+        assert scan["scanned"] == 1 and not scan["complete"] and scan["next_cursor"]
+        assert scan["candidates"][0]["head"]["part_id"] == labelled["part"]["part_id"] and scan["candidates"][0]["status"] == "unknown"
+        search({**search_query,"cursor":scan["next_cursor"],"limit":2},expected=400)
+        search({**search_query,"cursor":scan["next_cursor"]+"tampered"},expected=400)
+        ids, pages = [], 0
+        while True:
+            ids.extend(item["head"]["part_id"] for item in scan["candidates"]);pages += 1
+            if scan["complete"]: break
+            scan = search({**search_query,"cursor":scan["next_cursor"]})
+            assert pages < 10
+        assert len(ids) == len(set(ids)) == 3 and set(ids) == {pid,labelled["part"]["part_id"],alternate["part"]["part_id"]}
+        qualified_search = {**search_query,"package":content.identity.package,"mpn_contains":None,"limit":5}
+        scan = search(qualified_search)
+        own = next(item for item in scan["candidates"] if item["head"]["part_id"] == pid)
+        assert own["status"] == "met" and own["checks"][0]["observation"]["value"] == next(item.value for item in content.attributes if item.key == quantity["key"])
+        strict = {**constraint,"relation":"gt"}
+        scan = search({**qualified_search,"constraints":[strict,{**constraint,"rating_kind":"guaranteed","bound":"maximum"}]})
+        own = next(item for item in scan["candidates"] if item["head"]["part_id"] == pid)
+        assert own["status"] == "not_met" and [item["status"] for item in own["checks"]] == ["not_met","unknown"]
+        assert search({**search_query,"mpn_contains":"%"})["candidates"] == []
+        assert search({**search_query,"mpn_contains":content.identity.mpn.lower()})["candidates"] == []
+        if text_case := case.get("lookup_text_case"):
+            text_predicate = {"kind":"text","key":text_case["key"],"rating_kind":"informational","condition_scope":{"status":"complete","conditions":[{"kind":"text","key":text_case["condition_key"],"value":text_case["condition_value"]}]},"relation":"eq","value":text_case["value"]}
+            text_scan = search({**qualified_search,"constraints":[text_predicate]})
+            own = next(item for item in text_scan["candidates"] if item["head"]["part_id"] == pid)
+            assert own["status"] == "met" and own["checks"][0]["observation"]["kind"] == "text" and own["checks"][0]["observation"]["canonical"] is None
+            text_scan = search({**qualified_search,"constraints":[{**text_predicate,"relation":"ne"}]})
+            assert next(item for item in text_scan["candidates"] if item["head"]["part_id"] == pid)["status"] == "not_met"
+        assert catalog_stats() == before_lookup
+        from server.assistant.catalog_search import CatalogSearchRequest, search_catalog
+        from server.core.config import settings as qa_settings
+        with SessionLocal() as db:
+            statements = []
+            connection = db.connection();event.listen(connection,"before_cursor_execute",observe_lookup)
+            try:
+                native_search = search_catalog(CatalogStore(db),uuid.UUID(board_id),uid,CatalogSearchRequest(**qualified_search),qa_settings.jwt_secret_key)
+            finally:
+                event.remove(connection,"before_cursor_execute",observe_lookup)
+            assert native_search.scanned and statements and all(statement.lstrip().upper().startswith("SELECT") and "FOR UPDATE" not in statement.upper() for statement in statements)
+        lookup_proof = {"record_sha256":result["record"]["sha256"],"selection_read_only":True,"ambiguity_did_not_select":True,"candidate_pagination_across_amendment":True,"search_source_predicates":True,"search_signed_pagination":True,"variant_part_id":labelled["part"]["part_id"]}
     fixture = {"board_id": board_id, "project_id": project_id, "document_id": document_id, "part_id": pid, "content": content.model_dump(mode="json"), "email": email, "password": password,
         "oldest_revision_id": initial_id, "oldest_sha256": initial["revision"]["record_sha256"], "citation": content.attributes[0].citations[0].model_dump(mode="json") if content.attributes else content.identity_evidence[0].model_dump(mode="json")}
     if args.browser_lookup:
-        fixture.update(variant_part_id=labelled["part"]["part_id"],quantity=case["lookup_quantity_case"])
+        fixture.update(variant_part_id=labelled["part"]["part_id"],quantity=case["lookup_quantity_case"],text_case=case.get("lookup_text_case"))
     if args.browser_authoring:
         fixture.update(authoring_fixture())
     browser = browser_check(Path(__file__).resolve().parents[2], fixture, library=args.browser_library, authoring=args.browser_authoring, lookup=args.browser_lookup) if args.browser or args.browser_library or args.browser_authoring or args.browser_lookup else None
     if args.browser_lookup:
         withdrawn_lookup = lookup(query)
+        scan = search(qualified_search)
+        own = next(item for item in scan["candidates"] if item["head"]["part_id"] == pid)
+        assert own["status"] == "unknown" and own["checks"][0]["reason"] == "withdrawn" and own["checks"][0]["observation"] is None
         assert withdrawn_lookup["status"] == "withdrawn" and not withdrawn_lookup["attributes"] and withdrawn_lookup["provenance"] is None
         pinned = lookup({"selector":{"kind":"part","part_id":pid,"revision_id":rid},"field_filter":filters})
         assert pinned["status"] == "matched" and not pinned["is_current"] and pinned["current_head"]["state"] == "withdrawn"

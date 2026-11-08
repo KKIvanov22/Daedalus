@@ -1,0 +1,458 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daedalus.local/schemas/component_catalog_search_request/1",
+  "$defs": {
+    "ConditionFilter": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "complete",
+            "partial",
+            "unspecified",
+            "not_applicable"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "conditions": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "quantity": "#/$defs/QuantityCondition",
+                "text": "#/$defs/TextCondition"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/QuantityCondition"
+              },
+              {
+                "$ref": "#/$defs/TextCondition"
+              }
+            ]
+          },
+          "maxItems": 16,
+          "title": "Conditions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "status",
+        "conditions"
+      ],
+      "title": "ConditionFilter",
+      "type": "object"
+    },
+    "QuantityCondition": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "quantity",
+          "title": "Kind",
+          "type": "string"
+        },
+        "key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "relation": {
+          "enum": [
+            "eq",
+            "le",
+            "lt",
+            "ge",
+            "gt"
+          ],
+          "title": "Relation",
+          "type": "string"
+        },
+        "value": {
+          "maxLength": 38,
+          "pattern": "^-?(?:0|[1-9][0-9]{0,17})(?:\\.[0-9]{1,18})?$",
+          "title": "Value",
+          "type": "string"
+        },
+        "unit": {
+          "enum": [
+            "1",
+            "%",
+            "V",
+            "uV",
+            "mV",
+            "kV",
+            "A",
+            "pA",
+            "nA",
+            "uA",
+            "mA",
+            "W",
+            "uW",
+            "mW",
+            "kW",
+            "Ohm",
+            "uOhm",
+            "mOhm",
+            "kOhm",
+            "MOhm",
+            "F",
+            "pF",
+            "nF",
+            "uF",
+            "mF",
+            "H",
+            "nH",
+            "uH",
+            "mH",
+            "Hz",
+            "kHz",
+            "MHz",
+            "GHz",
+            "s",
+            "ps",
+            "ns",
+            "us",
+            "ms",
+            "m",
+            "nm",
+            "um",
+            "mm",
+            "cm",
+            "K",
+            "degC",
+            "delta_K",
+            "delta_degC",
+            "K/W",
+            "degC/W",
+            "J",
+            "nJ",
+            "uJ",
+            "mJ",
+            "C",
+            "pC",
+            "nC",
+            "uC",
+            "mC",
+            "dB"
+          ],
+          "title": "Unit",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "key",
+        "relation",
+        "value",
+        "unit"
+      ],
+      "title": "QuantityCondition",
+      "type": "object"
+    },
+    "QuantityConstraint": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "rating_kind": {
+          "enum": [
+            "guaranteed",
+            "absolute_maximum",
+            "recommended_operating",
+            "typical",
+            "nominal",
+            "informational"
+          ],
+          "title": "Rating Kind",
+          "type": "string"
+        },
+        "condition_scope": {
+          "$ref": "#/$defs/ConditionFilter"
+        },
+        "kind": {
+          "const": "quantity",
+          "title": "Kind",
+          "type": "string"
+        },
+        "bound": {
+          "enum": [
+            "minimum",
+            "maximum",
+            "typical",
+            "nominal",
+            "exact"
+          ],
+          "title": "Bound",
+          "type": "string"
+        },
+        "relation": {
+          "enum": [
+            "eq",
+            "le",
+            "lt",
+            "ge",
+            "gt"
+          ],
+          "title": "Relation",
+          "type": "string"
+        },
+        "value": {
+          "maxLength": 38,
+          "pattern": "^-?(?:0|[1-9][0-9]{0,17})(?:\\.[0-9]{1,18})?$",
+          "title": "Value",
+          "type": "string"
+        },
+        "unit": {
+          "enum": [
+            "1",
+            "%",
+            "V",
+            "uV",
+            "mV",
+            "kV",
+            "A",
+            "pA",
+            "nA",
+            "uA",
+            "mA",
+            "W",
+            "uW",
+            "mW",
+            "kW",
+            "Ohm",
+            "uOhm",
+            "mOhm",
+            "kOhm",
+            "MOhm",
+            "F",
+            "pF",
+            "nF",
+            "uF",
+            "mF",
+            "H",
+            "nH",
+            "uH",
+            "mH",
+            "Hz",
+            "kHz",
+            "MHz",
+            "GHz",
+            "s",
+            "ps",
+            "ns",
+            "us",
+            "ms",
+            "m",
+            "nm",
+            "um",
+            "mm",
+            "cm",
+            "K",
+            "degC",
+            "delta_K",
+            "delta_degC",
+            "K/W",
+            "degC/W",
+            "J",
+            "nJ",
+            "uJ",
+            "mJ",
+            "C",
+            "pC",
+            "nC",
+            "uC",
+            "mC",
+            "dB"
+          ],
+          "title": "Unit",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "rating_kind",
+        "condition_scope",
+        "kind",
+        "bound",
+        "relation",
+        "value",
+        "unit"
+      ],
+      "title": "QuantityConstraint",
+      "type": "object"
+    },
+    "TextCondition": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "text",
+          "title": "Kind",
+          "type": "string"
+        },
+        "key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "value": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "key",
+        "value"
+      ],
+      "title": "TextCondition",
+      "type": "object"
+    },
+    "TextConstraint": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "rating_kind": {
+          "const": "informational",
+          "title": "Rating Kind",
+          "type": "string"
+        },
+        "condition_scope": {
+          "$ref": "#/$defs/ConditionFilter"
+        },
+        "kind": {
+          "const": "text",
+          "title": "Kind",
+          "type": "string"
+        },
+        "relation": {
+          "enum": [
+            "eq",
+            "ne"
+          ],
+          "title": "Relation",
+          "type": "string"
+        },
+        "value": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "rating_kind",
+        "condition_scope",
+        "kind",
+        "relation",
+        "value"
+      ],
+      "title": "TextConstraint",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "manufacturer": {
+      "anyOf": [
+        {
+          "maxLength": 160,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Manufacturer"
+    },
+    "package": {
+      "anyOf": [
+        {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Package"
+    },
+    "mpn_contains": {
+      "anyOf": [
+        {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Mpn Contains"
+    },
+    "constraints": {
+      "items": {
+        "discriminator": {
+          "mapping": {
+            "quantity": "#/$defs/QuantityConstraint",
+            "text": "#/$defs/TextConstraint"
+          },
+          "propertyName": "kind"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/QuantityConstraint"
+          },
+          {
+            "$ref": "#/$defs/TextConstraint"
+          }
+        ]
+      },
+      "maxItems": 8,
+      "minItems": 1,
+      "title": "Constraints",
+      "type": "array"
+    },
+    "limit": {
+      "default": 5,
+      "maximum": 10,
+      "minimum": 1,
+      "title": "Limit",
+      "type": "integer"
+    },
+    "cursor": {
+      "anyOf": [
+        {
+          "maxLength": 2048,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Cursor"
+    }
+  },
+  "required": [
+    "constraints"
+  ],
+  "title": "CatalogSearchRequest",
+  "type": "object"
+}

@@ -76,6 +76,24 @@
       "citations": [
         "output_range_feature"
       ]
+    },
+    {
+      "kind": "text",
+      "key": "package_label_in_ordering_row",
+      "label": "Literal package label in ordering row",
+      "rating_kind": "informational",
+      "value": "TO-220 (KCS)",
+      "conditions_status": "complete",
+      "conditions": [
+        {
+          "kind": "text",
+          "key": "orderable_mpn",
+          "value": "LM317KCS"
+        }
+      ],
+      "citations": [
+        "ordering_row"
+      ]
     }
   ],
   "missing": [
@@ -85,7 +103,7 @@
       "note": "Junction-temperature ratings were not reviewed in this explicit lookup QA case."
     }
   ],
-  "review_note": "Explicit lookup QA: identity, package pin count and the lower endpoint printed in the feature output-range statement only. The feature endpoint is informational with unspecified conditions, not a guaranteed, recommended or absolute-maximum limit. No board applicability or engineering certification.",
+  "review_note": "Explicit lookup/search QA: identity, package pin count, literal ordering-row package label and the lower endpoint printed in the feature output-range statement only. The feature endpoint is informational with unspecified conditions, not a guaranteed, recommended or absolute-maximum limit. No board applicability or engineering certification.",
   "source_reviewed": true,
   "lookup_package_label": "KCS",
   "lookup_quantity_case": {
@@ -93,5 +111,11 @@
     "target_unit": "mV",
     "expected_value": "1250"
   },
-  "lookup_incompatible_target": "V"
+  "lookup_incompatible_target": "V",
+  "lookup_text_case": {
+    "key": "package_label_in_ordering_row",
+    "value": "TO-220 (KCS)",
+    "condition_key": "orderable_mpn",
+    "condition_value": "LM317KCS"
+  }
 }
