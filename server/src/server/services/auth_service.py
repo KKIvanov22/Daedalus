@@ -1,11 +1,11 @@
 """Authentication use cases and refresh-token lifecycle."""
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from server.core.config import settings
-from server.models import User
+from server.models import User, CatalogSubmission
 from server.schemas.auth import LoginRequest, RegisterRequest, TokenResponse
 from server.schemas.user import UserResponse
 from server.services.token_service import TokenService
@@ -61,7 +61,12 @@ class AuthService:
         return self._issue_tokens(user, refresh_token=next_token)
 
     def logout(self, refresh_token: str) -> None:
-        self.sessions.revoke(refresh_token)
+        user_id=self.sessions.revoke(refresh_token)
+        if user_id is not None:
+            # Match catalog admission/execution lock order before erasing bodies.
+            self.db.scalar(select(User.user_id).where(User.user_id==user_id).with_for_update())
+            self.db.execute(delete(CatalogSubmission).where(CatalogSubmission.owner_user_id==user_id))
+            self.db.commit()
 
     def _issue_tokens(self, user: User, refresh_token: str | None = None) -> TokenResponse:
         return TokenResponse(

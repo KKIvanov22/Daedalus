@@ -592,6 +592,27 @@ class DatasheetParseDailyUsage(Base):
     requests: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
 
 
+class CatalogSubmission(Base):
+    __tablename__ = "catalog_submissions"
+    __table_args__ = (
+        CheckConstraint("payload_bytes = octet_length(payload_json) AND payload_bytes BETWEEN 1 AND 131072", name="ck_catalog_submission_size"),
+        CheckConstraint("payload_sha256 = encode(pg_catalog.sha256(convert_to(payload_json, 'UTF8')), 'hex')", name="ck_catalog_submission_hash"),
+        CheckConstraint("expires_at > created_at", name="ck_catalog_submission_expiry"),
+        Index("ix_catalog_submission_board", "board_id", "created_at", "client_request_id"),
+        Index("ix_catalog_submission_expiry", "expires_at"),
+        Index("ix_catalog_submission_project", "project_id"),
+    )
+    owner_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), primary_key=True)
+    client_request_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("projects.project_id", ondelete="CASCADE"), nullable=False)
+    board_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("pcb_boards.board_id", ondelete="CASCADE"), nullable=False)
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False, deferred=True)
+    payload_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    payload_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class ComponentCatalogPart(Base):
     __tablename__ = "component_catalog_parts"
     __table_args__ = (

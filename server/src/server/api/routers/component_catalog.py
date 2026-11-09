@@ -12,6 +12,7 @@ from server.assistant.catalog_review_check import ReviewCheckRequest, ReviewChec
 from server.assistant.catalog_lookup import SpecLookupRequest, SpecLookupResult, lookup_specs, ExactPartText, exact_catalog_text
 from server.assistant.catalog_search import CatalogSearchRequest, CatalogSearchResult, search_catalog
 from server.assistant.catalog_compare import CatalogComparisonRequest, CatalogComparisonResult, compare_specs
+from server.assistant.catalog_submissions import SubmissionInput, SubmissionReceipt, SubmissionStore, SubmissionDetail, SubmissionPage, SubmissionDismissed, CommandResult
 from server.core.config import settings
 from server.assistant.spec_models import CreateSpecReview, WithdrawSpecReview
 from server.models import ComponentCatalogPart, ComponentSpecRevision
@@ -32,6 +33,37 @@ def rate(limiter, user_id, *, write=False):
 def create_review(board_id: uuid.UUID, body: CreateSpecReview, user: CurrentUser, db: DbSession, limiter: RateLimiterDependency):
     rate(limiter, user.user_id, write=True)
     return CatalogStore(db, config).review(board_id, user.user_id, body)
+
+
+@router.post("/boards/{board_id}/catalog/submissions", status_code=201, response_model=SubmissionDetail)
+def prepare_submission(board_id: uuid.UUID, body: SubmissionInput, user: CurrentUser, db: DbSession, limiter: RateLimiterDependency):
+    rate(limiter,user.user_id,write=True)
+    return SubmissionStore(db).prepare(board_id,user.user_id,body)
+
+
+@router.get("/boards/{board_id}/catalog/submissions", response_model=SubmissionPage)
+def list_submissions(board_id: uuid.UUID, user: CurrentUser, db: DbSession, limiter: RateLimiterDependency, before: uuid.UUID | None = None):
+    rate(limiter,user.user_id)
+    return SubmissionStore(db).page(board_id,user.user_id,before)
+
+
+@router.get("/boards/{board_id}/catalog/submissions/{request_id}", response_model=SubmissionDetail)
+def read_submission(board_id: uuid.UUID, request_id: uuid.UUID, user: CurrentUser, db: DbSession, limiter: RateLimiterDependency):
+    rate(limiter,user.user_id)
+    store=SubmissionStore(db)
+    return store.payload(store.owned(board_id,user.user_id,request_id),True)
+
+
+@router.post("/boards/{board_id}/catalog/submissions/{request_id}/execute", response_model=CommandResult)
+def execute_submission(board_id: uuid.UUID, request_id: uuid.UUID, body: SubmissionReceipt, user: CurrentUser, db: DbSession, limiter: RateLimiterDependency):
+    rate(limiter,user.user_id,write=True)
+    return SubmissionStore(db).execute(board_id,user.user_id,request_id,body)
+
+
+@router.post("/boards/{board_id}/catalog/submissions/{request_id}/dismiss", response_model=SubmissionDismissed)
+def dismiss_submission(board_id: uuid.UUID, request_id: uuid.UUID, body: SubmissionReceipt, user: CurrentUser, db: DbSession, limiter: RateLimiterDependency):
+    rate(limiter,user.user_id,write=True)
+    return SubmissionStore(db).dismiss(board_id,user.user_id,request_id,body)
 
 
 @router.get("/boards/{board_id}/catalog/review-options")

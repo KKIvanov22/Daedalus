@@ -97,11 +97,12 @@ test("catalog UI inspects immutable reviews and source proofs, rejects stale wit
   const reason = "Explicit UI QA withdrawal.\n\nSource claims are being retracted through the catalog.";
   await dialog.getByRole("textbox", { name: "Withdrawal reason", exact: true }).fill(reason);
   let committed = "", intent = "";
-  await page.route(`**${base}/withdraw`, async route => {
-    const actual = await route.fetch(); expect(actual.status()).toBe(201);
+  await page.route(`**/api/assistant/boards/${fixture!.board_id}/catalog/submissions/*/execute`, async route => {
+    const actual = await route.fetch(); expect(actual.status()).toBe(200);
     const body = await actual.json(); committed = body.revision.revision_id;
-    intent = route.request().postDataJSON().client_request_id;
-    expect(route.request().postDataJSON().expected_revision_id).toBe(freshId);
+    const saved=JSON.parse((await (await page.request.get(route.request().url().replace(/\/execute$/,""))).json()).input_json);
+    intent = saved.body.client_request_id;
+    expect(saved.body.expected_revision_id).toBe(freshId);
     await route.abort("failed");
   }, { times: 1 });
   await dialog.getByRole("button", { name: "Withdraw current review", exact: true }).click();
@@ -111,12 +112,12 @@ test("catalog UI inspects immutable reviews and source proofs, rejects stale wit
   await expect(page.getByRole("button", { name: "Catalog", exact: true })).toBeFocused();
   await page.getByRole("button", { name: "Catalog", exact: true }).click();
   await expect(dialog.getByRole("textbox", { name: "Withdrawal reason", exact: true })).toHaveValue(reason);
-  const retried = page.waitForResponse(response => response.url().endsWith(`/catalog/parts/${fixture!.part_id}/withdraw`) && response.request().method() === "POST");
+  const retried = page.waitForResponse(response => response.url().endsWith(`/boards/${fixture!.board_id}/catalog/submissions`) && response.request().method() === "POST");
   await dialog.getByRole("button", { name: "Check saved withdrawal", exact: true }).click();
   const response = await retried;
   expect(response.status()).toBe(201);
-  expect(response.request().postDataJSON().client_request_id).toBe(intent);
-  expect((await response.json()).revision.revision_id).toBe(committed);
+  expect(response.request().postDataJSON().body.client_request_id).toBe(intent);
+  expect((await response.json()).result.revision.revision_id).toBe(committed);
   await expect(dialog.getByRole("status")).toContainText("Withdrawal recorded as version");
   await expect(dialog.getByRole("heading", { name: "Part inspection", exact: true })).toBeFocused();
   await expect(dialog.getByRole("status")).toBeInViewport();

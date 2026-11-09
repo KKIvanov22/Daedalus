@@ -17,6 +17,13 @@ test("catalog gateway exposes only owned catalog command and read shapes", () =>
   assert.equal(assistantProxyPath(["boards", id, "catalog", "search"], "GET", new URLSearchParams()), null);
   assert.ok(assistantProxyPath(["boards", id, "catalog", "compare"], "POST", new URLSearchParams()));
   assert.equal(assistantProxyPath(["boards", id, "catalog", "compare"], "GET", new URLSearchParams()), null);
+  for(const suffix of [[],[id]])assert.ok(assistantProxyPath(["boards",id,"catalog","submissions",...suffix],"GET",new URLSearchParams()));
+  assert.ok(assistantProxyPath(["boards",id,"catalog","submissions"],"POST",new URLSearchParams()));
+  for(const action of ["execute","dismiss"]){
+    assert.ok(assistantProxyPath(["boards",id,"catalog","submissions",id,action],"POST",new URLSearchParams()));
+    assert.equal(assistantProxyPath(["boards",id,"catalog","submissions",id,action],"GET",new URLSearchParams()),null);
+  }
+  assert.equal(assistantProxyPath(["boards",id,"catalog","submissions",id],"POST",new URLSearchParams()),null);
   assert.ok(assistantProxyPath(["boards", id, "catalog", "review-options"], "GET", new URLSearchParams()));
   assert.equal(assistantProxyPath(["boards", id, "catalog", "reviews", "check"], "GET", new URLSearchParams()), null);
   assert.equal(assistantProxyPath(["boards", id, "catalog", "review-options"], "POST", new URLSearchParams()), null);

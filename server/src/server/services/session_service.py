@@ -55,8 +55,11 @@ class RefreshSessionStore:
             raise RefreshSessionError
         return new_token, parsed_user_id
 
-    def revoke(self, token: str) -> None:
-        self.redis.delete(self._key(token))
+    def revoke(self, token: str) -> uuid.UUID | None:
+        user_id=self.redis.getdel(self._key(token))
+        if user_id is None:return None
+        try:return uuid.UUID(user_id.decode() if isinstance(user_id,bytes) else user_id)
+        except (ValueError,TypeError):return None
 
     @staticmethod
     def _ttl_seconds() -> int:

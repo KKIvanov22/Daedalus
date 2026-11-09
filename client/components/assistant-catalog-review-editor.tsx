@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { catalogApi } from "@/lib/assistant-catalog-api";
+import { catalogApi, CatalogPreparationError } from "@/lib/assistant-catalog-api";
 import type { CatalogCitation, CatalogResponse, CatalogReviewCheck, CatalogReviewIntent, CatalogReviewOptions, CatalogReviewSeed } from "@/lib/assistant-catalog-contracts";
 import { removeEvidence, reviewEvidence, reviewIntent, sameEvidence } from "@/lib/assistant-catalog-draft";
 import { ClientApiError } from "@/lib/client-api";
@@ -8,7 +8,7 @@ import { ClaimEditorList, EvidenceChoices, MissingFields, type ClaimEditorHandle
 import { CatalogEvidenceBuilder, CatalogSourcePicker, ReviewSourcePdf } from "./assistant-catalog-source-picker";
 import { focusReviewIssue, formMessage, issueLabel, ReviewText, useFormLifetime } from "./assistant-catalog-form-controls";
 
-export function CatalogReviewEditor({ boardId, active, seed, onDiscard, onPublished, onInspect }: { boardId: string; active: boolean; seed: CatalogReviewSeed; onDiscard: () => void; onPublished: (result: CatalogResponse) => void; onInspect: (partId: string, revisionId: string) => void }) {
+export function CatalogReviewEditor({ boardId, active, seed, onDiscard, onPublished, onInspect, onPrepared }: { boardId: string; active: boolean; seed: CatalogReviewSeed; onDiscard: () => void; onPrepared:()=>void; onPublished: (result: CatalogResponse) => void; onInspect: (partId: string, revisionId: string) => void }) {
   const [draft, setDraft] = useState(seed), [pool, setPool] = useState(() => reviewEvidence(seed.content));
   const [options, setOptions] = useState<CatalogReviewOptions | null>(null), [optionsError, setOptionsError] = useState(""), [optionsRefresh, setOptionsRefresh] = useState(0);
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
@@ -56,11 +56,12 @@ export function CatalogReviewEditor({ boardId, active, seed, onDiscard, onPublis
     try {
       const pending = intent ?? reviewIntent(draft,crypto.randomUUID());
       if (!intent) setIntent(pending);
-      const saved = await catalogApi.publish(boardId,pending,signal);
+      const saved = await catalogApi.submit(boardId,{kind:"review",body:pending},signal,onPrepared);
       if (!signal.aborted) { setIntent(null); onPublished(saved); }
     } catch (cause) {
       if (!signal.aborted) {
-        if (cause instanceof ClientApiError && ([409,413,422].includes(cause.status) || cause.status === 429 && !intent)) { setIntent(null); setCheck(null); }
+        if (cause instanceof ClientApiError && ([409,413,422].includes(cause.status) || cause instanceof CatalogPreparationError && cause.status===429 && !intent)) { setIntent(null); setCheck(null); }
+        if (cause instanceof ClientApiError && cause.status===410) { setIntent(null); setCheck(null);setDraft(current=>({...current,content:{...current.content,source_reviewed:false}}));onPrepared(); }
         setError(formMessage(cause));
       }
     } finally { setBusy(false); }
@@ -69,7 +70,7 @@ export function CatalogReviewEditor({ boardId, active, seed, onDiscard, onPublis
   return <section ref={editor} className="pcb-catalog-review-editor" aria-labelledby="catalog-review-editor-heading">
     <h3 id="catalog-review-editor-heading" ref={heading} tabIndex={-1}>Author catalog review</h3>
     <p>{draft.expected_revision_id ? `Amend or restore exact head ${draft.expected_revision_id}.` : "Publish a new exact part identity."}{draft.copiedFrom ? ` Draft copied from review ${draft.copiedFrom}; every copied claim needs your fresh review.` : ""}</p>
-    <p>Drafts stay in this open editor across catalog close/reopen. A full page reload discards an unpublished draft. Source text and successful preflight do not certify a design.</p>
+    <p>Drafts stay in this open editor across catalog close/reopen. A full page reload discards an unpublished draft. Submitted requests are retained temporarily on the server for explicit recovery after reload. Source text and successful preflight do not certify a design.</p>
     <button type="button" className="pcb-tool" disabled={locked} onClick={() => { if (window.confirm("Discard this unpublished review draft?")) onDiscard(); }}>Discard review draft</button>
     {optionsError ? <p role="alert">{optionsError}</p> : null}<button type="button" className="pcb-tool" disabled={busy} onClick={() => setOptionsRefresh(value => value+1)}>Reload review form options</button>
     {!options ? <p>Loading review form options…</p> : null}

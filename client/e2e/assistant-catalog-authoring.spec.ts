@@ -167,7 +167,7 @@ test("author, amend and restore source-bound claims with actual evidence, confli
     }
   }
   expect(exhausted).toBe(true);
-  const limited = page.waitForResponse(response => response.url().endsWith(`/boards/${f.board_id}/catalog/reviews`) && response.request().method() === "POST");
+  const limited = page.waitForResponse(response => response.url().endsWith(`/boards/${f.board_id}/catalog/submissions`) && response.request().method() === "POST");
   await editor.getByRole("button",{ name:"Publish reviewed claims",exact:true }).click();
   const limitedResponse = await limited; expect(limitedResponse.status()).toBe(429);
   await expect(editor.getByRole("alert")).toContainText("limit");
@@ -186,10 +186,10 @@ test("author, amend and restore source-bound claims with actual evidence, confli
   await page.screenshot({ path:test.info().outputPath("catalog-authoring-mobile.png") });
   await page.setViewportSize({ width:1280,height:720 });
   let savedIntent:Record<string,unknown> = {}, initialId = "", partId = "";
-  await page.route(`**/api/assistant/boards/${f.board_id}/catalog/reviews`,async route => {
-    const actual = await route.fetch(); expect(actual.status()).toBe(201);
+  await page.route(`**/api/assistant/boards/${f.board_id}/catalog/submissions/*/execute`,async route => {
+    const actual = await route.fetch(); expect(actual.status()).toBe(200);
     const result = await actual.json(); initialId = result.revision.revision_id; partId = result.part.part_id;
-    savedIntent = route.request().postDataJSON(); await route.abort("failed");
+    savedIntent = JSON.parse((await (await page.request.get(route.request().url().replace(/\/execute$/,""))).json()).input_json); await route.abort("failed");
   },{ times:1 });
   await editor.getByRole("button",{ name:"Publish reviewed claims",exact:true }).click();
   await expect(editor.getByText("Publication is unconfirmed.",{ exact:false })).toBeVisible();
@@ -200,10 +200,10 @@ test("author, amend and restore source-bound claims with actual evidence, confli
   await page.getByRole("button",{ name:"Catalog",exact:true }).click();
   await expect(editor.getByRole("textbox",{ name:"Exact MPN",exact:true })).toHaveValue(f.content.identity.mpn);
   await expect(editor.getByRole("textbox",{ name:"Exact MPN",exact:true })).toBeDisabled();
-  const retry = page.waitForResponse(response => response.url().endsWith(`/boards/${f.board_id}/catalog/reviews`) && response.request().method() === "POST");
+  const retry = page.waitForResponse(response => response.url().endsWith(`/boards/${f.board_id}/catalog/submissions`) && response.request().method() === "POST");
   await editor.getByRole("button",{ name:"Check saved review publication",exact:true }).click();
   const retried = await retry; expect(retried.status()).toBe(201);
-  expect(retried.request().postDataJSON()).toEqual(savedIntent); expect((await retried.json()).revision.revision_id).toBe(initialId);
+  expect(retried.request().postDataJSON()).toEqual(savedIntent); expect((await retried.json()).result.revision.revision_id).toBe(initialId);
   await expect(dialog.getByRole("heading",{ name:"Part inspection",exact:true })).toBeFocused();
   await expect(editor).toHaveCount(0);
   const base = `/api/assistant/catalog/parts/${partId}`;

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daedalus.local/schemas/catalog_submission_receipt/1",
+  "additionalProperties": false,
+  "properties": {
+    "payload_sha256": {
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Payload Sha256",
+      "type": "string"
+    }
+  },
+  "required": [
+    "payload_sha256"
+  ],
+  "title": "SubmissionReceipt",
+  "type": "object"
+}

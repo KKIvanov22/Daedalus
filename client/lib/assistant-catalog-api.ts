@@ -2,11 +2,29 @@ import { assistantRequest as request } from "./assistant-request";
 import { browserSessionFetch } from "./session-coordinator";
 import { ClientApiError } from "./client-api";
 import { CATALOG_RECORD_MAX_BYTES, verifyCatalogBytes } from "./assistant-catalog-integrity";
-import type { CatalogPage, CatalogPart, CatalogHistory, CatalogResponse, CatalogSnapshot, CatalogSource, CatalogTextLocation, WithdrawalIntent, CatalogDraftContent, CatalogReviewCheck, CatalogReviewOptions, CatalogReviewIntent, CatalogLookupRequest, CatalogLookupResult, CatalogSearchRequest, CatalogSearchResult, CatalogComparisonRequest, CatalogComparisonResult } from "./assistant-catalog-contracts";
+import type { CatalogPage, CatalogPart, CatalogHistory, CatalogResponse, CatalogSnapshot, CatalogSource, CatalogTextLocation, WithdrawalIntent, CatalogDraftContent, CatalogReviewCheck, CatalogReviewOptions, CatalogReviewIntent, CatalogLookupRequest, CatalogLookupResult, CatalogSearchRequest, CatalogSearchResult, CatalogComparisonRequest, CatalogComparisonResult, CatalogSubmissionInput, CatalogSubmission, CatalogSubmissionPage } from "./assistant-catalog-contracts";
 import { documentApi } from "./assistant-document-api";
 import { parseApi } from "./assistant-parse-api";
+import { verifyCatalogSubmission } from "./assistant-catalog-submission-integrity";
+
+export class CatalogPreparationError extends ClientApiError {}
 
 export const catalogApi = {
+  submissions: (boardId:string,before?:string,signal?:AbortSignal) => request<CatalogSubmissionPage>(`/boards/${boardId}/catalog/submissions${before?`?${new URLSearchParams({before})}`:""}`,undefined,signal),
+  submission: (boardId:string,id:string,signal:AbortSignal) => request<CatalogSubmission>(`/boards/${boardId}/catalog/submissions/${id}`,undefined,signal),
+  executeSubmission: (boardId:string,saved:CatalogSubmission,signal:AbortSignal) => request<CatalogResponse>(`/boards/${boardId}/catalog/submissions/${saved.client_request_id}/execute`,{payload_sha256:saved.payload_sha256},signal),
+  dismissSubmission: (boardId:string,saved:CatalogSubmission,signal:AbortSignal) => request<{removed:true;recorded_result:CatalogResponse|null}>(`/boards/${boardId}/catalog/submissions/${saved.client_request_id}/dismiss`,{payload_sha256:saved.payload_sha256},signal),
+  submit: async (boardId:string,input:CatalogSubmissionInput,signal:AbortSignal,onPrepared:()=>void):Promise<CatalogResponse> => {
+    let saved:CatalogSubmission;
+    try{saved=await request<CatalogSubmission>(`/boards/${boardId}/catalog/submissions`,input,signal);}
+    catch(cause){if(cause instanceof ClientApiError)throw new CatalogPreparationError(cause.message,cause.status,cause.retryAfter);throw cause;}
+    await verifyCatalogSubmission(saved,boardId,input.body.client_request_id);
+    if(saved.kind!==input.kind)throw new Error("The saved submission has a different catalog command type.");
+    if(signal.aborted)throw signal.reason;
+    onPrepared();
+    try{return saved.result??await catalogApi.executeSubmission(boardId,saved,signal);}
+    finally{if(!signal.aborted)onPrepared();}
+  },
   compare: (boardId:string, query:CatalogComparisonRequest, signal:AbortSignal) => request<CatalogComparisonResult>(`/boards/${boardId}/catalog/compare`,query,signal),
   search: (boardId:string, query:CatalogSearchRequest, signal:AbortSignal) => request<CatalogSearchResult>(`/boards/${boardId}/catalog/search`,query,signal),
   lookup: (boardId:string, query:CatalogLookupRequest, signal:AbortSignal) => request<CatalogLookupResult>(`/boards/${boardId}/catalog/lookup`,query,signal),

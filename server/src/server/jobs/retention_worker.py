@@ -11,6 +11,7 @@ from redis import Redis
 from server.database import SessionLocal
 from server.assistant.conversation_retention import RetentionStore
 from server.assistant.retention_policy import RetentionSettings, WAKE_QUEUE
+from server.assistant.catalog_submissions import expire_submissions
 
 logger = logging.getLogger(__name__)
 HEARTBEAT_KEY = "pcb:assistant:retention:heartbeat"
@@ -28,7 +29,10 @@ async def serve():
 
     def sweep():
         with SessionLocal() as db:
-            return RetentionStore(db, policy).process_batch()
+            result=RetentionStore(db, policy).process_batch()
+            result["catalog_submissions_expired"]=expire_submissions(db,policy.cleanup_batch)
+            if result["catalog_submissions_expired"]>=policy.cleanup_batch:result["pending"]+=1
+            return result
 
     try:
         while not stopped.is_set():

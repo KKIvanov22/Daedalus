@@ -1,0 +1,396 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daedalus.local/schemas/catalog_submission_page/1",
+  "$defs": {
+    "CommandPart": {
+      "additionalProperties": false,
+      "properties": {
+        "part_id": {
+          "format": "uuid",
+          "title": "Part Id",
+          "type": "string"
+        },
+        "project_id": {
+          "format": "uuid",
+          "title": "Project Id",
+          "type": "string"
+        },
+        "identity": {
+          "$ref": "#/$defs/PartIdentity"
+        },
+        "identity_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Identity Sha256",
+          "type": "string"
+        },
+        "head_revision_id": {
+          "format": "uuid",
+          "title": "Head Revision Id",
+          "type": "string"
+        },
+        "head_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Head Sha256",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "reviewed",
+            "withdrawn"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        },
+        "review_count": {
+          "minimum": 1,
+          "title": "Review Count",
+          "type": "integer"
+        },
+        "stored_bytes": {
+          "minimum": 1,
+          "title": "Stored Bytes",
+          "type": "integer"
+        },
+        "withdrawal_reserved_bytes": {
+          "minimum": 0,
+          "title": "Withdrawal Reserved Bytes",
+          "type": "integer"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "part_id",
+        "project_id",
+        "identity",
+        "identity_sha256",
+        "head_revision_id",
+        "head_sha256",
+        "state",
+        "version",
+        "review_count",
+        "stored_bytes",
+        "withdrawal_reserved_bytes",
+        "created_at",
+        "updated_at"
+      ],
+      "title": "CommandPart",
+      "type": "object"
+    },
+    "CommandResult": {
+      "additionalProperties": false,
+      "properties": {
+        "part": {
+          "$ref": "#/$defs/CommandPart"
+        },
+        "revision": {
+          "$ref": "#/$defs/CommandRevision"
+        },
+        "is_current": {
+          "title": "Is Current",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "part",
+        "revision",
+        "is_current"
+      ],
+      "title": "CommandResult",
+      "type": "object"
+    },
+    "CommandRevision": {
+      "additionalProperties": false,
+      "properties": {
+        "revision_id": {
+          "format": "uuid",
+          "title": "Revision Id",
+          "type": "string"
+        },
+        "part_id": {
+          "format": "uuid",
+          "title": "Part Id",
+          "type": "string"
+        },
+        "project_id": {
+          "format": "uuid",
+          "title": "Project Id",
+          "type": "string"
+        },
+        "reviewed_by_user_id": {
+          "format": "uuid",
+          "title": "Reviewed By User Id",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        },
+        "previous_revision_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Previous Revision Id"
+        },
+        "previous_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Previous Sha256"
+        },
+        "state": {
+          "enum": [
+            "reviewed",
+            "withdrawn"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "record_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Record Sha256",
+          "type": "string"
+        },
+        "record_bytes": {
+          "maximum": 294912,
+          "minimum": 1,
+          "title": "Record Bytes",
+          "type": "integer"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "revision_id",
+        "part_id",
+        "project_id",
+        "reviewed_by_user_id",
+        "version",
+        "previous_revision_id",
+        "previous_sha256",
+        "state",
+        "record_sha256",
+        "record_bytes",
+        "created_at"
+      ],
+      "title": "CommandRevision",
+      "type": "object"
+    },
+    "PartIdentity": {
+      "additionalProperties": false,
+      "properties": {
+        "manufacturer": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Manufacturer",
+          "type": "string"
+        },
+        "mpn": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Mpn",
+          "type": "string"
+        },
+        "package": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Package",
+          "type": "string"
+        }
+      },
+      "required": [
+        "manufacturer",
+        "mpn",
+        "package"
+      ],
+      "title": "PartIdentity",
+      "type": "object"
+    },
+    "SubmissionSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "const": "catalog_submission/1",
+          "default": "catalog_submission/1",
+          "title": "Schema",
+          "type": "string"
+        },
+        "board_id": {
+          "format": "uuid",
+          "title": "Board Id",
+          "type": "string"
+        },
+        "project_id": {
+          "format": "uuid",
+          "title": "Project Id",
+          "type": "string"
+        },
+        "client_request_id": {
+          "format": "uuid",
+          "title": "Client Request Id",
+          "type": "string"
+        },
+        "payload_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Payload Sha256",
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "title": "Expires At",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "review",
+            "withdrawal"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "recorded",
+            "unconfirmed"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "identity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PartIdentity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "part_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Part Id"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CommandResult"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "board_id",
+        "project_id",
+        "client_request_id",
+        "payload_sha256",
+        "created_at",
+        "expires_at",
+        "kind",
+        "status",
+        "identity",
+        "part_id",
+        "result"
+      ],
+      "title": "SubmissionSummary",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "catalog_submissions/1",
+      "default": "catalog_submissions/1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+    },
+    "submissions": {
+      "items": {
+        "$ref": "#/$defs/SubmissionSummary"
+      },
+      "maxItems": 5,
+      "title": "Submissions",
+      "type": "array"
+    },
+    "next_cursor": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Next Cursor"
+    },
+    "retention_hours": {
+      "maximum": 168,
+      "minimum": 1,
+      "title": "Retention Hours",
+      "type": "integer"
+    },
+    "has_unconfirmed": {
+      "title": "Has Unconfirmed",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "project_id",
+    "submissions",
+    "next_cursor",
+    "retention_hours",
+    "has_unconfirmed"
+  ],
+  "title": "SubmissionPage",
+  "type": "object"
+}
