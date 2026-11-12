@@ -1,0 +1,1692 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daedalus.local/schemas/edit_proposal_operation/1",
+  "$defs": {
+    "AddBuiltinLibraryEntryOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "add_builtin_library_entry",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/BuiltinLibrary"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "AddBuiltinLibraryEntryOperation",
+      "type": "object"
+    },
+    "AddCatalogLibraryEntryOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "add_catalog_library_entry",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/CatalogLibrary"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "AddCatalogLibraryEntryOperation",
+      "type": "object"
+    },
+    "AddGraphic": {
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "else": {
+            "properties": {
+              "points": {
+                "minItems": 3
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "line"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "points": {
+                "maxItems": 2
+              }
+            }
+          }
+        }
+      ],
+      "properties": {
+        "graphic_id": {
+          "format": "uuid",
+          "title": "Graphic Id",
+          "type": "string"
+        },
+        "layer_id": {
+          "format": "uuid",
+          "title": "Layer Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "line",
+            "polygon"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "points": {
+          "items": {
+            "$ref": "#/$defs/PointNm"
+          },
+          "maxItems": 3,
+          "minItems": 2,
+          "title": "Points",
+          "type": "array"
+        },
+        "stroke_width_nm": {
+          "default": 150000,
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "title": "Stroke Width Nm",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "graphic_id",
+        "layer_id",
+        "kind",
+        "points"
+      ],
+      "title": "AddGraphic",
+      "type": "object"
+    },
+    "AddGraphicOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "add_graphic",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/AddGraphic"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "AddGraphicOperation",
+      "type": "object"
+    },
+    "AddTrack": {
+      "additionalProperties": false,
+      "properties": {
+        "start": {
+          "$ref": "#/$defs/PointNm"
+        },
+        "end": {
+          "$ref": "#/$defs/PointNm"
+        },
+        "track_id": {
+          "format": "uuid",
+          "title": "Track Id",
+          "type": "string"
+        },
+        "net_id": {
+          "format": "uuid",
+          "title": "Net Id",
+          "type": "string"
+        },
+        "layer_id": {
+          "format": "uuid",
+          "title": "Layer Id",
+          "type": "string"
+        },
+        "width_nm": {
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "title": "Width Nm",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "track_id",
+        "net_id",
+        "layer_id",
+        "width_nm"
+      ],
+      "title": "AddTrack",
+      "type": "object"
+    },
+    "AddTrackSegmentOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "add_track_segment",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/AddTrack"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "AddTrackSegmentOperation",
+      "type": "object"
+    },
+    "AddVia": {
+      "additionalProperties": false,
+      "properties": {
+        "via_id": {
+          "format": "uuid",
+          "title": "Via Id",
+          "type": "string"
+        },
+        "net_id": {
+          "format": "uuid",
+          "title": "Net Id",
+          "type": "string"
+        },
+        "position": {
+          "$ref": "#/$defs/PointNm"
+        },
+        "start_layer_id": {
+          "format": "uuid",
+          "title": "Start Layer Id",
+          "type": "string"
+        },
+        "end_layer_id": {
+          "format": "uuid",
+          "title": "End Layer Id",
+          "type": "string"
+        },
+        "diameter_nm": {
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "title": "Diameter Nm",
+          "type": "integer"
+        },
+        "drill_nm": {
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "title": "Drill Nm",
+          "type": "integer"
+        },
+        "via_type": {
+          "const": "through",
+          "default": "through",
+          "title": "Via Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "via_id",
+        "net_id",
+        "position",
+        "start_layer_id",
+        "end_layer_id",
+        "diameter_nm",
+        "drill_nm"
+      ],
+      "title": "AddVia",
+      "type": "object"
+    },
+    "AddViaOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "add_via",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/AddVia"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "AddViaOperation",
+      "type": "object"
+    },
+    "AddZone": {
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "properties": {
+            "keepout": {
+              "const": true
+            }
+          },
+          "required": [
+            "keepout"
+          ]
+        },
+        {
+          "properties": {
+            "net_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "net_id"
+          ]
+        }
+      ],
+      "properties": {
+        "zone_id": {
+          "format": "uuid",
+          "title": "Zone Id",
+          "type": "string"
+        },
+        "net_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Net Id"
+        },
+        "layer_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 64,
+          "minItems": 1,
+          "title": "Layer Ids",
+          "type": "array",
+          "uniqueItems": true
+        },
+        "outline": {
+          "items": {
+            "$ref": "#/$defs/PointNm"
+          },
+          "maxItems": 4096,
+          "minItems": 3,
+          "title": "Outline",
+          "type": "array"
+        },
+        "holes": {
+          "items": {
+            "items": {
+              "$ref": "#/$defs/PointNm"
+            },
+            "maxItems": 4096,
+            "minItems": 3,
+            "type": "array"
+          },
+          "maxItems": 64,
+          "title": "Holes",
+          "type": "array"
+        },
+        "clearance_nm": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Clearance Nm",
+          "type": "integer"
+        },
+        "min_thickness_nm": {
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "title": "Min Thickness Nm",
+          "type": "integer"
+        },
+        "priority": {
+          "default": 0,
+          "maximum": 9007199254740991,
+          "minimum": -9007199254740991,
+          "title": "Priority",
+          "type": "integer"
+        },
+        "keepout": {
+          "default": false,
+          "title": "Keepout",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "zone_id",
+        "layer_ids",
+        "outline"
+      ],
+      "title": "AddZone",
+      "type": "object"
+    },
+    "AddZoneOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "add_zone",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/AddZone"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "AddZoneOperation",
+      "type": "object"
+    },
+    "AssignNetClass": {
+      "additionalProperties": false,
+      "properties": {
+        "net_id": {
+          "format": "uuid",
+          "title": "Net Id",
+          "type": "string"
+        },
+        "class_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Class Id"
+        }
+      },
+      "required": [
+        "net_id",
+        "class_id"
+      ],
+      "title": "AssignNetClass",
+      "type": "object"
+    },
+    "AssignNetClassOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "assign_net_class",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/AssignNetClass"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "AssignNetClassOperation",
+      "type": "object"
+    },
+    "AssignPad": {
+      "additionalProperties": false,
+      "properties": {
+        "terminal_id": {
+          "format": "uuid",
+          "title": "Terminal Id",
+          "type": "string"
+        },
+        "net_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Net Id"
+        }
+      },
+      "required": [
+        "terminal_id",
+        "net_id"
+      ],
+      "title": "AssignPad",
+      "type": "object"
+    },
+    "AssignPadToNetOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "assign_pad_to_net",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/AssignPad"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "AssignPadToNetOperation",
+      "type": "object"
+    },
+    "BuiltinLibrary": {
+      "additionalProperties": false,
+      "properties": {
+        "generic_type": {
+          "maxLength": 160,
+          "minLength": 1,
+          "pattern": "^[^\\x00-\\x1f]*$",
+          "title": "Generic Type",
+          "type": "string"
+        },
+        "definition_id": {
+          "format": "uuid",
+          "title": "Definition Id",
+          "type": "string"
+        },
+        "footprint_id": {
+          "format": "uuid",
+          "title": "Footprint Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "generic_type",
+        "definition_id",
+        "footprint_id"
+      ],
+      "title": "BuiltinLibrary",
+      "type": "object"
+    },
+    "CatalogLibrary": {
+      "additionalProperties": false,
+      "properties": {
+        "component_definition_version_id": {
+          "format": "uuid",
+          "title": "Component Definition Version Id",
+          "type": "string"
+        },
+        "footprint_definition_version_id": {
+          "format": "uuid",
+          "title": "Footprint Definition Version Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "component_definition_version_id",
+        "footprint_definition_version_id"
+      ],
+      "title": "CatalogLibrary",
+      "type": "object"
+    },
+    "ComponentId": {
+      "additionalProperties": false,
+      "properties": {
+        "component_id": {
+          "format": "uuid",
+          "title": "Component Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "component_id"
+      ],
+      "title": "ComponentId",
+      "type": "object"
+    },
+    "CreateNet": {
+      "additionalProperties": false,
+      "properties": {
+        "net_id": {
+          "format": "uuid",
+          "title": "Net Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 160,
+          "minLength": 1,
+          "pattern": "^[^\\x00-\\x1f]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "class_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Class Id"
+        }
+      },
+      "required": [
+        "net_id",
+        "name"
+      ],
+      "title": "CreateNet",
+      "type": "object"
+    },
+    "CreateNetClass": {
+      "additionalProperties": false,
+      "properties": {
+        "net_class_id": {
+          "format": "uuid",
+          "title": "Net Class Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 160,
+          "minLength": 1,
+          "pattern": "^[^\\x00-\\x1f]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "track_width_nm": {
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "title": "Track Width Nm",
+          "type": "integer"
+        },
+        "clearance_nm": {
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "title": "Clearance Nm",
+          "type": "integer"
+        },
+        "via_diameter_nm": {
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "title": "Via Diameter Nm",
+          "type": "integer"
+        },
+        "via_drill_nm": {
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "title": "Via Drill Nm",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "net_class_id",
+        "name",
+        "track_width_nm",
+        "clearance_nm",
+        "via_diameter_nm",
+        "via_drill_nm"
+      ],
+      "title": "CreateNetClass",
+      "type": "object"
+    },
+    "CreateNetClassOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "create_net_class",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/CreateNetClass"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "CreateNetClassOperation",
+      "type": "object"
+    },
+    "CreateNetOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "create_net",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/CreateNet"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "CreateNetOperation",
+      "type": "object"
+    },
+    "DeleteComponentOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "delete_component",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/ComponentId"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "DeleteComponentOperation",
+      "type": "object"
+    },
+    "DeleteGraphicOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "delete_graphic",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/GraphicId"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "DeleteGraphicOperation",
+      "type": "object"
+    },
+    "DeleteNetClassOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "delete_net_class",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/NetClassId"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "DeleteNetClassOperation",
+      "type": "object"
+    },
+    "DeleteNetOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "delete_net",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/NetId"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "DeleteNetOperation",
+      "type": "object"
+    },
+    "DeleteTrackOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "delete_track",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/TrackId"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "DeleteTrackOperation",
+      "type": "object"
+    },
+    "DeleteViaOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "delete_via",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/ViaId"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "DeleteViaOperation",
+      "type": "object"
+    },
+    "DeleteZoneOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "delete_zone",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/ZoneId"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "DeleteZoneOperation",
+      "type": "object"
+    },
+    "EditBoardOutlineOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "edit_board_outline",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/EditOutline"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "EditBoardOutlineOperation",
+      "type": "object"
+    },
+    "EditOutline": {
+      "additionalProperties": false,
+      "properties": {
+        "vertices": {
+          "items": {
+            "$ref": "#/$defs/PointNm"
+          },
+          "maxItems": 4096,
+          "minItems": 3,
+          "title": "Vertices",
+          "type": "array"
+        },
+        "cutouts": {
+          "items": {
+            "items": {
+              "$ref": "#/$defs/PointNm"
+            },
+            "maxItems": 4096,
+            "minItems": 3,
+            "type": "array"
+          },
+          "maxItems": 64,
+          "title": "Cutouts",
+          "type": "array"
+        }
+      },
+      "required": [
+        "vertices"
+      ],
+      "title": "EditOutline",
+      "type": "object"
+    },
+    "FlipComponentOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "flip_component",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/ComponentId"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "FlipComponentOperation",
+      "type": "object"
+    },
+    "GraphicId": {
+      "additionalProperties": false,
+      "properties": {
+        "graphic_id": {
+          "format": "uuid",
+          "title": "Graphic Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "graphic_id"
+      ],
+      "title": "GraphicId",
+      "type": "object"
+    },
+    "LockComponent": {
+      "additionalProperties": false,
+      "properties": {
+        "component_id": {
+          "format": "uuid",
+          "title": "Component Id",
+          "type": "string"
+        },
+        "locked": {
+          "title": "Locked",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "component_id",
+        "locked"
+      ],
+      "title": "LockComponent",
+      "type": "object"
+    },
+    "MoveComponentOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "move_component",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/TransformComponent"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "MoveComponentOperation",
+      "type": "object"
+    },
+    "NetClassId": {
+      "additionalProperties": false,
+      "properties": {
+        "net_class_id": {
+          "format": "uuid",
+          "title": "Net Class Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "net_class_id"
+      ],
+      "title": "NetClassId",
+      "type": "object"
+    },
+    "NetId": {
+      "additionalProperties": false,
+      "properties": {
+        "net_id": {
+          "format": "uuid",
+          "title": "Net Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "net_id"
+      ],
+      "title": "NetId",
+      "type": "object"
+    },
+    "PlaceComponent": {
+      "additionalProperties": false,
+      "properties": {
+        "component_id": {
+          "format": "uuid",
+          "title": "Component Id",
+          "type": "string"
+        },
+        "definition_id": {
+          "format": "uuid",
+          "title": "Definition Id",
+          "type": "string"
+        },
+        "footprint_id": {
+          "format": "uuid",
+          "title": "Footprint Id",
+          "type": "string"
+        },
+        "reference": {
+          "maxLength": 160,
+          "minLength": 1,
+          "pattern": "^[^\\x00-\\x1f]*$",
+          "title": "Reference",
+          "type": "string"
+        },
+        "position": {
+          "$ref": "#/$defs/PointNm"
+        },
+        "rotation_degrees": {
+          "default": 0,
+          "maximum": 359,
+          "minimum": 0,
+          "title": "Rotation Degrees",
+          "type": "integer"
+        },
+        "side": {
+          "default": "top",
+          "enum": [
+            "top",
+            "bottom"
+          ],
+          "title": "Side",
+          "type": "string"
+        },
+        "value": {
+          "default": "",
+          "maxLength": 1000,
+          "pattern": "^[^\\x00-\\x1f]*$",
+          "title": "Value",
+          "type": "string"
+        },
+        "properties": {
+          "type": "object",
+          "patternProperties": {
+            "^[^\\x00-\\x1f]*$": {
+              "maxLength": 1000,
+              "pattern": "^[^\\x00-\\x1f]*$",
+              "type": "string"
+            }
+          },
+          "propertyNames": {
+            "maxLength": 80,
+            "minLength": 1
+          },
+          "maxProperties": 64,
+          "title": "Properties"
+        },
+        "definition_version": {
+          "minimum": 1,
+          "title": "Definition Version",
+          "type": "integer"
+        },
+        "footprint_version": {
+          "minimum": 1,
+          "title": "Footprint Version",
+          "type": "integer"
+        },
+        "terminal_ids": {
+          "additionalProperties": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxProperties": 512,
+          "propertyNames": {
+            "format": "uuid"
+          },
+          "title": "Terminal Ids",
+          "type": "object"
+        }
+      },
+      "required": [
+        "component_id",
+        "definition_id",
+        "footprint_id",
+        "reference",
+        "position"
+      ],
+      "title": "PlaceComponent",
+      "type": "object"
+    },
+    "PlaceComponentOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "place_component",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/PlaceComponent"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "PlaceComponentOperation",
+      "type": "object"
+    },
+    "PointNm": {
+      "additionalProperties": false,
+      "description": "Exact canonical integer nanometres, never rounded DCP micrometres.",
+      "properties": {
+        "x": {
+          "maximum": 9007199254740991,
+          "minimum": -9007199254740991,
+          "title": "X",
+          "type": "integer"
+        },
+        "y": {
+          "maximum": 9007199254740991,
+          "minimum": -9007199254740991,
+          "title": "Y",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "title": "PointNm",
+      "type": "object"
+    },
+    "RemoveBoardLibraryEntryOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "remove_board_library_entry",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/RemoveLibrary"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "RemoveBoardLibraryEntryOperation",
+      "type": "object"
+    },
+    "RemoveLibrary": {
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "properties": {
+            "definition_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "definition_id"
+          ]
+        },
+        {
+          "properties": {
+            "footprint_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "footprint_id"
+          ]
+        }
+      ],
+      "properties": {
+        "definition_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Definition Id"
+        },
+        "footprint_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Footprint Id"
+        }
+      },
+      "title": "RemoveLibrary",
+      "type": "object"
+    },
+    "RenameNet": {
+      "additionalProperties": false,
+      "properties": {
+        "net_id": {
+          "format": "uuid",
+          "title": "Net Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 160,
+          "minLength": 1,
+          "pattern": "^[^\\x00-\\x1f]*$",
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "net_id",
+        "name"
+      ],
+      "title": "RenameNet",
+      "type": "object"
+    },
+    "RenameNetOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "rename_net",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/RenameNet"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "RenameNetOperation",
+      "type": "object"
+    },
+    "ReplaceComponentPackageOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "replace_component_package",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/ReplacePackage"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "ReplaceComponentPackageOperation",
+      "type": "object"
+    },
+    "ReplacePackage": {
+      "additionalProperties": false,
+      "properties": {
+        "component_id": {
+          "format": "uuid",
+          "title": "Component Id",
+          "type": "string"
+        },
+        "source_definition_id": {
+          "format": "uuid",
+          "title": "Source Definition Id",
+          "type": "string"
+        },
+        "source_footprint_id": {
+          "format": "uuid",
+          "title": "Source Footprint Id",
+          "type": "string"
+        },
+        "definition_id": {
+          "format": "uuid",
+          "title": "Definition Id",
+          "type": "string"
+        },
+        "footprint_id": {
+          "format": "uuid",
+          "title": "Footprint Id",
+          "type": "string"
+        },
+        "terminal_map": {
+          "additionalProperties": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxProperties": 512,
+          "propertyNames": {
+            "format": "uuid"
+          },
+          "title": "Terminal Map",
+          "type": "object"
+        }
+      },
+      "required": [
+        "component_id",
+        "source_definition_id",
+        "source_footprint_id",
+        "definition_id",
+        "footprint_id",
+        "terminal_map"
+      ],
+      "title": "ReplacePackage",
+      "type": "object"
+    },
+    "RestoreTrack": {
+      "additionalProperties": false,
+      "properties": {
+        "track_id": {
+          "format": "uuid",
+          "title": "Track Id",
+          "type": "string"
+        },
+        "net_id": {
+          "format": "uuid",
+          "title": "Net Id",
+          "type": "string"
+        },
+        "layer_id": {
+          "format": "uuid",
+          "title": "Layer Id",
+          "type": "string"
+        },
+        "width_nm": {
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "title": "Width Nm",
+          "type": "integer"
+        },
+        "segments": {
+          "items": {
+            "$ref": "#/$defs/SegmentNm"
+          },
+          "maxItems": 1000,
+          "minItems": 1,
+          "title": "Segments",
+          "type": "array"
+        }
+      },
+      "required": [
+        "track_id",
+        "net_id",
+        "layer_id",
+        "width_nm",
+        "segments"
+      ],
+      "title": "RestoreTrack",
+      "type": "object"
+    },
+    "RestoreTrackOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "restore_track",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/RestoreTrack"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "RestoreTrackOperation",
+      "type": "object"
+    },
+    "RotateComponent": {
+      "additionalProperties": false,
+      "properties": {
+        "component_id": {
+          "format": "uuid",
+          "title": "Component Id",
+          "type": "string"
+        },
+        "rotation_degrees": {
+          "maximum": 359,
+          "minimum": 0,
+          "title": "Rotation Degrees",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "component_id",
+        "rotation_degrees"
+      ],
+      "title": "RotateComponent",
+      "type": "object"
+    },
+    "RotateComponentOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "rotate_component",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/RotateComponent"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "RotateComponentOperation",
+      "type": "object"
+    },
+    "SegmentNm": {
+      "additionalProperties": false,
+      "properties": {
+        "start": {
+          "$ref": "#/$defs/PointNm"
+        },
+        "end": {
+          "$ref": "#/$defs/PointNm"
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ],
+      "title": "SegmentNm",
+      "type": "object"
+    },
+    "SetComponentLockedOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "set_component_locked",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/LockComponent"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "SetComponentLockedOperation",
+      "type": "object"
+    },
+    "TrackId": {
+      "additionalProperties": false,
+      "properties": {
+        "track_id": {
+          "format": "uuid",
+          "title": "Track Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "track_id"
+      ],
+      "title": "TrackId",
+      "type": "object"
+    },
+    "TransformComponent": {
+      "additionalProperties": false,
+      "properties": {
+        "component_id": {
+          "format": "uuid",
+          "title": "Component Id",
+          "type": "string"
+        },
+        "position": {
+          "$ref": "#/$defs/PointNm"
+        }
+      },
+      "required": [
+        "component_id",
+        "position"
+      ],
+      "title": "TransformComponent",
+      "type": "object"
+    },
+    "UpdateComponentPropertiesOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "update_component_properties",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/UpdateProperties"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "UpdateComponentPropertiesOperation",
+      "type": "object"
+    },
+    "UpdateProperties": {
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "value"
+          ]
+        },
+        {
+          "required": [
+            "properties"
+          ]
+        }
+      ],
+      "properties": {
+        "component_id": {
+          "format": "uuid",
+          "title": "Component Id",
+          "type": "string"
+        },
+        "value": {
+          "maxLength": 1000,
+          "pattern": "^[^\\x00-\\x1f]*$",
+          "title": "Value",
+          "type": "string"
+        },
+        "properties": {
+          "type": "object",
+          "patternProperties": {
+            "^[^\\x00-\\x1f]*$": {
+              "maxLength": 1000,
+              "pattern": "^[^\\x00-\\x1f]*$",
+              "type": "string"
+            }
+          },
+          "propertyNames": {
+            "maxLength": 80,
+            "minLength": 1
+          },
+          "maxProperties": 64,
+          "title": "Properties"
+        }
+      },
+      "required": [
+        "component_id"
+      ],
+      "title": "UpdateProperties",
+      "type": "object"
+    },
+    "ViaId": {
+      "additionalProperties": false,
+      "properties": {
+        "via_id": {
+          "format": "uuid",
+          "title": "Via Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "via_id"
+      ],
+      "title": "ViaId",
+      "type": "object"
+    },
+    "ZoneId": {
+      "additionalProperties": false,
+      "properties": {
+        "zone_id": {
+          "format": "uuid",
+          "title": "Zone Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "zone_id"
+      ],
+      "title": "ZoneId",
+      "type": "object"
+    }
+  },
+  "discriminator": {
+    "mapping": {
+      "add_builtin_library_entry": "#/$defs/AddBuiltinLibraryEntryOperation",
+      "add_catalog_library_entry": "#/$defs/AddCatalogLibraryEntryOperation",
+      "add_graphic": "#/$defs/AddGraphicOperation",
+      "add_track_segment": "#/$defs/AddTrackSegmentOperation",
+      "add_via": "#/$defs/AddViaOperation",
+      "add_zone": "#/$defs/AddZoneOperation",
+      "assign_net_class": "#/$defs/AssignNetClassOperation",
+      "assign_pad_to_net": "#/$defs/AssignPadToNetOperation",
+      "create_net": "#/$defs/CreateNetOperation",
+      "create_net_class": "#/$defs/CreateNetClassOperation",
+      "delete_component": "#/$defs/DeleteComponentOperation",
+      "delete_graphic": "#/$defs/DeleteGraphicOperation",
+      "delete_net": "#/$defs/DeleteNetOperation",
+      "delete_net_class": "#/$defs/DeleteNetClassOperation",
+      "delete_track": "#/$defs/DeleteTrackOperation",
+      "delete_via": "#/$defs/DeleteViaOperation",
+      "delete_zone": "#/$defs/DeleteZoneOperation",
+      "edit_board_outline": "#/$defs/EditBoardOutlineOperation",
+      "flip_component": "#/$defs/FlipComponentOperation",
+      "move_component": "#/$defs/MoveComponentOperation",
+      "place_component": "#/$defs/PlaceComponentOperation",
+      "remove_board_library_entry": "#/$defs/RemoveBoardLibraryEntryOperation",
+      "rename_net": "#/$defs/RenameNetOperation",
+      "replace_component_package": "#/$defs/ReplaceComponentPackageOperation",
+      "restore_track": "#/$defs/RestoreTrackOperation",
+      "rotate_component": "#/$defs/RotateComponentOperation",
+      "set_component_locked": "#/$defs/SetComponentLockedOperation",
+      "update_component_properties": "#/$defs/UpdateComponentPropertiesOperation"
+    },
+    "propertyName": "type"
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/ReplaceComponentPackageOperation"
+    },
+    {
+      "$ref": "#/$defs/AddBuiltinLibraryEntryOperation"
+    },
+    {
+      "$ref": "#/$defs/EditBoardOutlineOperation"
+    },
+    {
+      "$ref": "#/$defs/AddCatalogLibraryEntryOperation"
+    },
+    {
+      "$ref": "#/$defs/RemoveBoardLibraryEntryOperation"
+    },
+    {
+      "$ref": "#/$defs/AddGraphicOperation"
+    },
+    {
+      "$ref": "#/$defs/DeleteGraphicOperation"
+    },
+    {
+      "$ref": "#/$defs/AddZoneOperation"
+    },
+    {
+      "$ref": "#/$defs/DeleteZoneOperation"
+    },
+    {
+      "$ref": "#/$defs/CreateNetOperation"
+    },
+    {
+      "$ref": "#/$defs/CreateNetClassOperation"
+    },
+    {
+      "$ref": "#/$defs/DeleteNetClassOperation"
+    },
+    {
+      "$ref": "#/$defs/AssignNetClassOperation"
+    },
+    {
+      "$ref": "#/$defs/DeleteNetOperation"
+    },
+    {
+      "$ref": "#/$defs/PlaceComponentOperation"
+    },
+    {
+      "$ref": "#/$defs/MoveComponentOperation"
+    },
+    {
+      "$ref": "#/$defs/RotateComponentOperation"
+    },
+    {
+      "$ref": "#/$defs/FlipComponentOperation"
+    },
+    {
+      "$ref": "#/$defs/DeleteComponentOperation"
+    },
+    {
+      "$ref": "#/$defs/SetComponentLockedOperation"
+    },
+    {
+      "$ref": "#/$defs/UpdateComponentPropertiesOperation"
+    },
+    {
+      "$ref": "#/$defs/RenameNetOperation"
+    },
+    {
+      "$ref": "#/$defs/AssignPadToNetOperation"
+    },
+    {
+      "$ref": "#/$defs/AddTrackSegmentOperation"
+    },
+    {
+      "$ref": "#/$defs/DeleteTrackOperation"
+    },
+    {
+      "$ref": "#/$defs/RestoreTrackOperation"
+    },
+    {
+      "$ref": "#/$defs/AddViaOperation"
+    },
+    {
+      "$ref": "#/$defs/DeleteViaOperation"
+    }
+  ]
+}

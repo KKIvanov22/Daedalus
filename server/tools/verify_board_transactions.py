@@ -18,6 +18,7 @@ from server.database import SessionLocal
 from server.domain.serialization import to_payload
 from server.models import PcbBoard, PcbBoardArchiveJob, PcbBoardRevision, Project, ValidationRun
 from server.services.pcb_service import PcbService
+from server.assistant.proposal_operations import CreateProposalRequest, prepare_intent
 
 
 def verify():
@@ -31,8 +32,9 @@ def verify():
         service = PcbService(db); board = service.board_for_owner(board_id, user_id)
         base = service.revision_for_board(board)
         definition, footprint = base.canonical_payload["component_definitions"][0], base.canonical_payload["footprint_definitions"][0]
-        original = [{"operation_id":str(uuid.uuid4()), "operation_version":1, "type":"place_component", "payload":{"component_id":str(uuid.uuid4()), "definition_id":definition["id"], "footprint_id":footprint["id"], "reference":"R1", "position":{"x":50_000_000,"y":40_000_000}}}]
-        prepared = service.prepare_operations(board, base_id, original)
+        original = [{"type":"place_component", "payload":{"component_id":str(uuid.uuid4()), "definition_id":definition["id"], "footprint_id":footprint["id"], "reference":"R1", "position":{"x":50_000_000,"y":40_000_000}}}]
+        intent = CreateProposalRequest(client_request_id=uuid.uuid4(), expected_revision_id=base_id, rationale="Explicit transaction QA placement", expected_benefit="Stable preview identity; no engineering benefit claimed", risks=["This is not an approved proposal"], operations=original)
+        prepared = prepare_intent(service, board, base_id, intent)
         assert "terminal_ids" not in original[0]["payload"]
         preview = service.preview(board, base_id, prepared)[0]
         assert to_payload(preview) == to_payload(service.preview(board, base_id, prepared)[0])
@@ -74,7 +76,7 @@ def verify():
         assert db.scalar(select(func.count()).select_from(PcbBoardRevision).where(PcbBoardRevision.board_id == board_id)) == 2
         assert db.scalar(select(func.count()).select_from(ValidationRun).where(ValidationRun.board_revision_id == committed_revision)) == 1
         assert db.scalar(select(func.count()).select_from(PcbBoardArchiveJob).where(PcbBoardArchiveJob.board_revision_id == committed_revision)) == 1
-    return {"verification":"passed", "board_id":str(board_id), "base_revision_id":str(base_id), "committed_revision_id":str(committed_revision), "stable_preview_and_commit_ids":True, "staged_work_private_until_commit":True, "revision_validation_outbox_rolled_back":True, "companion_metadata_atomic":True, "duplicate_commit_reused":True, "inference_used":False}
+    return {"verification":"passed", "board_id":str(board_id), "base_revision_id":str(base_id), "committed_revision_id":str(committed_revision), "typed_intent_prepared":True, "stable_preview_and_commit_ids":True, "staged_work_private_until_commit":True, "revision_validation_outbox_rolled_back":True, "companion_metadata_atomic":True, "duplicate_commit_reused":True, "inference_used":False}
 
 
 def main():
