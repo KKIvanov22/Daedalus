@@ -47,8 +47,11 @@ class DocumentStore:
         self.config = config or DocumentSettings.from_environment()
         self.sources = configured_sources() if sources is None else sources
 
-    def board_project(self, board_id, user_id):
-        project = self.db.scalar(select(Project).join(PcbBoard, PcbBoard.project_id == Project.project_id).where(PcbBoard.board_id == board_id, Project.owner_user_id == user_id))
+    def board_project(self, board_id, user_id, *, lock=False):
+        query = select(Project).join(PcbBoard, PcbBoard.project_id == Project.project_id).where(PcbBoard.board_id == board_id, Project.owner_user_id == user_id)
+        if lock:
+            query = query.with_for_update(of=PcbBoard).execution_options(populate_existing=True)
+        project = self.db.scalar(query)
         if project is None:
             raise HTTPException(404, "Board not found")
         return project

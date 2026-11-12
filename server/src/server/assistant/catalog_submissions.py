@@ -130,11 +130,9 @@ class SubmissionStore:
         self.db,self.catalog,self.policy=db,CatalogStore(db),policy or SubmissionSettings.from_environment()
 
     def scope(self,board,user,lock=False):
+        if lock:return self.catalog.locked_board(board,user).project_id
         project=self.catalog.documents.board_project(board,user)
-        if not lock:return project.project_id
-        self.catalog._parents(project.project_id,user)
-        # Recheck after waiting on the same user/project locks as publication.
-        return self.catalog.documents.board_project(board,user).project_id
+        return project.project_id
 
     def owned(self,board,user,identifier,lock=False):
         project=self.scope(board,user,lock)

@@ -5,7 +5,7 @@ import uuid
 
 from fastapi import HTTPException
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import case, func, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 
 from server.models import ComponentCatalogDailyUsage, ComponentCatalogPart, ComponentSpecRevision, ComponentSpecSource, DatasheetJob, DatasheetParseJob, Project
@@ -32,6 +32,24 @@ class CatalogStore:
     def __init__(self, db, config=None):
         self.db, self.config = db, config or CatalogSettings.from_environment()
         self.documents = DocumentStore(db)
+        self._board_scope = None
+
+    def locked_board(self, board_id, user_id):
+        # Reuse only locks acquired by this store in the exact same active
+        # transaction/savepoint. Commit, rollback and nested rollback invalidate
+        # the scope; a new caller/board always receives fresh ownership checks.
+        root, nested = self.db.get_transaction(), self.db.get_nested_transaction()
+        cached = self._board_scope
+        if cached is not None and cached[:2] == (board_id, user_id) and cached[2] is root and cached[3] is nested and root is not None and root.is_active and self.db.is_active and (nested is None or nested.is_active):
+            return cached[4]
+        self._board_scope = None
+        project = self.documents.board_project(board_id, user_id)
+        self._parents(project.project_id, user_id)
+        # Freeze the board-to-project mapping as well as parent ownership while
+        # reusing this scope. A concurrent move/delete cannot invalidate it.
+        project = self.documents.board_project(board_id, user_id, lock=True)
+        self._board_scope = (board_id, user_id, self.db.get_transaction(), self.db.get_nested_transaction(), project)
+        return project
 
     def owned(self, part_id, user_id, *, lock=False):
         query = select(ComponentCatalogPart).join(Project, Project.project_id == ComponentCatalogPart.project_id).where(ComponentCatalogPart.part_id == part_id, ComponentCatalogPart.owner_user_id == user_id, Project.owner_user_id == user_id)
@@ -81,26 +99,27 @@ class CatalogStore:
         part = self.owned(row.part_id, user_id)
         return self.response(part, row)
 
-    def _stats(self, scope, identifier):
-        predicate = ComponentCatalogPart.owner_user_id == identifier if scope == "user" else ComponentCatalogPart.project_id == identifier
-        return self.db.execute(select(func.count(), func.coalesce(func.sum(ComponentCatalogPart.stored_bytes+ComponentCatalogPart.withdrawal_reserved_bytes), 0)).where(predicate)).one()
-
     def _capacity(self, user_id, project_id, *, new_part=False, added_bytes=0):
-        for scope, identifier, parts, storage in [("user", user_id, self.config.user_parts, self.config.user_storage_bytes), ("project", project_id, self.config.project_parts, self.config.project_storage_bytes)]:
-            count, used = self._stats(scope, identifier)
+        user, project = ComponentCatalogPart.owner_user_id == user_id, ComponentCatalogPart.project_id == project_id
+        stored = ComponentCatalogPart.stored_bytes+ComponentCatalogPart.withdrawal_reserved_bytes
+        counts = self.db.execute(select(func.count().filter(user), func.coalesce(func.sum(stored).filter(user), 0), func.count().filter(project), func.coalesce(func.sum(stored).filter(project), 0)).where(or_(user, project))).one()
+        for scope, count, used, parts, storage in [("user", counts[0], counts[1], self.config.user_parts, self.config.user_storage_bytes), ("project", counts[2], counts[3], self.config.project_parts, self.config.project_storage_bytes)]:
             if (new_part and count >= parts) or used+added_bytes > storage:
                 raise HTTPException(429, {"code": "catalog_capacity_exceeded", "scope": scope}, headers={"Retry-After": "60"})
 
     def _daily(self, user_id, project_id, timestamp):
-        counters = []
-        for scope, identifier, cap in [("user", user_id, self.config.user_daily_reviews), ("project", project_id, self.config.project_daily_reviews)]:
-            day = timestamp.astimezone(timezone.utc).date()
-            self.db.execute(insert(ComponentCatalogDailyUsage).values(scope=scope, scope_id=identifier, day=day, reviews=0).on_conflict_do_nothing())
-            counter = self.db.scalar(select(ComponentCatalogDailyUsage).where(ComponentCatalogDailyUsage.scope == scope, ComponentCatalogDailyUsage.scope_id == identifier, ComponentCatalogDailyUsage.day == day).with_for_update())
+        day = timestamp.astimezone(timezone.utc).date()
+        scopes = [("user", user_id, self.config.user_daily_reviews), ("project", project_id, self.config.project_daily_reviews)]
+        self.db.execute(insert(ComponentCatalogDailyUsage).values([{"scope": scope, "scope_id": identifier, "day": day, "reviews": 0} for scope, identifier, _ in scopes]).on_conflict_do_nothing())
+        rows = self.db.scalars(select(ComponentCatalogDailyUsage).where(tuple_(ComponentCatalogDailyUsage.scope, ComponentCatalogDailyUsage.scope_id, ComponentCatalogDailyUsage.day).in_([(scope, identifier, day) for scope, identifier, _ in scopes])).order_by(case((ComponentCatalogDailyUsage.scope == "user", 0), else_=1)).with_for_update())
+        counters = {(row.scope, row.scope_id): row for row in rows}
+        for scope, identifier, cap in scopes:
+            counter = counters.get((scope, identifier))
+            if counter is None:
+                raise HTTPException(500, "Catalog daily admission counters unavailable")
             if counter.reviews >= cap:
                 raise HTTPException(429, {"code": "catalog_daily_review_limit", "scope": scope}, headers={"Retry-After": "3600"})
-            counters.append(counter)
-        for counter in counters:
+        for counter in counters.values():
             counter.reviews += 1
 
     def _lock_sources(self, sources, user_id, project_id):
@@ -112,9 +131,7 @@ class CatalogStore:
         list(self.db.scalars(select(DatasheetParseJob).where(DatasheetParseJob.parse_id.in_([source.parse_id for source in sources])).order_by(DatasheetParseJob.parse_id).with_for_update().execution_options(populate_existing=True)))
 
     def review(self, board_id, user_id, body):
-        project = self.documents.board_project(board_id, user_id)
-        self._parents(project.project_id, user_id)
-        project = self.documents.board_project(board_id, user_id)
+        project = self.locked_board(board_id, user_id)
         request_hash = digest({"operation": "catalog_review", "project_id": str(project.project_id), **body.model_dump(mode="json")})
         existing = self._existing(project.project_id, user_id, body.client_request_id, request_hash)
         if existing is not None:

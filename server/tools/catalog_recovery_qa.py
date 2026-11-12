@@ -15,6 +15,39 @@ from server.database import SessionLocal
 from server.models import CatalogSubmission,ComponentSpecRevision,ComponentCatalogPart,PcbBoard,Project
 
 
+def verify_lock_scope(board_id,uid):
+    # Real independent PostgreSQL connections prove that a reused scope keeps
+    # its board fence, and that root/savepoint rollback cannot reuse lost locks.
+    for nested in [False,True]:
+        with SessionLocal() as db, SessionLocal() as contender:
+            store=SubmissionStore(db)
+            db.execute(text("SET LOCAL lock_timeout = '250ms'"))
+            savepoint=db.begin_nested() if nested else None
+            store.catalog.locked_board(board_id,uid)
+            store.catalog.locked_board(board_id,uid)
+            query=select(PcbBoard.board_id).where(PcbBoard.board_id==board_id).with_for_update(nowait=True)
+            try:
+                contender.scalar(query)
+            except DBAPIError as error:
+                assert getattr(error.orig,"pgcode",None)=="55P03"
+                contender.rollback()
+            else:
+                raise AssertionError("Checked board scope did not retain its row lock")
+            if savepoint:savepoint.rollback()
+            else:db.rollback()
+            assert contender.scalar(query)==board_id
+            db.execute(text("SET LOCAL lock_timeout = '250ms'"))
+            try:
+                store.catalog.locked_board(board_id,uid)
+            except DBAPIError as error:
+                assert getattr(error.orig,"pgcode",None)=="55P03"
+            else:
+                raise AssertionError("Scope reused a lock released by rollback")
+            finally:
+                db.rollback();contender.rollback()
+    return {"transaction_scoped_board_fence":True,"root_and_savepoint_rollback_recheck":True}
+
+
 def verify_paging(board_id,uid,part_id):
     retained=[]
     with SessionLocal() as db:
@@ -121,4 +154,5 @@ def verify(api,owner,fixture):
         db.execute(delete(Project).where(Project.project_id==uuid.UUID(extra["project_id"]),Project.owner_user_id==uid));db.commit()
         assert db.get(CatalogSubmission,(uid,discard.body.client_request_id)) is None
     paging=verify_paging(board_id,uid,uuid.UUID(fixture["part_id"]))
-    return {"head_revision_id":head["head_revision_id"],"head_version":head["version"],"concurrent_once":True,"immutable_payload":True,"owner_board_isolation":True,"actual_capacity_expiry":True,"publication_rollback":True,"board_project_cascade":True,**paging}
+    locks=verify_lock_scope(board_id,uid)
+    return {"head_revision_id":head["head_revision_id"],"head_version":head["version"],"concurrent_once":True,"immutable_payload":True,"owner_board_isolation":True,"actual_capacity_expiry":True,"publication_rollback":True,"board_project_cascade":True,**paging,**locks}
