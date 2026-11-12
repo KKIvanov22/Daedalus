@@ -14,6 +14,8 @@ import subprocess
 from types import SimpleNamespace
 import uuid
 
+from browser_qa import run_browser
+
 from sqlalchemy import func, select
 
 from analysis_qa import Api, create_fixture
@@ -88,7 +90,7 @@ def main():
         allowed = {"PATH", "SYSTEMROOT", "WINDIR", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP", "HOME", "HOMEDRIVE", "HOMEPATH", "PROGRAMFILES", "PROGRAMFILES(X86)"}
         env = {key: value for key, value in os.environ.items() if key.upper() in allowed}
         env.update(PCB_E2E_ANALYSIS_EVIDENCE=json.dumps({**fixture, "session_id": session_id, "message_id": str(message_id), "job_id": job["job_id"], "email": email, "password": password}), PLAYWRIGHT_JSON_OUTPUT_NAME="test-results/analysis-evidence-report.json")
-        subprocess.run([node, "node_modules/@playwright/test/cli.js", "test", "e2e/assistant-analysis-evidence.spec.ts", "--workers=1", "--output=test-results/analysis-evidence-runtime", "--reporter=line,json"], cwd=root/"client", env=env, check=True, timeout=210)
+        run_browser([node, "node_modules/@playwright/test/cli.js", "test", "e2e/assistant-analysis-evidence.spec.ts", "--workers=1", "--output=test-results/analysis-evidence-runtime", "--reporter=line,json"], cwd=root/"client", env=env, timeout=210)
         with SessionLocal() as db:
             turn = db.get(AssistantMessage, message_id)
             saved_job = db.get(AnalysisJob, uuid.UUID(job["job_id"]))

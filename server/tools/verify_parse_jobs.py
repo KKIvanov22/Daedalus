@@ -19,6 +19,8 @@ import time
 from unittest.mock import patch
 import uuid
 
+from browser_qa import run_browser
+
 from fastapi import HTTPException
 from sqlalchemy import func, select
 
@@ -40,7 +42,7 @@ def browser_check(root, fixture):
     environment.update(PCB_E2E_PARSE_JOBS=json.dumps(fixture), PLAYWRIGHT_JSON_OUTPUT_NAME=str(report))
     node = shutil.which("node")
     assert node, "Node and Chrome are required for browser verification"
-    subprocess.run([node, "node_modules/@playwright/test/cli.js", "test", "e2e/assistant-document-parses.spec.ts", "--workers=1", f"--output=test-results/parse-jobs-{phase}-runtime", "--reporter=line,json"], cwd=root/"client", env=environment, check=True, timeout=210)
+    run_browser([node, "node_modules/@playwright/test/cli.js", "test", "e2e/assistant-document-parses.spec.ts", "--workers=1", f"--output=test-results/parse-jobs-{phase}-runtime", "--reporter=line,json"], cwd=root/"client", env=environment, timeout=210)
     data = json.loads(report.read_text(encoding="utf-8"))
     for suite in data["suites"]:
         for spec in suite["specs"]:

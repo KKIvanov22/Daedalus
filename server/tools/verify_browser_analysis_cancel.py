@@ -12,6 +12,8 @@ import shutil
 import subprocess
 import uuid
 
+from browser_qa import run_browser
+
 
 def main():
     root = Path(__file__).resolve().parents[2]
@@ -42,7 +44,7 @@ def main():
         subprocess.run([*compose, "pause", "analysis-worker"], cwd=root, check=True, timeout=30)
         if not state()["Paused"]:
             raise RuntimeError("The solver worker was not paused")
-        subprocess.run([node, "node_modules/@playwright/test/cli.js", "test", "e2e/assistant-analysis-cancel.spec.ts", "--workers=1", "--output=test-results/analysis-cancel-runtime", "--reporter=line,json"], cwd=root/"client", env=browser_env, check=True, timeout=210)
+        run_browser([node, "node_modules/@playwright/test/cli.js", "test", "e2e/assistant-analysis-cancel.spec.ts", "--workers=1", "--output=test-results/analysis-cancel-runtime", "--reporter=line,json"], cwd=root/"client", env=browser_env, timeout=210)
     finally:
         subprocess.run([*compose, "unpause", "analysis-worker"], cwd=root, check=True, timeout=30)
         restored = state()

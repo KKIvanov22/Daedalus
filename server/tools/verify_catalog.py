@@ -12,7 +12,6 @@ import os
 from pathlib import Path
 import secrets
 import shutil
-import subprocess
 import time
 from unittest.mock import patch
 import uuid
@@ -33,6 +32,7 @@ from server.models import ComponentCatalogDailyUsage, ComponentCatalogPart, Comp
 
 
 def browser_check(root, fixture, *, library=False, authoring=False, lookup=False, tools=False, compare=False, recovery=False, session_boundary=False):
+    from browser_qa import run_browser
     allowed = {"PATH", "SYSTEMROOT", "WINDIR", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP", "HOME", "HOMEDRIVE", "HOMEPATH", "PROGRAMFILES", "PROGRAMFILES(X86)"}
     environment = {key: value for key, value in os.environ.items() if key.upper() in allowed}
     name = "session-boundary" if session_boundary else "catalog-recovery" if recovery else "catalog-compare" if compare else "catalog-tools" if tools else "catalog-lookup" if lookup else "catalog-authoring" if authoring else "catalog-library" if library else "catalog"
@@ -40,7 +40,7 @@ def browser_check(root, fixture, *, library=False, authoring=False, lookup=False
     environment.update({"PCB_E2E_SESSION_BOUNDARY" if session_boundary else "PCB_E2E_CATALOG_RECOVERY" if recovery else "PCB_E2E_CATALOG_COMPARE" if compare else "PCB_E2E_CATALOG_TOOLS" if tools else "PCB_E2E_CATALOG_LOOKUP" if lookup else "PCB_E2E_CATALOG_AUTHORING" if authoring else "PCB_E2E_CATALOG_LIBRARY" if library else "PCB_E2E_CATALOG": json.dumps(fixture), "PLAYWRIGHT_JSON_OUTPUT_NAME": str(report)})
     node = shutil.which("node")
     assert node, "Node and Chrome are required for browser verification"
-    subprocess.run([node, "node_modules/@playwright/test/cli.js", "test", f"e2e/assistant-{name}.spec.ts", "--workers=1", f"--output=test-results/{name}-runtime", "--reporter=line,json"], cwd=root/"client", env=environment, check=True, timeout=360 if authoring else 210)
+    run_browser([node, "node_modules/@playwright/test/cli.js", "test", f"e2e/assistant-{name}.spec.ts", "--workers=1", f"--output=test-results/{name}-runtime", "--reporter=line,json"], cwd=root/"client", env=environment, timeout=360 if authoring else 210)
     data = json.loads(report.read_bytes())
     for suite in data["suites"]:
         for spec in suite["specs"]:

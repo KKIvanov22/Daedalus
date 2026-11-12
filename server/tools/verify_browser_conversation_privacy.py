@@ -8,6 +8,8 @@ import shutil
 import subprocess
 import uuid
 
+from browser_qa import run_browser
+
 
 def main():
     root = Path(__file__).resolve().parents[2]
@@ -35,7 +37,7 @@ def main():
     try:
         subprocess.run([*compose, "pause", "assistant-worker"], cwd=root, check=True, timeout=30)
         assert state()["Paused"]
-        subprocess.run([node, "node_modules/@playwright/test/cli.js", "test", "e2e/assistant-conversation-privacy.spec.ts", "--workers=1", "--output=test-results/conversation-privacy-runtime", "--reporter=line,json"], cwd=root/"client", env=env, check=True, timeout=210)
+        run_browser([node, "node_modules/@playwright/test/cli.js", "test", "e2e/assistant-conversation-privacy.spec.ts", "--workers=1", "--output=test-results/conversation-privacy-runtime", "--reporter=line,json"], cwd=root/"client", env=env, timeout=210)
     finally:
         subprocess.run([*compose, "unpause", "assistant-worker"], cwd=root, check=True, timeout=30)
         assert state()["Running"] and not state()["Paused"]

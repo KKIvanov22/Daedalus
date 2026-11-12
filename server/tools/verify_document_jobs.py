@@ -18,6 +18,8 @@ import time
 from unittest.mock import patch
 import uuid
 
+from browser_qa import run_browser
+
 from fastapi import HTTPException
 from sqlalchemy import func, select
 
@@ -67,7 +69,7 @@ def browser_check(root, fixture, *, library=False):
     env.update({"PCB_E2E_DOCUMENT_LIBRARY" if library else "PCB_E2E_DOCUMENT_GATEWAY": json.dumps(fixture), "PLAYWRIGHT_JSON_OUTPUT_NAME": f"test-results/{name}-report.json"})
     node = shutil.which("node")
     assert node, "Node and Chrome are required"
-    subprocess.run([node, "node_modules/@playwright/test/cli.js", "test", "e2e/assistant-document-library.spec.ts" if library else "e2e/assistant-document-gateway.spec.ts", "--workers=1", f"--output=test-results/{name}-runtime", "--reporter=line,json"], cwd=root/"client", env=env, check=True, timeout=210)
+    run_browser([node, "node_modules/@playwright/test/cli.js", "test", "e2e/assistant-document-library.spec.ts" if library else "e2e/assistant-document-gateway.spec.ts", "--workers=1", f"--output=test-results/{name}-runtime", "--reporter=line,json"], cwd=root/"client", env=env, timeout=210)
 
 
 def main():
