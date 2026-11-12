@@ -1,3 +1,5 @@
+import {LOCAL_IDENTITY_CHANGE,SESSION_GENERATION_KEY,SESSION_LOCK} from "./session-identity.ts";
+
 type LockMode = "shared" | "exclusive";
 export type SessionTransport = {
   lock: (mode: LockMode, action: () => Promise<Response>) => Promise<Response>;
@@ -43,14 +45,13 @@ export function browserSessionFetch(path: string, init?: RequestInit): Promise<R
   if (typeof navigator === "undefined" || !navigator.locks) {
     throw new SessionCoordinationError("This workspace requires a current browser over HTTPS (or localhost) for secure multi-tab sessions.");
   }
-  const storageKey = "pcb-session-generation-v1";
   const storageError = () => new SessionCoordinationError("Site storage is unavailable. Enable storage for this workspace to use secure multi-tab sessions.");
   const generation = () => {
-    try { return window.localStorage.getItem(storageKey) ?? ""; }
+    try { return window.localStorage.getItem(SESSION_GENERATION_KEY) ?? ""; }
     catch { throw storageError(); }
   };
   return coordinatedSessionFetch(path, init, {
-    lock: async (mode, action) => await navigator.locks.request("pcb-session-v1", { mode, signal: init?.signal ?? undefined }, action),
+    lock: async (mode, action) => await navigator.locks.request(SESSION_LOCK, { mode, signal: init?.signal ?? undefined }, action),
     send: (url, options) => {
       const headers = new Headers(options?.headers);
       if (!headers.has("Accept")) headers.set("Accept", "application/json");
@@ -58,8 +59,9 @@ export function browserSessionFetch(path: string, init?: RequestInit): Promise<R
     },
     generation,
     changed: () => {
-      try { window.localStorage.setItem(storageKey, crypto.randomUUID()); }
+      try { window.localStorage.setItem(SESSION_GENERATION_KEY, crypto.randomUUID()); }
       catch { throw storageError(); }
+      window.dispatchEvent(new Event(LOCAL_IDENTITY_CHANGE));
     },
   });
 }

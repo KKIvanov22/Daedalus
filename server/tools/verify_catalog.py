@@ -32,12 +32,12 @@ from server.database import SessionLocal
 from server.models import ComponentCatalogDailyUsage, ComponentCatalogPart, ComponentSpecRevision, ComponentSpecSource, ComponentSpecClaim, DatasheetJob, DatasheetParseJob, Project
 
 
-def browser_check(root, fixture, *, library=False, authoring=False, lookup=False, tools=False, compare=False, recovery=False):
+def browser_check(root, fixture, *, library=False, authoring=False, lookup=False, tools=False, compare=False, recovery=False, session_boundary=False):
     allowed = {"PATH", "SYSTEMROOT", "WINDIR", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP", "HOME", "HOMEDRIVE", "HOMEPATH", "PROGRAMFILES", "PROGRAMFILES(X86)"}
     environment = {key: value for key, value in os.environ.items() if key.upper() in allowed}
-    name = "catalog-recovery" if recovery else "catalog-compare" if compare else "catalog-tools" if tools else "catalog-lookup" if lookup else "catalog-authoring" if authoring else "catalog-library" if library else "catalog"
+    name = "session-boundary" if session_boundary else "catalog-recovery" if recovery else "catalog-compare" if compare else "catalog-tools" if tools else "catalog-lookup" if lookup else "catalog-authoring" if authoring else "catalog-library" if library else "catalog"
     report = root/f"client/test-results/{name}-report.json"
-    environment.update({"PCB_E2E_CATALOG_RECOVERY" if recovery else "PCB_E2E_CATALOG_COMPARE" if compare else "PCB_E2E_CATALOG_TOOLS" if tools else "PCB_E2E_CATALOG_LOOKUP" if lookup else "PCB_E2E_CATALOG_AUTHORING" if authoring else "PCB_E2E_CATALOG_LIBRARY" if library else "PCB_E2E_CATALOG": json.dumps(fixture), "PLAYWRIGHT_JSON_OUTPUT_NAME": str(report)})
+    environment.update({"PCB_E2E_SESSION_BOUNDARY" if session_boundary else "PCB_E2E_CATALOG_RECOVERY" if recovery else "PCB_E2E_CATALOG_COMPARE" if compare else "PCB_E2E_CATALOG_TOOLS" if tools else "PCB_E2E_CATALOG_LOOKUP" if lookup else "PCB_E2E_CATALOG_AUTHORING" if authoring else "PCB_E2E_CATALOG_LIBRARY" if library else "PCB_E2E_CATALOG": json.dumps(fixture), "PLAYWRIGHT_JSON_OUTPUT_NAME": str(report)})
     node = shutil.which("node")
     assert node, "Node and Chrome are required for browser verification"
     subprocess.run([node, "node_modules/@playwright/test/cli.js", "test", f"e2e/assistant-{name}.spec.ts", "--workers=1", f"--output=test-results/{name}-runtime", "--reporter=line,json"], cwd=root/"client", env=environment, check=True, timeout=360 if authoring else 210)
@@ -47,7 +47,7 @@ def browser_check(root, fixture, *, library=False, authoring=False, lookup=False
             for case in spec["tests"]:
                 for result in case["results"]:
                     for attachment in result.get("attachments", []):
-                        if attachment["name"] == ("catalog-recovery" if recovery else "catalog-compare" if compare else "catalog-tools" if tools else "catalog-lookup" if lookup else "catalog-authoring" if authoring else "catalog-library" if library else "catalog-gateway"):
+                        if attachment["name"] == ("session-boundary" if session_boundary else "catalog-recovery" if recovery else "catalog-compare" if compare else "catalog-tools" if tools else "catalog-lookup" if lookup else "catalog-authoring" if authoring else "catalog-library" if library else "catalog-gateway"):
                             return json.loads(base64.b64decode(attachment["body"])) if attachment.get("body") else json.loads(Path(attachment["path"]).read_bytes())
     raise AssertionError("Browser did not attach its actual catalog verification identity")
 
@@ -77,6 +77,7 @@ def main():
     browser_mode.add_argument("--browser", action="store_true")
     browser_mode.add_argument("--browser-library", action="store_true")
     browser_mode.add_argument("--browser-lookup", action="store_true")
+    browser_mode.add_argument("--browser-session-boundary",action="store_true",help="Actual two-account cross-tab source/recovery view invalidation and login/logout workflow")
     browser_mode.add_argument("--browser-recovery-only",action="store_true",help="Fresh actual source-backed catalog submission reload and lifecycle controls")
     browser_mode.add_argument("--browser-compare-only",action="store_true",help="Fresh actual source-bound comparison, head/history guards and production browser workflow")
     browser_mode.add_argument("--browser-catalog-tools",action="store_true",help="Real read-only catalog traces on a cancelled turn and browser pin navigation; no inference")
@@ -134,12 +135,24 @@ def main():
         variant["review_note"] = "Explicit exact-label ambiguity QA using the publisher's package code. No package equivalence or distinct physical product is inferred; only identity evidence was reviewed."
         return ReviewContent.model_validate(variant)
 
-    if args.browser_lookup_only or args.browser_catalog_tools or args.model_catalog or args.browser_compare_only or args.browser_recovery_only:
+    if args.browser_lookup_only or args.browser_catalog_tools or args.model_catalog or args.browser_compare_only or args.browser_recovery_only or args.browser_session_boundary:
         project, board, document, parsed, values = source_fixture()
         path = f"/assistant/boards/{board}/catalog/reviews"
         def publish(values):
             return api.request(path,CreateSpecReview(client_request_id=uuid.uuid4(),expected_revision_id=None,content=values).model_dump(mode="json"),owner,201)
         first = publish(values)
+        if args.browser_session_boundary:
+            private_note="Explicit unsubmitted session-boundary review QA "+uuid.uuid4().hex
+            pending=api.request(f"/assistant/boards/{board}/catalog/submissions",{"kind":"review","body":{"client_request_id":str(uuid.uuid4()),"expected_revision_id":first["revision"]["revision_id"],"content":{**values.model_dump(mode="json"),"review_note":private_note}}},owner,201)
+            alternate_name="boundary_qa_"+uuid.uuid4().hex[:12]
+            alternate_password=secrets.token_urlsafe(32)
+            alternate_email=alternate_name+"@example.com"
+            alternate_token=api.request("/auth/register",{"username":alternate_name,"email":alternate_email,"password":alternate_password,"display_name":"Other account boundary QA"},expected=201)["access_token"]
+            alternate_project=api.request("/projects",{"name":"Other account isolated workspace "+uuid.uuid4().hex[:8]},alternate_token,201)
+            fixture={"project_id":project,"board_id":board,"part_id":first["part"]["part_id"],"pending_id":pending["client_request_id"],"pending_sha256":pending["payload_sha256"],"private_note":private_note,"email":email,"password":password,"alternate_email":alternate_email,"alternate_password":alternate_password,"alternate_project_id":alternate_project["project_id"],"alternate_project_name":alternate_project["name"]}
+            result=browser_check(Path(__file__).resolve().parents[2],fixture,session_boundary=True)
+            print(json.dumps({"verification":"passed","project_id":project,"board_id":board,"document_id":document,"parse_id":parsed,"browser":result,"inference_used":False},indent=2))
+            return
         if args.browser_recovery_only:
             from catalog_recovery_qa import verify
             fixture={"project_id":project,"board_id":board,"document_id":document,"parse_id":parsed,"part_id":first["part"]["part_id"],"content":values.model_dump(mode="json"),"email":email,"password":password}

@@ -3103,7 +3103,7 @@ export function PcbEditor({
   if (!envelope)
     return (
       <main className="pcb-loading">
-        <p>{error || "Loading board…"}</p>
+        {error ? <div role="alert"><h1>Board unavailable</h1><p>{error}</p></div> : <p role="status">Loading board…</p>}
       </main>
     );
   const netResults = pagedResults(matchingNets, netPage);
