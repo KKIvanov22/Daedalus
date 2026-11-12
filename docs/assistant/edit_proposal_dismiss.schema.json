@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daedalus.local/schemas/edit_proposal_dismiss/1",
+  "additionalProperties": false,
+  "properties": {
+    "payload_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Payload Sha256",
+      "type": "string"
+    }
+  },
+  "required": [
+    "payload_sha256"
+  ],
+  "title": "DismissPreviewRequest",
+  "type": "object"
+}

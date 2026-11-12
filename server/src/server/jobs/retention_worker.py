@@ -12,6 +12,7 @@ from server.database import SessionLocal
 from server.assistant.conversation_retention import RetentionStore
 from server.assistant.retention_policy import RetentionSettings, WAKE_QUEUE
 from server.assistant.catalog_submissions import expire_submissions
+from server.assistant.proposal_store import expire_previews
 
 logger = logging.getLogger(__name__)
 HEARTBEAT_KEY = "pcb:assistant:retention:heartbeat"
@@ -32,6 +33,9 @@ async def serve():
             result=RetentionStore(db, policy).process_batch()
             result["catalog_submissions_expired"]=expire_submissions(db,policy.cleanup_batch)
             if result["catalog_submissions_expired"]>=policy.cleanup_batch:result["pending"]+=1
+            previews=expire_previews(db,policy.cleanup_batch)
+            result["proposal_bodies_expired"],result["proposal_receipts_expired"]=previews["bodies"],previews["receipts"]
+            if max(previews.values())>=policy.cleanup_batch:result["pending"]+=1
             return result
 
     try:

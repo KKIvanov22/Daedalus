@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daedalus.local/schemas/edit_proposal_receipt/1",
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "edit_proposal_receipt/1",
+      "default": "edit_proposal_receipt/1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "proposal_id": {
+      "format": "uuid",
+      "title": "Proposal Id",
+      "type": "string"
+    },
+    "client_request_id": {
+      "format": "uuid",
+      "title": "Client Request Id",
+      "type": "string"
+    },
+    "board_id": {
+      "format": "uuid",
+      "title": "Board Id",
+      "type": "string"
+    },
+    "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+    },
+    "base_revision_id": {
+      "format": "uuid",
+      "title": "Base Revision Id",
+      "type": "string"
+    },
+    "base_revision": {
+      "minimum": 1,
+      "title": "Base Revision",
+      "type": "integer"
+    },
+    "request_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Request Sha256",
+      "type": "string"
+    },
+    "base_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Base Sha256",
+      "type": "string"
+    },
+    "preview_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Preview Sha256",
+      "type": "string"
+    },
+    "payload_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Payload Sha256",
+      "type": "string"
+    },
+    "payload_bytes": {
+      "maximum": 16777216,
+      "minimum": 1,
+      "title": "Payload Bytes",
+      "type": "integer"
+    },
+    "operation_count": {
+      "maximum": 1000,
+      "minimum": 1,
+      "title": "Operation Count",
+      "type": "integer"
+    },
+    "change_count": {
+      "minimum": 1,
+      "title": "Change Count",
+      "type": "integer"
+    },
+    "status": {
+      "enum": [
+        "draft",
+        "expired",
+        "dismissed",
+        "logout"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "expires_at": {
+      "format": "date-time",
+      "title": "Expires At",
+      "type": "string"
+    },
+    "receipt_expires_at": {
+      "format": "date-time",
+      "title": "Receipt Expires At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "proposal_id",
+    "client_request_id",
+    "board_id",
+    "project_id",
+    "base_revision_id",
+    "base_revision",
+    "request_sha256",
+    "base_sha256",
+    "preview_sha256",
+    "payload_sha256",
+    "payload_bytes",
+    "operation_count",
+    "change_count",
+    "status",
+    "created_at",
+    "expires_at",
+    "receipt_expires_at"
+  ],
+  "title": "ProposalReceipt",
+  "type": "object"
+}

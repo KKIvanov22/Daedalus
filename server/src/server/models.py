@@ -592,6 +592,42 @@ class DatasheetParseDailyUsage(Base):
     requests: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
 
 
+class AssistantEditProposal(Base):
+    __tablename__ = "assistant_edit_proposals"
+    __table_args__ = (
+        UniqueConstraint("owner_user_id", "client_request_id", name="uq_edit_proposal_request"),
+        CheckConstraint("base_revision >= 1", name="ck_edit_proposal_revision"),
+        CheckConstraint("payload_bytes BETWEEN 1 AND 16777216", name="ck_edit_proposal_size"),
+        CheckConstraint("expires_at > created_at AND receipt_expires_at >= expires_at", name="ck_edit_proposal_expiry"),
+        CheckConstraint("(payload_json IS NOT NULL AND erased_at IS NULL AND erasure_reason IS NULL AND payload_bytes = octet_length(payload_json) AND payload_sha256 = encode(pg_catalog.sha256(convert_to(payload_json, 'UTF8')), 'hex')) OR (payload_json IS NULL AND erased_at IS NOT NULL AND erasure_reason IS NOT NULL AND erasure_reason IN ('expired','dismissed','logout'))", name="ck_edit_proposal_payload"),
+        Index("ix_edit_proposal_owner_created", "owner_user_id", "created_at", "proposal_id"),
+        Index("ix_edit_proposal_board_created", "board_id", "created_at", "proposal_id"),
+        Index("ix_edit_proposal_project", "project_id"),
+        Index("ix_edit_proposal_expiry", "expires_at"),
+        Index("ix_edit_proposal_receipt_expiry", "receipt_expires_at"),
+    )
+    proposal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    owner_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False)
+    client_request_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("projects.project_id", ondelete="CASCADE"), nullable=False)
+    board_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("pcb_boards.board_id", ondelete="CASCADE"), nullable=False)
+    base_revision_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("pcb_board_revisions.revision_id", ondelete="CASCADE"), nullable=False)
+    base_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    request_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    base_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    preview_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload_json: Mapped[str | None] = mapped_column(Text, nullable=True, deferred=True)
+    payload_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    payload_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    operation_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    change_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    receipt_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    erased_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    erasure_reason: Mapped[str | None] = mapped_column(String(16), nullable=True)
+
+
 class CatalogSubmission(Base):
     __tablename__ = "catalog_submissions"
     __table_args__ = (
