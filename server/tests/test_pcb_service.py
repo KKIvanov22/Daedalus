@@ -15,6 +15,56 @@ from server.domain.templates import rectangular_two_layer_board
 from server.domain.serialization import to_payload
 
 class PcbServiceTests(unittest.TestCase):
+    def test_staged_commit_leaves_revision_validation_and_outbox_in_callers_transaction(self):
+        canonical = rectangular_two_layer_board("board", 10_000_000, 10_000_000)
+        base_id = uuid.uuid4()
+        board = SimpleNamespace(board_id=canonical.id, project_id=uuid.uuid4(), current_revision=1)
+        db = Mock(); db.scalar.side_effect = [board, None, None]
+        service = PcbService(db)
+        service.revision_for_board = Mock(return_value=SimpleNamespace(revision_id=base_id, revision=1, canonical_payload=to_payload(canonical), source_format="daedalus", source_filename="native", import_report={}))
+        operation = {"operation_id": str(uuid.uuid4()), "operation_version": 1, "type": "create_net", "payload": {"net_id": str(uuid.uuid4()), "name": "VCC"}}
+        revision, run, connectivity = service.stage_commit(board, base_id, uuid.uuid4(), [operation])
+        self.assertEqual(revision.parent_revision_id, base_id)
+        self.assertEqual(revision.canonical_payload["nets"][0]["name"], "VCC")
+        self.assertIs(run.board_revision, revision)
+        self.assertIn("islands", connectivity)
+        self.assertEqual(board.current_revision, 2)
+        self.assertEqual(db.flush.call_count, 2)
+        self.assertIs(db.add.call_args.args[0].board_revision_id, revision.revision_id)
+        db.commit.assert_not_called(); db.rollback.assert_not_called()
+
+    def test_prepared_placement_detaches_input_and_keeps_exact_ids_across_previews(self):
+        canonical = rectangular_two_layer_board("board", 100_000_000, 80_000_000)
+        base_id = uuid.uuid4(); db = Mock(); service = PcbService(db)
+        service.revision_for_board = Mock(return_value=SimpleNamespace(revision_id=base_id, revision=1, canonical_payload=to_payload(canonical)))
+        board = SimpleNamespace(project_id=uuid.uuid4())
+        operation = {"operation_id": str(uuid.uuid4()), "operation_version": 1, "type": "place_component", "payload": {"component_id": str(uuid.uuid4()), "definition_id": str(canonical.component_definitions[0].id), "footprint_id": str(canonical.footprint_definitions[0].id), "reference": "R1", "position": {"x": 5_000_000, "y": 5_000_000}, "terminal_ids": None}}
+        prepared = service.prepare_operations(board, base_id, [operation])
+        self.assertIsNone(operation["payload"]["terminal_ids"])
+        ids = prepared[0]["payload"]["terminal_ids"]
+        first = service.preview(board, base_id, prepared)[0]
+        second = service.preview(board, base_id, prepared)[0]
+        self.assertEqual(to_payload(first), to_payload(second))
+        self.assertEqual({str(item.id) for item in first.terminals}, set(ids.values()))
+        self.assertEqual(service.prepare_operations(board, base_id, prepared), prepared)
+        prepared[0]["payload"]["position"]["x"] += 1
+        self.assertEqual(operation["payload"]["position"]["x"], 5_000_000)
+        db.commit.assert_not_called(); db.add.assert_not_called()
+
+    def test_preparation_keeps_canonical_batch_and_json_guards(self):
+        canonical = rectangular_two_layer_board("board", 10_000_000, 10_000_000)
+        base_id = uuid.uuid4(); service = PcbService(Mock())
+        service.revision_for_board = Mock(return_value=SimpleNamespace(revision_id=base_id, revision=1, canonical_payload=to_payload(canonical)))
+        operation = {"operation_id": str(uuid.uuid4()), "operation_version": 1, "type": "create_net", "payload": {"net_id": str(uuid.uuid4()), "name": "VCC"}}
+        for operations in [[], [None], [{**operation, "payload": {"name": float("nan")}}], [operation, operation]]:
+            with self.subTest(operations=operations), self.assertRaises(CommandError):
+                service.prepare_operations(SimpleNamespace(project_id=uuid.uuid4()), base_id, operations)
+        rename = {**operation, "type":"rename_net", "payload":{"net_id":operation["payload"]["net_id"], "name":"GND"}}
+        with self.assertRaisesRegex(CommandError, "Duplicate operation ID"):
+            service.prepare_operations(SimpleNamespace(project_id=uuid.uuid4()), base_id, [operation, rename])
+        with self.assertRaisesRegex(CommandError, "changed"):
+            service.prepare_operations(SimpleNamespace(project_id=uuid.uuid4()), uuid.uuid4(), [operation])
+
     def test_commit_locks_and_refreshes_board_before_revision_check(self):
         board_id, project_id, base_id, commit_id = (uuid.uuid4() for _ in range(4))
         stale_board = SimpleNamespace(board_id=board_id, project_id=project_id, current_revision=1)

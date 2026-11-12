@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from server.domain.board import Board
-from server.domain.commands import CommandError, MAX_PREVIEW_OPERATIONS, apply_operations
+from server.domain.commands import CommandError, MAX_COMMIT_OPERATIONS, MAX_PREVIEW_OPERATIONS, apply_operation, apply_operations
 from server.domain.serialization import CanonicalPayloadError, from_payload, to_payload
 from server.domain.templates import rectangular_two_layer_board
 from server.domain.validation import Severity, ValidationCategory, ValidationReport, evaluate_editor_board, validate_board
@@ -70,6 +70,26 @@ class PcbService:
         return persisted, revision, run
 
     def commit(self, board: PcbBoard, base_revision_id: uuid.UUID, client_commit_id: uuid.UUID, operations: list[dict[str, Any]]) -> tuple[PcbBoardRevision, ValidationRun, dict[str, object] | None]:
+        """Publish an ordinary editor transaction with its validation/outbox."""
+        try:
+            revision, run, connectivity = self.stage_commit(board, base_revision_id, client_commit_id, operations)
+            self.db.commit()
+        except IntegrityError as error:
+            self.db.rollback()
+            constraint = getattr(getattr(error.orig, "diag", None), "constraint_name", None)
+            if constraint in {"uq_pcb_revision_operation_id", "pcb_board_revision_operations_pkey"}:
+                raise CommandError("Operation ID was already used by a saved revision") from error
+            raise
+        self.db.refresh(revision); self.db.refresh(run)
+        return revision, run, connectivity
+
+    def stage_commit(self, board: PcbBoard, base_revision_id: uuid.UUID, client_commit_id: uuid.UUID, operations: list[dict[str, Any]]) -> tuple[PcbBoardRevision, ValidationRun, dict[str, object] | None]:
+        """Stage a checked revision in the caller's transaction; never commit.
+
+        The caller must commit or roll back the entire transaction, including
+        its own authorization/audit rows. Integrity errors propagate unchanged
+        so that no approval can survive a failed board publication.
+        """
         # Serialize writers before checking either the idempotency key or the
         # base revision. A stale ORM instance must not let two writers both
         # allocate the same next revision number.
@@ -126,16 +146,43 @@ class PcbService:
         revision.operations = [PcbBoardRevisionOperation(operation_id=uuid.UUID(str(operation["operation_id"])), sequence=index, operation_type=str(operation["type"]), payload=operation["payload"]) for index, operation in enumerate(materialized_operations)]
         run = self._run(revision, report)
         locked_board.current_revision = next_board.revision
-        try:
-            self.db.add_all((revision, run)); self.db.flush(); PcbArchiveService(self.db).enqueue(revision); self.db.commit()
-        except IntegrityError as error:
-            self.db.rollback()
-            constraint = getattr(getattr(error.orig, "diag", None), "constraint_name", None)
-            if constraint in {"uq_pcb_revision_operation_id", "pcb_board_revision_operations_pkey"}:
-                raise CommandError("Operation ID was already used by a saved revision") from error
-            raise
-        self.db.refresh(revision); self.db.refresh(run)
+        self.db.add_all((revision, run)); self.db.flush()
+        PcbArchiveService(self.db).enqueue(revision); self.db.flush()
         return revision, run, connectivity
+
+    def prepare_operations(self, board: PcbBoard, base_revision_id: uuid.UUID, operations: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Detach a batch and freeze generated identities before its preview.
+
+        Catalog references retain owned immutable version IDs. Only the
+        temporary planning copy is materialized, using the same resolver and
+        command engine as preview/commit. A stored prepared batch can then be
+        previewed repeatedly without regenerating placement terminal IDs.
+        """
+        if not isinstance(operations, list) or not 1 <= len(operations) <= MAX_COMMIT_OPERATIONS:
+            raise CommandError(f"Batch must contain 1-{MAX_COMMIT_OPERATIONS} operations")
+        try:
+            prepared = json.loads(json.dumps(operations, allow_nan=False))
+        except (TypeError, ValueError) as error:
+            raise CommandError("Operations must contain finite JSON values") from error
+        if any(not isinstance(operation, dict) for operation in prepared):
+            raise CommandError("Operations must be objects")
+        current = self.revision_for_board(board)
+        if current is None: raise CommandError("Board has no current revision")
+        if current.revision_id != base_revision_id: raise StaleRevisionError(current.revision_id)
+        canonical = from_payload(current.canonical_payload)
+        materialized = self._materialize_catalog_operations(board.project_id, canonical, prepared)
+        for original, operation in zip(prepared, materialized, strict=True):
+            if operation.get("type") == "place_component" and isinstance(operation.get("payload"), dict) and operation["payload"].get("terminal_ids") is None:
+                footprint = next((item for item in canonical.footprint_definitions if str(item.id) == str(operation["payload"].get("footprint_id"))), None)
+                if footprint is None: raise CommandError("Footprint definition not found")
+                ids = {str(pad.id): str(uuid.uuid4()) for pad in footprint.pads if pad.copper_layer_ids}
+                original["payload"]["terminal_ids"] = ids
+                operation["payload"]["terminal_ids"] = ids
+            canonical = apply_operation(canonical, operation)
+        # Enforce batch IDs and duplicate bounds through the canonical engine,
+        # after all generated identities have been frozen in the detached copy.
+        apply_operations(from_payload(current.canonical_payload), materialized)
+        return prepared
 
     def preview(self, board: PcbBoard, base_revision_id: uuid.UUID, operations: list[dict[str, Any]]) -> tuple[Board, ValidationReport, dict[str, object]]:
         current = self.revision_for_board(board)
