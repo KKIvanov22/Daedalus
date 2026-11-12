@@ -6,7 +6,7 @@ import type { CatalogReviewContent } from "../lib/assistant-catalog-contracts";
 test("real catalog tool evidence opens exact source pins and rejects mismatched delivery",async({page})=>{
   test.skip(!process.env.PCB_E2E_CATALOG_TOOLS,"Use verify_catalog.py --browser-catalog-tools for actual source/tool evidence without inference.");
   test.setTimeout(180_000);
-  const f=JSON.parse(process.env.PCB_E2E_CATALOG_TOOLS!) as {board_id:string;project_id:string;part_id:string;session_id:string;message_id:string;rev:number;pinned_revision_id:string;pinned_sha256:string;content:CatalogReviewContent;quantity:{key:string};model_backed?:boolean;email:string;password:string};
+  const f=JSON.parse(process.env.PCB_E2E_CATALOG_TOOLS!) as {board_id:string;project_id:string;part_id:string;session_id:string;message_id:string;rev:number;pinned_revision_id:string;pinned_sha256:string;content:CatalogReviewContent;quantity:{key:string};model_backed?:boolean;comparison_identity?:CatalogReviewContent["identity"];comparison_candidates?:{part_id:string;revision_id:string}[];email:string;password:string};
   const origin=new URL(test.info().project.use.baseURL as string).origin;
   expect((await page.request.post("/api/auth/login",{headers:{Origin:origin},data:{email:f.email,password:f.password,cookie_consent:true}})).status()).toBe(200);
   const path=`/api/assistant/sessions/${f.session_id}`,evidencePath=`${path}/messages/${f.message_id}/evidence`;
@@ -30,10 +30,24 @@ test("real catalog tool evidence opens exact source pins and rejects mismatched 
       expect(run).toBeTruthy();await card.getByRole("button",{name:run.call_id,exact:true}).click();
     } else await card.getByRole("button",{name:"Inspect tool evidence",exact:true}).click();
   }
-  async function inspect(tool="get component specs") {
+  async function inspect(tool="get component specs",comparison=false) {
     await requestEvidence(tool);
     const article=evidence.locator("article").filter({has:page.getByRole("heading",{name:tool,exact:true})});
-    await article.getByRole("button",{name:`Inspect catalog review ${f.content.identity.mpn} version 1`,exact:true}).click();
+    const identity=comparison?f.comparison_identity!:f.content.identity;
+    await article.getByRole("button",{name:`Inspect catalog review ${identity.mpn} version 1 · ${identity.manufacturer} · ${identity.package}`,exact:true}).click();
+  }
+  if(f.comparison_candidates){
+    await page.setViewportSize({width:390,height:844});
+    await requestEvidence("compare component specs");
+    const comparisonEvidence=evidence.locator("article").filter({has:page.getByRole("heading",{name:"compare component specs",exact:true})});
+    for(const identity of [f.content.identity,f.comparison_identity!]){
+      await expect(comparisonEvidence.getByRole("button",{name:`Inspect catalog review ${identity.mpn} version 1 · ${identity.manufacturer} · ${identity.package}`,exact:true})).toBeVisible();
+    }
+    expect(await evidence.evaluate(node=>node.scrollWidth<=node.clientWidth+1)).toBe(true);
+    expect((await new AxeBuilder({page}).include('.pcb-assistant-evidence-dialog').analyze()).violations).toEqual([]);
+    await page.screenshot({path:test.info().outputPath("catalog-comparison-evidence-mobile.png")});
+    await evidence.getByRole("button",{name:"Close evidence",exact:true}).click();
+    await page.setViewportSize({width:1280,height:720});
   }
   await inspect();
   await expect(catalog.getByRole("heading",{name:"Review version 1",exact:true})).toBeFocused();
@@ -48,6 +62,16 @@ test("real catalog tool evidence opens exact source pins and rejects mismatched 
   await inspect("search component catalog");
   await expect(catalog.getByRole("heading",{name:"Review version 1",exact:true})).toBeFocused();
   await catalog.getByRole("button",{name:"Close component catalog",exact:true}).click();
+  if(f.comparison_candidates){
+    expect(actual.runs.some(item=>item.tool==="compare_component_specs"&&(!f.model_backed||turn.response!.evidence_ids.includes(item.call_id)))).toBe(true);
+    for(const comparison of [false,true]){
+      await inspect("compare component specs",comparison);
+      await expect(catalog.getByRole("heading",{name:"Review version 1",exact:true})).toBeFocused();
+      const part=comparison?f.comparison_candidates![1].part_id:f.part_id;
+      await expect(catalog.getByRole("button",{name:`Inspect catalog part ${part}`,exact:true})).toHaveAttribute("aria-pressed","true");
+      await catalog.getByRole("button",{name:"Close component catalog",exact:true}).click();
+    }
+  }
   // Corrupt only a genuine evidence response's delivered pin. The saved tool
   // trace and canonical source record remain untouched.
   await page.route(`**${evidencePath}*`,async route=>{
@@ -85,5 +109,5 @@ test("real catalog tool evidence opens exact source pins and rejects mismatched 
     await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
     await expect(evidence).not.toBeVisible();await expect(catalog).not.toBeVisible();
   } finally {release();}
-  await test.info().attach("catalog-tools",{body:JSON.stringify({board_id:f.board_id,session_id:f.session_id,message_id:f.message_id,part_id:f.part_id,pinned_revision_id:f.pinned_revision_id,pinned_sha256:f.pinned_sha256,actual_tool_runs:actual.runs.length,mismatched_pin_rejected:true,historical_pin_inspected:true,delayed_old_evidence_discarded:true,inference_used:Boolean(f.model_backed)}),contentType:"application/json"});
+  await test.info().attach("catalog-tools",{body:JSON.stringify({board_id:f.board_id,session_id:f.session_id,message_id:f.message_id,part_id:f.part_id,pinned_revision_id:f.pinned_revision_id,pinned_sha256:f.pinned_sha256,actual_tool_runs:actual.runs.length,comparison_pins_inspected:Boolean(f.comparison_candidates),mismatched_pin_rejected:true,historical_pin_inspected:true,delayed_old_evidence_discarded:true,inference_used:Boolean(f.model_backed)}),contentType:"application/json"});
 });

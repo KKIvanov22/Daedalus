@@ -121,6 +121,8 @@ class CatalogToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(recovery["next_cursor"]);self.assertNotIn("attributes",recovery)
         self.assertFalse(recovery["complete"])
         self.assertEqual(result.data["catalog_records"][0]["sha256"],lookup.record.sha256)
+        self.assertEqual(result.data["catalog_records"][0]["manufacturer"],lookup.record.identity.manufacturer)
+        self.assertEqual(result.data["catalog_records"][0]["package"],lookup.record.identity.package)
         self.assertLessEqual(len(json.dumps(packet(result),separators=(",",":")).encode()),self.bridge.max_bytes)
 
     async def test_toolset_dispatch_persists_real_bridge_evidence(self):

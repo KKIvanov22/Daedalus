@@ -88,6 +88,8 @@ def main():
     args = parser.parse_args()
     assert args.case.stat().st_size <= 131072
     case = json.loads(args.case.read_bytes())
+    if args.browser_compare_only or args.model_catalog or args.browser_catalog_tools:
+        assert case.get("comparison_review"),"Supply an explicit second comparison review; no attribute inheritance"
     case["review_note"] = "Explicit catalog lifecycle QA; only the fields supplied by the opt-in source case were reviewed. No engineering certification or board applicability."
     api = Api()
     name, password = "parse_qa_catalog_"+uuid.uuid4().hex[:12], secrets.token_urlsafe(32)
@@ -163,14 +165,16 @@ def main():
         with SessionLocal() as db:
             alternate_values, _ = compile_identity_variant(db,db.get(DatasheetParseJob,uuid.UUID(parsed)),case,args.alternate_mpn)
         alternate = publish(alternate_values)
-        if args.browser_compare_only:
-            assert case.get("comparison_review"),"Supply an explicit second comparison review; no attribute inheritance"
+        if args.browser_compare_only or args.model_catalog or args.browser_catalog_tools:
             with SessionLocal() as db:
                 comparison_values,_=compile_review_case(db,db.get(DatasheetParseJob,uuid.UUID(parsed)),{**case,**case["comparison_review"]})
             labelled=publish(comparison_values)
         else:
             labelled = publish(package_label_review(values))
         fixture={"project_id":project,"board_id":board,"document_id":document,"part_id":first["part"]["part_id"],"variant_part_id":labelled["part"]["part_id"],"content":values.model_dump(mode="json"),"quantity":case["lookup_quantity_case"],"text_case":case.get("lookup_text_case"),"email":email,"password":password}
+        if args.model_catalog or args.browser_catalog_tools:
+            fixture["comparison_candidates"]=[{"part_id":item["part"]["part_id"],"revision_id":item["revision"]["revision_id"],"expected_head_revision_id":item["revision"]["revision_id"]} for item in [first,labelled]]
+            fixture["comparison_identity"]=comparison_values.identity.model_dump(mode="json")
         if args.browser_compare_only:
             from catalog_comparison_qa import verify
             fixture["comparison_part_id"]=labelled["part"]["part_id"]

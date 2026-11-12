@@ -12,6 +12,7 @@ import uuid
 from sqlalchemy import func, select
 
 from server.assistant.catalog_tools import CatalogTools, CatalogLookupArgs, CatalogSearchArgs, CatalogDetailArgs
+from server.assistant.catalog_compare import CatalogComparisonRequest
 from server.core.config import settings
 from server.database import SessionLocal
 from server.jobs.assistant_worker import claim, control, finish, update
@@ -62,7 +63,10 @@ def native_evidence(api,owner,fixture,browser):
                 assert lookup["fields"][0]["conversions"][0]["value"]==quantity["expected_value"]
                 assert all(item["receipt"]["status"]=="unparsed" for item in lookup["provenance"]["sources"])
                 search=await tool("search_component_catalog",CatalogSearchArgs(constraints=[{"kind":"quantity","key":quantity["key"],"rating_kind":"informational","bound":"exact","condition_scope":{"status":"unspecified","conditions":[]},"relation":"ge","value":quantity["expected_value"],"unit":quantity["target_unit"]}],limit=5),"native-catalog-search")
-                assert search["scanned"]==1 and search["candidates"][0]["record"]["part_id"]==fixture["part_id"]
+                assert search["scanned"]==2 and {item["record"]["part_id"] for item in search["candidates"]}=={item["part_id"] for item in fixture["comparison_candidates"]}
+                comparison=await tool("compare_component_specs",CatalogComparisonRequest(candidates=fixture["comparison_candidates"],fields=[{"kind":"quantity","key":quantity["key"],"rating_kind":rating,"bound":bound,"condition_scope":{"status":"unspecified","conditions":[]},"target_unit":quantity["target_unit"],"preference":"lower"} for rating,bound in [("informational","exact"),("guaranteed","maximum")]]),"native-catalog-comparison")
+                assert comparison["frontier_status"]=="insufficient_evidence" and comparison["preferred_frontier"] is None
+                assert all(item["cells"][0]["status"]=="matched" and item["cells"][0]["converted_value"]==quantity["expected_value"] and item["cells"][1]["status"]=="scope_not_reviewed" for item in comparison["candidates"])
                 reference=lookup["record"]
                 index=next(index for index,item in enumerate(fixture["content"]["attributes"]) if item["key"]==quantity["key"])
                 fragments=[];cursor=None
@@ -97,7 +101,11 @@ def model_turn(api,owner,fixture,browser):
     prompt=(f"Use the owned reviewed catalog for exact manufacturer {identity['manufacturer']}, MPN {identity['mpn']}, package {identity['package']}. "
         f"Look up {quantity['key']} with source provenance and separately test whether its guaranteed maximum scope is reviewed. "
         f"Also search this project's catalog for the informational exact {quantity['key']} source value ge {quantity['expected_value']} {quantity['target_unit']} with unspecified conditions; explain which candidates qualify and which remain unknown. "
-        "Use actual lookup and search evidence, preserve authority and condition status, and state whether any board applicability or guaranteed operating limit has been established. Do not inherit values between identities.")
+        f"Then compare these explicit current source revision pins: {json.dumps(fixture['comparison_candidates'])}. "
+        f"The second exact identity is {json.dumps(fixture['comparison_identity'])}. These are two labels reviewed from the SAME publisher PDF, not independent corroboration or proven distinct replacement products. "
+        f"Compare two quantity fields for {quantity['key']}: informational/exact and guaranteed/maximum, both with unspecified conditions and display unit {quantity['target_unit']}. "
+        "For this source-only comparison explicitly prefer lower for both fields; report missing-scope abstention rather than choosing a preferred frontier from an unreviewed guaranteed limit. "
+        "Use actual lookup, search AND comparison evidence, cite each tool result, preserve authority and condition status, and state whether any board applicability or guaranteed operating limit has been established. Do not inherit values between identities.")
     message=api.request(f"/assistant/sessions/{session}/messages",{"client_request_id":str(uuid.uuid4()),"expected_rev":board["revision"],"text":prompt},owner,202)["message_id"]
     deadline=time.monotonic()+210
     while time.monotonic()<deadline:
@@ -117,10 +125,22 @@ def model_turn(api,owner,fixture,browser):
     if row["status"] != "completed":
         return {"verification":"not_completed",**proof,"error_code":row.get("error_code"),"fabricated_answer":False}
     names={item["tool"] for item in evidence}
-    assert {"get_component_specs","search_component_catalog"}.issubset(names),proof
-    for name in ["get_component_specs","search_component_catalog"]:
+    assert {"get_component_specs","search_component_catalog","compare_component_specs"}.issubset(names),proof
+    for name in ["get_component_specs","search_component_catalog","compare_component_specs"]:
         assert any(item["tool"]==name and item["call_id"] in row["response"]["evidence_ids"] and item["result"]["status"] in {"ok","partial"} for item in evidence),row["response"]
     assert usage["total_tokens"] <= settings.assistant_max_total_tokens
+    comparisons=[item["result"]["data"]["result"] for item in evidence if item["tool"]=="compare_component_specs" and item["call_id"] in row["response"]["evidence_ids"] and item["result"]["status"] in {"ok","partial"}]
+    expected={(item["part_id"],item["revision_id"]) for item in fixture["comparison_candidates"]}
+    expected_fields={(quantity["key"],"informational","exact","lower","unspecified"),(quantity["key"],"guaranteed","maximum","lower","unspecified")}
+    comparison_proven=False
+    for result in comparisons:
+        candidates={(item["requested"]["part_id"],item["requested"]["revision_id"]) for item in result.get("candidates",[])}
+        fields={(field["key"],field["rating_kind"],field["bound"],field["preference"],field["condition_scope"]["status"]) for field in result.get("fields",[])}
+        if candidates==expected and fields==expected_fields and result.get("frontier_status")=="insufficient_evidence" and result.get("preferred_frontier") is None:
+            assert all(field["condition_scope"]["conditions"]==[] and field.get("target_unit")==quantity["target_unit"] for field in result["fields"])
+            assert all(item["status"]=="matched" and item["is_current"] for item in result["candidates"])
+            comparison_proven=True
+    assert comparison_proven,proof
     pins=[pin for item in evidence for pin in item["result"]["data"].get("catalog_records",[]) if pin["part_id"]==fixture["part_id"]]
     assert pins
     result=browser(Path(__file__).resolve().parents[2],{**fixture,"session_id":session,"message_id":message,"rev":board["revision"],"pinned_revision_id":pins[0]["revision_id"],"pinned_sha256":pins[0]["sha256"],"model_backed":True},tools=True)

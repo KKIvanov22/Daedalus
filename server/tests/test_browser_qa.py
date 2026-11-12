@@ -41,3 +41,16 @@ class BrowserDiagnosticTests(unittest.TestCase):
         self.assertNotIn("private-test-cookie", output.getvalue())
         self.assertIn("Assertion failed", output.getvalue())
         self.assertIn("exit code 3", str(failure.exception))
+
+    def test_windows_console_encoding_preserves_failure_and_redaction(self):
+        buffer = io.BytesIO()
+        stream = io.TextIOWrapper(buffer, encoding="cp1252")
+        result = subprocess.CompletedProcess(["node"], 3, stdout="Assertion → 🧪\nCookie: private-test-cookie")
+        with redirect_stdout(stream), patch.object(browser_qa.subprocess, "run", return_value=result), self.assertRaises(RuntimeError) as failure:
+            browser_qa.run_browser(["node"], cwd=".", env={}, timeout=10)
+        stream.flush()
+        rendered = buffer.getvalue().decode("cp1252")
+        self.assertIn(r"\u2192", rendered)
+        self.assertIn(r"\U0001f9ea", rendered)
+        self.assertNotIn("private-test-cookie", rendered)
+        self.assertIn("exit code 3", str(failure.exception))

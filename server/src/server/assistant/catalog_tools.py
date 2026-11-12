@@ -97,7 +97,7 @@ def identity_snapshot(data):
 
 def record_references(data):
     records=[data.get("record"),*(item.get("record") for item in data.get("candidates",[]) if isinstance(item,dict))]
-    return [{"part_id":record["part_id"],"revision_id":record["revision_id"],"sha256":record["sha256"],"mpn":record["identity"]["mpn"],"version":record["version"],"state":record["state"]} for record in records if record is not None]
+    return [{"part_id":record["part_id"],"revision_id":record["revision_id"],"sha256":record["sha256"],"manufacturer":record["identity"]["manufacturer"],"mpn":record["identity"]["mpn"],"package":record["identity"]["package"],"version":record["version"],"state":record["state"]} for record in records if record is not None]
 
 
 def section_value(record,args):
