@@ -163,6 +163,6 @@ if __name__ == "__main__":
         assert node,"Node and Chrome are required"
         run_browser([node,"node_modules/@playwright/test/cli.js","test","e2e/proposal-previews.spec.ts","--workers=1","--output=test-results/proposal-previews-runtime","--reporter=line,json"],cwd=root/"client",env=environment,timeout=240)
         stats=json.loads(report.read_bytes())["stats"]
-        assert stats["expected"]==1 and stats["unexpected"]==0 and stats["skipped"]==0
+        assert stats["expected"]==2 and stats["unexpected"]==0 and stats["skipped"]==0
         result["real_browser_gateway_lifecycle"]=True
     print(json.dumps(result,indent=2))

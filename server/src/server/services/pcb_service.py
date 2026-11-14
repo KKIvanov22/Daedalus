@@ -15,6 +15,7 @@ from server.domain.commands import CommandError, MAX_COMMIT_OPERATIONS, MAX_PREV
 from server.domain.serialization import CanonicalPayloadError, from_payload, to_payload
 from server.domain.templates import rectangular_two_layer_board
 from server.domain.validation import Severity, ValidationCategory, ValidationReport, evaluate_editor_board, validate_board
+from server.domain.inverse_transactions import InverseTransaction, apply_inverse
 from server.importers.kicad import ImportReport, import_kicad_pcb
 from server.models import PcbBoard, PcbBoardRevision, PcbBoardRevisionOperation, ValidationRun, ValidationViolation
 from server.services.pcb_catalog_service import PcbCatalogService
@@ -137,6 +138,41 @@ class PcbService:
         if reused_operation is not None:
             raise CommandError("Operation ID was already used by a saved revision")
         next_board.revision = current.revision + 1
+        return self._stage_revision(locked_board,current,next_board,client_commit_id,request_hash,materialized_operations)
+
+    def stage_inverse_commit(self, board: PcbBoard, base_revision_id: uuid.UUID, client_commit_id: uuid.UUID,
+                             operation_id: uuid.UUID, journal: InverseTransaction) -> tuple[PcbBoardRevision, ValidationRun, dict[str, object] | None]:
+        """Stage an internal inverse in the caller's authorization/audit UoW.
+
+        This is not exposed by the ordinary commit endpoint or model registry.
+        Callers must authenticate scope, bind the protected journal digest and
+        serialize their once-only authorization before invoking this primitive.
+        """
+        journal = InverseTransaction.model_validate(journal.model_dump(mode="python",warnings=False))
+        operation_id = uuid.UUID(str(operation_id))
+        operation = {"operation_id":str(operation_id), "operation_version":1, "type":"apply_inverse", "payload":journal.model_dump(mode="json")}
+        request_hash = commit_request_hash(base_revision_id,[operation])
+        locked_board = self.db.scalar(select(PcbBoard).where(PcbBoard.board_id == board.board_id).with_for_update().execution_options(populate_existing=True))
+        if locked_board is None: raise CommandError("Board no longer exists")
+        current = self.revision_for_board(locked_board)
+        if current is None: raise CommandError("Board has no current revision")
+        existing = self.db.scalar(select(PcbBoardRevision).where(PcbBoardRevision.board_id == board.board_id,PcbBoardRevision.client_commit_id == client_commit_id))
+        if existing is not None:
+            if existing.request_hash != request_hash: raise CommitIdReuseError()
+            run = self.db.scalar(select(ValidationRun).where(ValidationRun.board_revision_id == existing.revision_id).order_by(ValidationRun.created_at.desc()))
+            if run is None: raise CommandError("Existing commit has no validation result")
+            return existing,run,None
+        if current.revision_id != base_revision_id: raise StaleRevisionError(current.revision_id)
+        next_board = apply_inverse(from_payload(current.canonical_payload),journal)
+        if self.db.scalar(select(PcbBoardRevisionOperation.operation_id).where(PcbBoardRevisionOperation.operation_id == operation_id).limit(1)) is not None:
+            raise CommandError("Operation ID was already used by a saved revision")
+        return self._stage_revision(locked_board,current,next_board,client_commit_id,request_hash,[operation])
+
+    def _stage_revision(self, locked_board: PcbBoard, current: PcbBoardRevision, next_board: Board, client_commit_id: uuid.UUID,
+                        request_hash: str, materialized_operations: list[dict[str,Any]]) -> tuple[PcbBoardRevision,ValidationRun,dict[str,object]]:
+        """Shared persistence boundary for canonical forward and inverse edits."""
+        if next_board.revision != current.revision+1 or str(next_board.id) != str(current.canonical_payload["id"]):
+            raise CommandError("Staged board identity/revision is invalid")
         report, connectivity = evaluate_editor_board(next_board)
         if not commit_is_structurally_safe(report): raise CommandError("Commit violates canonical board structure")
         # Import provenance is revision-bound evidence. Keep it with descendants

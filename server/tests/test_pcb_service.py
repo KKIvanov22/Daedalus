@@ -13,8 +13,31 @@ from types import SimpleNamespace
 from sqlalchemy.dialects import postgresql
 from server.domain.templates import rectangular_two_layer_board
 from server.domain.serialization import to_payload
+from server.domain.commands import apply_operations
+from server.domain.inverse_transactions import make_inverse
 
 class PcbServiceTests(unittest.TestCase):
+    def test_inverse_staging_shares_atomic_revision_validation_and_outbox_boundary(self):
+        original=rectangular_two_layer_board("Inverse staging",20_000_000,20_000_000)
+        forward=apply_operations(original,[{"operation_id":str(uuid.uuid4()),"operation_version":1,"type":"set_rule","payload":{"rule":"min_trace_width_nm","value_nm":250_000}}])
+        journal=make_inverse(original,forward)
+        base_id=uuid.uuid4()
+        board=SimpleNamespace(board_id=original.id,project_id=uuid.uuid4(),current_revision=2)
+        db=Mock();db.scalar.side_effect=[board,None,None]
+        service=PcbService(db)
+        service.revision_for_board=Mock(return_value=SimpleNamespace(revision_id=base_id,revision=2,canonical_payload=to_payload(forward),source_format="daedalus",source_filename="native",import_report={"provenance":"retained"}))
+        revision,run,connectivity=service.stage_inverse_commit(board,base_id,uuid.uuid4(),uuid.uuid4(),journal)
+        expected=to_payload(original);expected["revision"]=3
+        self.assertEqual(revision.canonical_payload,expected)
+        self.assertEqual(revision.operations[0].operation_type,"apply_inverse")
+        self.assertEqual(revision.operations[0].payload,journal.model_dump(mode="json"))
+        self.assertEqual(revision.import_report,{"provenance":"retained"})
+        self.assertIs(run.board_revision,revision)
+        self.assertIn("islands",connectivity)
+        self.assertEqual(board.current_revision,3)
+        self.assertEqual(db.flush.call_count,2)
+        db.commit.assert_not_called();db.rollback.assert_not_called()
+
     def test_staged_commit_leaves_revision_validation_and_outbox_in_callers_transaction(self):
         canonical = rectangular_two_layer_board("board", 10_000_000, 10_000_000)
         base_id = uuid.uuid4()

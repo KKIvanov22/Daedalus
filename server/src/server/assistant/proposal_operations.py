@@ -11,6 +11,7 @@ from pydantic import BeforeValidator, Field, StrictBool, StrictInt, StringConstr
 from pydantic.json_schema import SkipJsonSchema
 
 from server.domain.commands import MAX_COMMIT_OPERATIONS
+from server.domain.design_rules import DESIGN_RULE_MINIMUMS, valid_rule_value
 from .dcp import DcpModel
 
 
@@ -188,6 +189,20 @@ class EditOutline(Payload):
     cutouts: Annotated[Annotated[list[PolygonNm], Field(max_length=64)] | SkipJsonSchema[None], BeforeValidator(_nonnull)] = None
 
 
+class SetRule(Payload):
+    model_config = {"json_schema_extra":lambda schema:_refine(schema,allOf=[{
+        "if":{"properties":{"rule":{"enum":[name for name,minimum in DESIGN_RULE_MINIMUMS.items() if minimum == 1]}}},
+        "then":{"properties":{"value_nm":{"minimum":1}}}}])}
+    rule: Literal[tuple(DESIGN_RULE_MINIMUMS)]
+    value_nm: Clearance
+
+    @model_validator(mode="after")
+    def valid_value(self):
+        if not valid_rule_value(self.rule,self.value_nm):
+            raise ValueError("Rule value is outside its canonical nanometre bounds")
+        return self
+
+
 class AddGraphic(GraphicId):
     model_config = {"json_schema_extra":lambda schema:_refine(schema,allOf=[{"if":{"properties":{"kind":{"const":"line"}}},"then":{"properties":{"points":{"maxItems":2}}},"else":{"properties":{"points":{"minItems":3}}}}])}
     layer_id: uuid.UUID
@@ -291,6 +306,7 @@ class AddVia(ViaId):
 OPERATION_PAYLOADS = {
     "replace_component_package":ReplacePackage, "add_builtin_library_entry":BuiltinLibrary,
     "edit_board_outline":EditOutline, "add_catalog_library_entry":CatalogLibrary,
+    "set_rule":SetRule,
     "remove_board_library_entry":RemoveLibrary, "add_graphic":AddGraphic, "delete_graphic":GraphicId,
     "add_zone":AddZone, "delete_zone":ZoneId, "create_net":CreateNet,
     "create_net_class":CreateNetClass, "delete_net_class":NetClassId, "assign_net_class":AssignNetClass,

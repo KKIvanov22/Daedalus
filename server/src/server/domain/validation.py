@@ -17,6 +17,7 @@ from .board import Board, GraphicKind, LayerKind, PadTerminal, PinElectricalType
 from .connectivity import ConnectivityResult, analyze_connectivity, connectivity_payload, copper_bounds
 from .zone_fill import filled_zones, zone_geometry_valid
 from .geometry import BoundingBox, LineSegment, Point2D, Polygon, SpatialIndex, segments_intersect
+from .design_rules import DESIGN_RULE_MINIMUMS, valid_rule_value
 
 
 class ValidationCategory(StrEnum):
@@ -51,6 +52,11 @@ class StructuralRule:
     rule_id = "STRUCTURAL.CONSISTENCY"; category = ValidationCategory.STRUCTURAL
     def evaluate(self, board: Board) -> list[Violation]:
         violations: list[Violation] = []
+        for rule in DESIGN_RULE_MINIMUMS:
+            value = getattr(board.constraints,rule)
+            if not valid_rule_value(rule,value):
+                violations.append(Violation(self.rule_id,self.category,Severity.ERROR,"invalid_design_constraint",
+                    "Board manufacturing constraint has an invalid nanometre value",(board.id,),evidence={"constraint":rule}))
         if board.thickness_nm is not None and not 0 < board.thickness_nm <= 100_000_000:
             violations.append(Violation(self.rule_id, self.category, Severity.ERROR, "invalid_board_thickness", "Board thickness must be positive and at most 100 mm", (board.id,)))
         if not board.outline.is_simple():

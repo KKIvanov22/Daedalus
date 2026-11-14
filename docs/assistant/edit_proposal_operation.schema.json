@@ -1437,6 +1437,77 @@
       "title": "SetComponentLockedOperation",
       "type": "object"
     },
+    "SetRule": {
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "rule": {
+                "enum": [
+                  "min_trace_width_nm",
+                  "min_via_diameter_nm",
+                  "min_drill_nm"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value_nm": {
+                "minimum": 1
+              }
+            }
+          }
+        }
+      ],
+      "properties": {
+        "rule": {
+          "enum": [
+            "min_trace_width_nm",
+            "min_clearance_nm",
+            "min_via_diameter_nm",
+            "min_drill_nm",
+            "min_annular_ring_nm",
+            "hole_to_hole_clearance_nm",
+            "copper_to_edge_nm"
+          ],
+          "title": "Rule",
+          "type": "string"
+        },
+        "value_nm": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Value Nm",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "rule",
+        "value_nm"
+      ],
+      "title": "SetRule",
+      "type": "object"
+    },
+    "SetRuleOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "set_rule",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/SetRule"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "SetRuleOperation",
+      "type": "object"
+    },
     "TrackId": {
       "additionalProperties": false,
       "properties": {
@@ -1599,6 +1670,7 @@
       "restore_track": "#/$defs/RestoreTrackOperation",
       "rotate_component": "#/$defs/RotateComponentOperation",
       "set_component_locked": "#/$defs/SetComponentLockedOperation",
+      "set_rule": "#/$defs/SetRuleOperation",
       "update_component_properties": "#/$defs/UpdateComponentPropertiesOperation"
     },
     "propertyName": "type"
@@ -1615,6 +1687,9 @@
     },
     {
       "$ref": "#/$defs/AddCatalogLibraryEntryOperation"
+    },
+    {
+      "$ref": "#/$defs/SetRuleOperation"
     },
     {
       "$ref": "#/$defs/RemoveBoardLibraryEntryOperation"

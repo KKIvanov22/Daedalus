@@ -82,3 +82,55 @@ test("owned immutable proposal previews recover, dismiss and erase on actual log
   expect(current.revision_id).toBe(board.revision_id);
   expect(current.board.nets.map((net:{name:string})=>net.name)).not.toContain("PREVIEW_ONLY");
 });
+
+test("canonical rule preview carries actual DRC and persists through an editor commit",async ({page})=>{
+  test.setTimeout(120_000);
+  const {board}=await setup(page);
+  const net=randomUUID(),track=randomUUID();
+  const op=(type:string,payload:unknown)=>({operation_id:randomUUID(),operation_version:1,type,payload});
+  const seeded=await browserFetch(page,`/api/boards/${board.board_id}/commits`,{
+    base_revision_id:board.revision_id,client_commit_id:randomUUID(),operations:[
+      op("create_net",{net_id:net,name:"RULE_CHECK"}),
+      op("add_track_segment",{track_id:track,net_id:net,layer_id:board.board.layers[0].id,width_nm:200_000,start:{x:5_000_000,y:5_000_000},end:{x:10_000_000,y:5_000_000}}),
+    ],
+  });
+  expect(seeded.status).toBe(201);
+  const seed=JSON.parse(seeded.text);
+  const collection=`/api/assistant/boards/${board.board_id}/proposals`;
+  const edit={type:"set_rule",payload:{rule:"min_trace_width_nm",value_nm:250_001}};
+  const request={client_request_id:randomUUID(),expected_revision_id:seed.revision_id,rationale:"Inspect a manufacturing-rule change",expected_benefit:"Explicit user-selected rule; no inferred compliance",risks:["Existing copper may violate this new minimum"],operations:[edit]};
+  const created=await browserFetch(page,collection,request);
+  expect(created.status).toBe(201);
+  const receipt=JSON.parse(created.text);
+  const path=`/api/assistant/proposals/${receipt.proposal_id}`;
+  const artifact=await browserFetch(page,`${path}/artifact`);
+  expect(artifact.status).toBe(200);
+  const preview=JSON.parse(artifact.text);
+  expect(createHash("sha256").update(artifact.text).digest("hex")).toBe(receipt.payload_sha256);
+  expect(preview.preview.constraints.min_trace_width_nm).toBe(250_001);
+  type Finding={message_code:string;entity_ids:string[];measured_value_nm:number;required_value_nm:number};
+  expect(preview.checks.baseline.violations.some((item:Finding)=>item.message_code==="trace_too_thin")).toBe(false);
+  const finding=preview.checks.proposed.violations.find((item:Finding)=>item.message_code==="trace_too_thin") as Finding;
+  expect(finding.entity_ids).toContain(track);
+  expect(finding.measured_value_nm).toBe(200_000);
+  expect(finding.required_value_nm).toBe(250_001);
+  expect(preview.checks.post_commit).toBe("not_run");
+  const change=await browserFetch(page,`${path}/changes/0`);
+  expect(change.status).toBe(200);
+  expect(JSON.parse(change.text).before.min_trace_width_nm).toBe(seed.board.constraints.min_trace_width_nm);
+  expect(JSON.parse(change.text).after.min_trace_width_nm).toBe(250_001);
+  expect((await browserFetch(page,collection,{...request,client_request_id:randomUUID(),operations:[{type:"set_rule",payload:{rule:"min_trace_width_nm",value_nm:0}}]})).status).toBe(422);
+  // This ordinary editor commit does not consume or approve the draft above.
+  const committed=await browserFetch(page,`/api/boards/${board.board_id}/commits`,{base_revision_id:seed.revision_id,client_commit_id:randomUUID(),operations:[op(edit.type,edit.payload)]});
+  expect(committed.status).toBe(201);
+  const result=JSON.parse(committed.text);
+  expect(result.board.constraints.min_trace_width_nm).toBe(250_001);
+  await page.reload();
+  await expect(page.getByRole("application",{name:"PCB editor canvas"})).toBeVisible();
+  const current=await (await page.request.get(`/api/boards/${board.board_id}`)).json();
+  expect(current.revision_id).toBe(result.revision_id);
+  expect(current.board.constraints.min_trace_width_nm).toBe(250_001);
+  expect((await browserFetch(page,`${path}/artifact`)).text).toBe(artifact.text);
+  expect((await browserFetch(page,collection,{...request,client_request_id:randomUUID()})).status).toBe(409);
+  expect(JSON.parse((await browserFetch(page,collection,request)).text).proposal_id).toBe(receipt.proposal_id);
+});

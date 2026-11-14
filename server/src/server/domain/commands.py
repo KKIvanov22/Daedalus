@@ -12,6 +12,7 @@ from .board import Board, ComponentDefinition, ComponentInstance, FootprintDefin
 from .geometry import LineSegment, Point2D, Polygon, segments_intersect
 from .zone_fill import zone_geometry_valid
 from .serialization import footprint_from_payload, CanonicalPayloadError
+from .design_rules import valid_rule_value
 
 
 class CommandError(ValueError): pass
@@ -174,7 +175,7 @@ def _catalog_entry(payload: Any) -> tuple[ComponentDefinition, FootprintDefiniti
 
 def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
     """Apply one validated operation without mutating the committed input board."""
-    if not isinstance(operation, dict) or operation.get("operation_version", 1) != 1: raise CommandError("Unsupported operation")
+    if not isinstance(operation, dict) or type(operation.get("operation_version", 1)) is not int or operation.get("operation_version", 1) != 1: raise CommandError("Unsupported operation")
     kind, payload = operation.get("type"), operation.get("payload")
     if not isinstance(payload, dict): raise CommandError("Operation payload must be an object")
     result = replace(board, revision=board.revision + 1)
@@ -184,6 +185,10 @@ def apply_operation(board: Board, operation: dict[str, Any]) -> Board:
     elif kind == "add_builtin_library_entry":
         from .package_upgrade import add_builtin_package
         result = add_builtin_package(result, payload)
+    elif kind == "set_rule":
+        if set(payload) != {"rule", "value_nm"} or not isinstance(payload.get("rule"),str) or not valid_rule_value(payload["rule"],payload["value_nm"]):
+            raise CommandError("Rule must name a canonical manufacturing constraint with a valid integer nanometre value")
+        result.constraints = replace(result.constraints, **{payload["rule"]:payload["value_nm"]})
     elif kind == "edit_board_outline":
         outline = _polygon(payload.get("vertices"), "vertices")
         if "cutouts" not in payload: cutouts = result.cutouts

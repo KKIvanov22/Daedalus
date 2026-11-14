@@ -28,6 +28,7 @@ class ProposalOperationTests(unittest.TestCase):
             "replace_component_package":{**selected("component_id","source_definition_id","source_footprint_id","definition_id","footprint_id"),"terminal_map":{ids["terminal_id"]:ids["pad_id"]}},
             "add_builtin_library_entry":{**selected("definition_id","footprint_id"),"generic_type":"Explicit library type"},
             "edit_board_outline":{"vertices":polygon,"cutouts":[]},
+            "set_rule":{"rule":"min_trace_width_nm","value_nm":200_000},
             "add_catalog_library_entry":{"component_definition_version_id":ids["definition_id"],"footprint_definition_version_id":ids["footprint_id"]},
             "remove_board_library_entry":selected("definition_id"),
             "add_graphic":{**selected("graphic_id","layer_id"),"kind":"line","points":[point,end]},

@@ -1,0 +1,233 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daedalus.local/schemas/board_inverse/1",
+  "$defs": {
+    "JsonValue": {},
+    "RestoreEntity": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "restore_entity",
+          "title": "Type",
+          "type": "string"
+        },
+        "collection": {
+          "enum": [
+            "layers",
+            "components",
+            "terminals",
+            "nets",
+            "net_classes",
+            "traces",
+            "vias",
+            "zones",
+            "graphics",
+            "keepouts",
+            "component_definitions",
+            "footprint_definitions"
+          ],
+          "title": "Collection",
+          "type": "string"
+        },
+        "entity_id": {
+          "format": "uuid",
+          "title": "Entity Id",
+          "type": "string"
+        },
+        "expected_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expected Sha256"
+        },
+        "previous": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/JsonValue"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Previous"
+        }
+      },
+      "required": [
+        "type",
+        "collection",
+        "entity_id",
+        "expected_sha256",
+        "previous"
+      ],
+      "title": "RestoreEntity",
+      "type": "object"
+    },
+    "RestoreField": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "restore_field",
+          "title": "Type",
+          "type": "string"
+        },
+        "field": {
+          "enum": [
+            "name",
+            "outline",
+            "cutouts",
+            "constraints",
+            "thickness_nm"
+          ],
+          "title": "Field",
+          "type": "string"
+        },
+        "expected_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Expected Sha256",
+          "type": "string"
+        },
+        "previous": {
+          "$ref": "#/$defs/JsonValue"
+        }
+      },
+      "required": [
+        "type",
+        "field",
+        "expected_sha256",
+        "previous"
+      ],
+      "title": "RestoreField",
+      "type": "object"
+    },
+    "RestoreOrder": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "restore_order",
+          "title": "Type",
+          "type": "string"
+        },
+        "collection": {
+          "enum": [
+            "layers",
+            "components",
+            "terminals",
+            "nets",
+            "net_classes",
+            "traces",
+            "vias",
+            "zones",
+            "graphics",
+            "keepouts",
+            "component_definitions",
+            "footprint_definitions"
+          ],
+          "title": "Collection",
+          "type": "string"
+        },
+        "expected_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Expected Sha256",
+          "type": "string"
+        },
+        "previous": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 100000,
+          "title": "Previous",
+          "type": "array"
+        }
+      },
+      "required": [
+        "type",
+        "collection",
+        "expected_sha256",
+        "previous"
+      ],
+      "title": "RestoreOrder",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "board_inverse/1",
+      "default": "board_inverse/1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "board_id": {
+      "format": "uuid",
+      "title": "Board Id",
+      "type": "string"
+    },
+    "original_revision": {
+      "minimum": 1,
+      "title": "Original Revision",
+      "type": "integer"
+    },
+    "expected_revision": {
+      "minimum": 2,
+      "title": "Expected Revision",
+      "type": "integer"
+    },
+    "expected_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Expected Sha256",
+      "type": "string"
+    },
+    "restored_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Restored Sha256",
+      "type": "string"
+    },
+    "operations": {
+      "items": {
+        "discriminator": {
+          "mapping": {
+            "restore_entity": "#/$defs/RestoreEntity",
+            "restore_field": "#/$defs/RestoreField",
+            "restore_order": "#/$defs/RestoreOrder"
+          },
+          "propertyName": "type"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/RestoreField"
+          },
+          {
+            "$ref": "#/$defs/RestoreEntity"
+          },
+          {
+            "$ref": "#/$defs/RestoreOrder"
+          }
+        ]
+      },
+      "maxItems": 100000,
+      "minItems": 1,
+      "title": "Operations",
+      "type": "array"
+    }
+  },
+  "required": [
+    "board_id",
+    "original_revision",
+    "expected_revision",
+    "expected_sha256",
+    "restored_sha256",
+    "operations"
+  ],
+  "title": "InverseTransaction",
+  "type": "object"
+}
