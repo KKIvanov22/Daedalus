@@ -4,7 +4,53 @@
   "$defs": {
     "ProposalReceipt": {
       "additionalProperties": false,
+      "allOf": [
+        {
+          "else": {
+            "properties": {
+              "source_transaction_id": {
+                "format": "uuid",
+                "type": "string"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "transaction_kind": {
+                "const": "edit"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "source_transaction_id": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ],
       "properties": {
+        "transaction_kind": {
+          "enum": [
+            "edit",
+            "undo"
+          ],
+          "title": "Transaction Kind",
+          "type": "string"
+        },
+        "source_transaction_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Source Transaction Id"
+        },
         "schema": {
           "const": "edit_proposal_receipt/1",
           "default": "edit_proposal_receipt/1",
@@ -118,6 +164,8 @@
         }
       },
       "required": [
+        "transaction_kind",
+        "source_transaction_id",
         "proposal_id",
         "client_request_id",
         "board_id",

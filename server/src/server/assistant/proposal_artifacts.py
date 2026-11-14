@@ -10,12 +10,25 @@ from server.domain.board_changes import canonical_json, content_hash, exact_chan
 from server.domain.validation import DEFAULT_RULES
 from server.domain.validation_provenance import validation_engine_fingerprint
 from .proposal_operations import CreateProposalRequest, OPERATION, ProposalIntent, prepare_intent
+from server.domain.inverse_transactions import InverseTransaction
 
 MAX_ARTIFACT_BYTES = 16 * 1024 * 1024
 
 
 class ArtifactTooLarge(ValueError):
     pass
+
+
+def validate_undo_operation(operations):
+    """Private journal application; never accepted by public command dispatch."""
+    if not isinstance(operations,list) or len(operations)!=1:
+        raise ValueError("Undo must apply exactly one protected journal")
+    operation=operations[0]
+    if not isinstance(operation,dict) or set(operation)!={"operation_id","operation_version","type","payload"} or operation["type"]!="apply_inverse" or type(operation["operation_version"]) is not int or operation["operation_version"]!=1:
+        raise ValueError("Invalid protected inverse operation")
+    identifier=uuid.UUID(str(operation["operation_id"]))
+    journal=InverseTransaction.model_validate(operation["payload"])
+    return [{"operation_id":str(identifier),"operation_version":1,"type":"apply_inverse","payload":journal.model_dump(mode="json")}]
 
 
 def validate_prepared(operations: list[dict]) -> list[dict]:
@@ -92,9 +105,13 @@ def build_preview(service, board, owner_user_id: uuid.UUID, proposal_id: uuid.UU
                "intent": intent.model_dump(mode="json", exclude_unset=True), "prepared_operations": prepared,
                "preview": after, "changes": changes,
                "checks":checks,"checks_sha256":content_hash(checks)}
+    return seal_preview(payload,len(prepared))
+
+
+def seal_preview(payload,operation_count):
     text = canonical_json(payload)
     size = len(text.encode("utf-8"))
     if size > MAX_ARTIFACT_BYTES:
         raise ArtifactTooLarge("Proposal preview exceeds 16 MiB")
     return PreviewArtifact(text, hashlib.sha256(text.encode("utf-8")).hexdigest(), size,
-                           request_digest, base_hash, preview_hash, len(prepared), len(changes))
+                           payload["request_sha256"], payload["base_sha256"], payload["preview_sha256"], operation_count, len(payload["changes"]))

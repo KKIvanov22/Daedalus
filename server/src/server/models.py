@@ -595,6 +595,8 @@ class DatasheetParseDailyUsage(Base):
 class AssistantEditProposal(Base):
     __tablename__ = "assistant_edit_proposals"
     __table_args__ = (
+        Index("ix_edit_proposal_source", "source_transaction_id"),
+        CheckConstraint("(transaction_kind = 'edit' AND source_transaction_id IS NULL) OR (transaction_kind = 'undo' AND source_transaction_id IS NOT NULL)", name="ck_edit_proposal_kind"),
         UniqueConstraint("owner_user_id", "client_request_id", name="uq_edit_proposal_request"),
         CheckConstraint("base_revision >= 1", name="ck_edit_proposal_revision"),
         CheckConstraint("payload_bytes BETWEEN 1 AND 16777216", name="ck_edit_proposal_size"),
@@ -606,6 +608,8 @@ class AssistantEditProposal(Base):
         Index("ix_edit_proposal_expiry", "expires_at"),
         Index("ix_edit_proposal_receipt_expiry", "receipt_expires_at"),
     )
+    transaction_kind: Mapped[str] = mapped_column(String(8), nullable=False, default="edit", server_default="edit")
+    source_transaction_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("assistant_edit_transactions.transaction_id", name="fk_edit_proposal_source", ondelete="CASCADE"), nullable=True)
     proposal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     owner_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False)
     client_request_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
@@ -660,6 +664,8 @@ class AssistantEditApproval(Base):
 class AssistantEditTransaction(Base):
     __tablename__ = "assistant_edit_transactions"
     __table_args__ = (
+        Index("ix_edit_transaction_source", "source_transaction_id"),
+        CheckConstraint("(transaction_kind = 'edit' AND source_transaction_id IS NULL) OR (transaction_kind = 'undo' AND source_transaction_id IS NOT NULL)", name="ck_edit_transaction_kind"),
         UniqueConstraint("owner_user_id", "client_request_id", name="uq_edit_transaction_request"),
         UniqueConstraint("proposal_id", name="uq_edit_transaction_proposal"),
         UniqueConstraint("approval_id", name="uq_edit_transaction_approval"),
@@ -672,6 +678,8 @@ class AssistantEditTransaction(Base):
     owner_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False)
     project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("projects.project_id", ondelete="CASCADE"), nullable=False)
     board_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("pcb_boards.board_id", ondelete="CASCADE"), nullable=False)
+    transaction_kind: Mapped[str] = mapped_column(String(8), nullable=False, default="edit", server_default="edit")
+    source_transaction_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("assistant_edit_transactions.transaction_id", name="fk_edit_transaction_source", ondelete="CASCADE"), nullable=True)
     proposal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     approval_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("assistant_edit_approvals.approval_id", deferrable=True, initially="DEFERRED"), nullable=False)
     client_request_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)

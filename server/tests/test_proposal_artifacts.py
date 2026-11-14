@@ -111,7 +111,7 @@ class ProposalArtifactTests(unittest.TestCase):
         edited[0]["x"]+=1
         self.request.operations=[{"type":"edit_board_outline","payload":{"vertices":edited}}]
         artifact=build_preview(self.service,self.board,self.owner,self.proposal,self.request)
-        row=SimpleNamespace(erased_at=None,expires_at=datetime.max.replace(tzinfo=timezone.utc),
+        row=SimpleNamespace(transaction_kind="edit",source_transaction_id=None,erased_at=None,expires_at=datetime.max.replace(tzinfo=timezone.utc),
             payload_json=artifact.payload_json,payload_sha256=artifact.payload_sha256,payload_bytes=artifact.payload_bytes,
             proposal_id=self.proposal,owner_user_id=self.owner,project_id=self.board.project_id,board_id=self.board.board_id,
             base_revision_id=self.revision_id,base_revision=self.base.revision,request_sha256=artifact.request_sha256,

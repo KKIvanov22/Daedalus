@@ -23,6 +23,7 @@ from .dcp import DcpModel
 from .proposal_artifacts import preview_checks, validate_prepared
 from .proposal_store import ProposalStore
 from .spec_models import Sha256
+from .proposal_lineage import TransactionLineage
 
 
 class ApprovalSettings(DcpModel):
@@ -93,7 +94,7 @@ class PostCheckSummary(DcpModel):
     finished_at: AwareDatetime | None
 
 
-class TransactionResult(DcpModel):
+class TransactionResult(TransactionLineage):
     schema_: Literal["edit_transaction/1"] = Field(alias="schema",default="edit_transaction/1")
     transaction_id: uuid.UUID
     proposal_id: uuid.UUID
@@ -198,9 +199,16 @@ class ApprovalStore:
         current=self.previews.service.revision_for_board(board)
         if current is None or current.revision_id!=row.base_revision_id:
             raise HTTPException(409,{"code":"stale_revision","current_revision_id":str(current.revision_id) if current else None})
-        operations=validate_prepared(artifact["prepared_operations"])
         base,baseline,_=self.previews.service.preview(board,row.base_revision_id,[])
-        preview,report,_=self.previews.service.preview(board,row.base_revision_id,operations)
+        if row.transaction_kind=="undo":
+            from .proposal_undo import checked_undo
+            from server.domain.validation import evaluate_editor_board
+            operations,committed=checked_undo(self,row,artifact,base)
+            preview=replace(committed,revision=base.revision)
+            report,_=evaluate_editor_board(preview)
+        else:
+            operations=validate_prepared(artifact["prepared_operations"])
+            preview,report,_=self.previews.service.preview(board,row.base_revision_id,operations)
         checks=preview_checks(baseline,report)
         if content_hash(to_payload(base))!=row.base_sha256 or content_hash(to_payload(preview))!=row.preview_sha256 or content_hash(checks)!=content_hash(artifact["checks"]):
             raise HTTPException(409,{"code":"preview_changed","message":"Create and inspect a fresh proposal before approving"})
@@ -226,6 +234,7 @@ class ApprovalStore:
         board=self.db.get(PcbBoard,row.board_id)
         return {"schema":"edit_transaction/1","transaction_id":str(row.transaction_id),"proposal_id":str(row.proposal_id),
             "approval_id":str(row.approval_id),"client_request_id":str(row.client_request_id),"project_id":str(row.project_id),"board_id":str(row.board_id),
+            "transaction_kind":row.transaction_kind,"source_transaction_id":str(row.source_transaction_id) if row.source_transaction_id else None,
             "base_revision_id":str(row.base_revision_id),"committed_revision_id":str(row.committed_revision_id),"committed_revision":row.committed_revision,
             "committed_sha256":row.committed_sha256,"payload_sha256":row.payload_sha256,"inverse_sha256":row.inverse_sha256,"audit_sha256":row.audit_sha256,
             "created_at":row.created_at.isoformat(),"is_current":board is not None and board.current_revision==row.committed_revision,
@@ -301,18 +310,25 @@ class ApprovalStore:
         artifact,operations,committed,inverse,checks=self.checked(row,board)
         if content_hash(checks)!=approval.checks_sha256 or content_hash(inverse.model_dump(mode="json"))!=approval.inverse_sha256:
             raise HTTPException(409,"Approval checks or inverse no longer match")
-        revision,run,_=self.previews.service.stage_commit(board,row.base_revision_id,body.client_request_id,operations)
+        if row.transaction_kind=="undo":
+            from server.domain.inverse_transactions import InverseTransaction
+            revision,run,_=self.previews.service.stage_inverse_commit(board,row.base_revision_id,body.client_request_id,
+                uuid.UUID(operations[0]["operation_id"]),InverseTransaction.model_validate(operations[0]["payload"]))
+        else:
+            revision,run,_=self.previews.service.stage_commit(board,row.base_revision_id,body.client_request_id,operations)
         if revision.canonical_payload!=to_payload(committed):raise HTTPException(409,"Committed content differs from approved preview")
         now=self.previews.clock()
         if now>=approval.expires_at:raise HTTPException(410,{"code":"approval_expired"})
         close_approval(self.db,approval,"consumed",now)
         inverse_json=canonical_json(inverse.model_dump(mode="json"))
         audit_json=canonical_json({"schema":"edit_transaction_audit/1","proposal_id":str(identifier),"approval_id":str(approval.approval_id),
+            "transaction_kind":row.transaction_kind,"source_transaction_id":str(row.source_transaction_id) if row.source_transaction_id else None,
             "payload_sha256":row.payload_sha256,"base_sha256":row.base_sha256,"preview_sha256":row.preview_sha256,"checks_sha256":approval.checks_sha256,
             "intent":artifact["intent"],"prepared_operations":operations,"changes":artifact["changes"],"preview_checks":checks,
             "post_commit_checks":"pending"})
         if len(audit_json.encode("utf-8"))>16*1024*1024:raise HTTPException(413,"Transaction audit exceeds 16 MiB")
         transaction=AssistantEditTransaction(transaction_id=uuid.uuid4(),owner_user_id=user,project_id=row.project_id,board_id=row.board_id,
+            transaction_kind=row.transaction_kind,source_transaction_id=row.source_transaction_id,
             proposal_id=identifier,approval_id=approval.approval_id,client_request_id=body.client_request_id,request_sha256=request_hash,payload_sha256=row.payload_sha256,
             base_revision_id=row.base_revision_id,committed_revision_id=revision.revision_id,committed_revision=revision.revision,committed_sha256=content_hash(revision.canonical_payload),
             inverse_sha256=approval.inverse_sha256,inverse_json=inverse_json,inverse_bytes=len(inverse_json.encode("utf-8")),

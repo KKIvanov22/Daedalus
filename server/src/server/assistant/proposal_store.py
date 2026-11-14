@@ -13,12 +13,13 @@ from sqlalchemy.orm import undefer
 from server.models import AssistantEditProposal, AssistantEditTransaction, PcbBoard, PcbBoardRevision, Project, User
 from server.domain.serialization import from_payload, to_payload
 from .dcp import DcpModel
-from .proposal_artifacts import build_preview, content_hash, request_hash, validate_prepared
+from .proposal_artifacts import build_preview, content_hash, request_hash, validate_prepared, validate_undo_operation
 from .proposal_operations import CreateProposalRequest
 from .spec_models import Sha256
+from .proposal_lineage import TransactionLineage
 
 
-class ProposalReceipt(DcpModel):
+class ProposalReceipt(TransactionLineage):
     schema_: Literal["edit_proposal_receipt/1"] = Field(alias="schema", default="edit_proposal_receipt/1")
     proposal_id: uuid.UUID
     client_request_id: uuid.UUID
@@ -156,6 +157,7 @@ class ProposalStore:
                 "base_revision":row.base_revision, "request_sha256":row.request_sha256, "base_sha256":row.base_sha256,
                 "preview_sha256":row.preview_sha256, "payload_sha256":row.payload_sha256, "payload_bytes":row.payload_bytes,
                 "operation_count":row.operation_count, "change_count":row.change_count, "status":status,"transaction_id":str(transaction) if transaction else None,
+                "transaction_kind":row.transaction_kind,"source_transaction_id":str(row.source_transaction_id) if row.source_transaction_id else None,
                 "created_at":row.created_at.isoformat(), "expires_at":row.expires_at.isoformat(),
                 "receipt_expires_at":row.receipt_expires_at.isoformat()}
 
@@ -173,7 +175,11 @@ class ProposalStore:
                 "base_sha256":row.base_sha256, "preview_sha256":row.preview_sha256}
             if any(value[key] != item for key,item in expected.items()):
                 raise ValueError()
-            if content_hash(value["preview"]) != row.preview_sha256 or len(value["changes"]) != row.change_count or len(validate_prepared(value["prepared_operations"])) != row.operation_count:
+            kind=value.get("transaction_kind","edit")
+            source=value.get("source_transaction_id")
+            if kind!=row.transaction_kind or source!=(str(row.source_transaction_id) if row.source_transaction_id else None):raise ValueError()
+            prepared=validate_undo_operation(value["prepared_operations"]) if kind=="undo" else validate_prepared(value["prepared_operations"])
+            if content_hash(value["preview"]) != row.preview_sha256 or len(value["changes"]) != row.change_count or len(prepared) != row.operation_count:
                 raise ValueError()
             if "checks_sha256" in value and value["checks_sha256"]!=content_hash(value["checks"]):raise ValueError()
             return row.payload_json
@@ -238,6 +244,10 @@ class ProposalStore:
         request = CreateProposalRequest.model_validate(request.model_dump(mode="python", exclude_unset=True, warnings=False))
         board = self.board(board_id, user, lock=True)
         request_digest = request_hash(request, project_id=board.project_id, board_id=board.board_id)
+        return self.admit(board,user,request,request_digest,lambda identifier:build_preview(self.service,board,user,identifier,request))
+
+    def admit(self,board,user,request,request_digest,builder,*,kind="edit",source_transaction_id=None):
+        """Shared locked admission, retention and request namespace for edit/undo."""
         row = self.db.scalar(select(AssistantEditProposal).where(AssistantEditProposal.owner_user_id == user,
             AssistantEditProposal.client_request_id == request.client_request_id))
         now = self.clock()
@@ -251,10 +261,11 @@ class ProposalStore:
             return result
         self.capacity(user, board.project_id, now)
         identifier = uuid.uuid4()
-        artifact = build_preview(self.service, board, user, identifier, request)
+        artifact = builder(identifier)
         now = self.clock()
         self.capacity(user, board.project_id, now, artifact.payload_bytes)
         row = AssistantEditProposal(proposal_id=identifier, owner_user_id=user, client_request_id=request.client_request_id,
+            transaction_kind=kind,source_transaction_id=source_transaction_id,
             project_id=board.project_id, board_id=board.board_id, base_revision_id=request.expected_revision_id,
             base_revision=self.service.revision_for_board(board).revision,
             request_sha256=artifact.request_sha256, base_sha256=artifact.base_sha256, preview_sha256=artifact.preview_sha256,

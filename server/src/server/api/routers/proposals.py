@@ -13,6 +13,7 @@ from server.assistant.proposal_artifacts import ArtifactTooLarge
 from server.assistant.proposal_store import DismissPreviewRequest, ProposalPage, ProposalReceipt, ProposalSettings, ProposalStore
 from server.assistant.proposal_authorization import ApprovalGrant, ApprovalStore, ApprovePreviewRequest, CommitPreviewRequest, TransactionResult
 from server.assistant.proposal_postchecks import artifact as postcheck_artifact
+from server.assistant.proposal_undo import UndoProposalRequest, create_undo
 from server.domain.commands import CommandError
 from server.services.pcb_service import StaleRevisionError
 from server.services.rate_limit_service import RateLimitExceeded
@@ -126,6 +127,15 @@ def read_transaction(transaction_id:uuid.UUID,user:CurrentUser,db:DbSession,limi
     rate(limiter,user.user_id)
     store=ApprovalStore(db)
     return store.response(store.owned_transaction(transaction_id,user.user_id))
+
+
+@router.post("/transactions/{transaction_id}/undo-proposals",status_code=201,response_model=ProposalReceipt)
+def create_undo_preview(transaction_id:uuid.UUID,body:UndoProposalRequest,user:CurrentUser,db:DbSession,limiter:RateLimiterDependency):
+    rate(limiter,user.user_id,write=True)
+    try:return create_undo(ApprovalStore(db),transaction_id,user.user_id,body)
+    except StaleRevisionError as error:raise HTTPException(409,{"code":"stale_revision","current_revision_id":str(error.current_revision_id)}) from None
+    except ArtifactTooLarge as error:raise HTTPException(413,str(error)) from None
+    except (CommandError,ValueError) as error:raise HTTPException(422,str(error)) from None
 
 
 @router.get("/transactions/{transaction_id}/audit")

@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daedalus.local/schemas/edit_undo_proposal/1",
+  "additionalProperties": false,
+  "properties": {
+    "client_request_id": {
+      "format": "uuid",
+      "title": "Client Request Id",
+      "type": "string"
+    },
+    "expected_revision_id": {
+      "format": "uuid",
+      "title": "Expected Revision Id",
+      "type": "string"
+    },
+    "inverse_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Inverse Sha256",
+      "type": "string"
+    },
+    "rationale": {
+      "maxLength": 4000,
+      "minLength": 1,
+      "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f]*$",
+      "title": "Rationale",
+      "type": "string"
+    },
+    "expected_benefit": {
+      "maxLength": 4000,
+      "minLength": 1,
+      "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f]*$",
+      "title": "Expected Benefit",
+      "type": "string"
+    },
+    "risks": {
+      "items": {
+        "maxLength": 4000,
+        "minLength": 1,
+        "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f]*$",
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Risks",
+      "type": "array"
+    }
+  },
+  "required": [
+    "client_request_id",
+    "expected_revision_id",
+    "inverse_sha256",
+    "rationale",
+    "expected_benefit",
+    "risks"
+  ],
+  "title": "UndoProposalRequest",
+  "type": "object"
+}

@@ -11,11 +11,13 @@ test("proposal gateway admits only bounded preview lifecycle routes", () => {
     [["proposals",id,"artifact"],"GET"], [["proposals",id,"dismiss"],"POST"],
     [["proposals",id,"changes"],"GET"], [["proposals",id,"changes","0"],"GET"],
     [["proposals",id,"approve"],"POST"], [["proposals",id,"commit"],"POST"], [["proposals",id,"revoke-approval"],"POST"],
-    [["transactions",id],"GET"], [["transactions",id,"audit"],"GET"], [["transactions",id,"post-checks"],"GET"],
+    [["transactions",id,"undo-proposals"],"POST"], [["transactions",id],"GET"], [["transactions",id,"audit"],"GET"], [["transactions",id,"post-checks"],"GET"],
   ] as const) assert.ok(assistantProxyPath([...path],method,new URLSearchParams()));
   for (const path of [["proposals"],["proposals",id,"undo"],["proposals","../unsafe","artifact"],["transactions",id,"commit"],["transactions",id,"undo"]]) {
     for (const method of ["GET","POST"]) assert.equal(assistantProxyPath(path,method,new URLSearchParams()),null);
   }
+  assert.equal(assistantProxyPath(["transactions",id,"undo-proposals"],"GET",new URLSearchParams()),null);
+  assert.equal(assistantRequestBodyLimit(["transactions",id,"undo-proposals"]),128*1024);
   assert.equal(assistantProxyPath(["proposals",id],"POST",new URLSearchParams()),null);
   assert.equal(assistantProxyPath(["proposals",id,"dismiss"],"GET",new URLSearchParams()),null);
   assert.equal(assistantRequestBodyLimit(["boards",id,"proposals"]),128*1024);
