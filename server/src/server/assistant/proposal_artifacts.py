@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from server.domain.serialization import to_payload
 from server.domain.board_changes import canonical_json, content_hash, exact_changes
 from server.domain.validation import DEFAULT_RULES
+from server.domain.validation_provenance import validation_engine_fingerprint
 from .proposal_operations import CreateProposalRequest, OPERATION, ProposalIntent, prepare_intent
 
 MAX_ARTIFACT_BYTES = 16 * 1024 * 1024
@@ -49,6 +50,14 @@ class PreviewArtifact:
     change_count: int
 
 
+def preview_checks(base_report, preview_report):
+    return {"phase":"preview", "engine":"canonical_editor/1", "engine_sha256":validation_engine_fingerprint(),
+            "rules":[{"rule_id":rule.rule_id,"category":rule.category.value} for rule in DEFAULT_RULES],
+            "baseline":to_payload(base_report), "proposed":to_payload(preview_report),
+            "not_run":[{"analysis":name,"reason":"No bound analysis scenario was executed"} for name in ("spice","thermal")],
+            "post_commit":"not_run"}
+
+
 def request_hash(request: CreateProposalRequest, *, project_id: uuid.UUID, board_id: uuid.UUID) -> str:
     request = CreateProposalRequest.model_validate(request.model_dump(mode="python", exclude_unset=True, warnings=False))
     return content_hash({"project_id": str(project_id), "board_id": str(board_id),
@@ -75,17 +84,14 @@ def build_preview(service, board, owner_user_id: uuid.UUID, proposal_id: uuid.UU
     intent = ProposalIntent.model_validate(request.model_dump(mode="python", exclude_unset=True, exclude={"client_request_id", "expected_revision_id"}))
     base_hash, preview_hash = content_hash(before), content_hash(after)
     request_digest = request_hash(request, project_id=board.project_id, board_id=board.board_id)
+    checks=preview_checks(base_report,preview_report)
     payload = {"schema": "edit_proposal/1", "proposal_id": str(proposal_id),
                "owner_user_id": str(owner_user_id), "project_id": str(board.project_id), "board_id": str(board.board_id),
                "base_revision_id": str(request.expected_revision_id), "base_revision": before["revision"],
                "request_sha256": request_digest, "base_sha256": base_hash, "preview_sha256": preview_hash,
                "intent": intent.model_dump(mode="json", exclude_unset=True), "prepared_operations": prepared,
                "preview": after, "changes": changes,
-               "checks": {"phase": "preview", "engine": "canonical_editor/1",
-                          "rules": [{"rule_id": rule.rule_id, "category": rule.category.value} for rule in DEFAULT_RULES],
-                          "baseline": to_payload(base_report), "proposed": to_payload(preview_report),
-                          "not_run": [{"analysis": name, "reason": "No bound analysis scenario was executed"} for name in ("spice", "thermal")],
-                          "post_commit": "not_run"}}
+               "checks":checks,"checks_sha256":content_hash(checks)}
     text = canonical_json(payload)
     size = len(text.encode("utf-8"))
     if size > MAX_ARTIFACT_BYTES:

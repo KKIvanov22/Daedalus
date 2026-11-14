@@ -628,6 +628,112 @@ class AssistantEditProposal(Base):
     erasure_reason: Mapped[str | None] = mapped_column(String(16), nullable=True)
 
 
+class AssistantEditApproval(Base):
+    __tablename__ = "assistant_edit_approvals"
+    __table_args__ = (
+        Index("ix_edit_approval_owner_created", "owner_user_id", "created_at"),
+        Index("ix_edit_approval_project_created", "project_id", "created_at"),
+        Index("ix_edit_approval_expiry", "closed_at", "expires_at"),
+        Index("ix_edit_approval_receipt_expiry", "receipt_expires_at"),
+        Index("uq_edit_approval_live_proposal", "proposal_id", unique=True, postgresql_where=text("closed_at IS NULL")),
+        CheckConstraint("expires_at > created_at AND expires_at <= created_at + interval '1 hour' AND receipt_expires_at >= expires_at", name="ck_edit_approval_expiry"),
+        CheckConstraint("(closed_at IS NULL AND closed_reason IS NULL AND token_digest IS NOT NULL AND token_digest ~ '^[0-9a-f]{64}$') OR (closed_at IS NOT NULL AND closed_reason IS NOT NULL AND token_digest IS NULL AND closed_reason IN ('consumed','replaced','revoked','dismissed','expired','logout'))", name="ck_edit_approval_state"),
+    )
+    approval_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    owner_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False)
+    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("projects.project_id", ondelete="CASCADE"), nullable=False)
+    board_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("pcb_boards.board_id", ondelete="CASCADE"), nullable=False)
+    # Receipt expiry must not delete committed authorizations/audit history.
+    proposal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    base_revision_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("pcb_board_revisions.revision_id", ondelete="CASCADE"), nullable=False)
+    payload_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    checks_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    inverse_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    token_digest: Mapped[str | None] = mapped_column(String(64), nullable=True, deferred=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    receipt_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closed_reason: Mapped[str | None] = mapped_column(String(16), nullable=True)
+
+
+class AssistantEditTransaction(Base):
+    __tablename__ = "assistant_edit_transactions"
+    __table_args__ = (
+        UniqueConstraint("owner_user_id", "client_request_id", name="uq_edit_transaction_request"),
+        UniqueConstraint("proposal_id", name="uq_edit_transaction_proposal"),
+        UniqueConstraint("approval_id", name="uq_edit_transaction_approval"),
+        UniqueConstraint("committed_revision_id", name="uq_edit_transaction_revision"),
+        Index("ix_edit_transaction_board_created", "board_id", "created_at", "transaction_id"),
+        CheckConstraint("inverse_bytes BETWEEN 1 AND 16777216 AND inverse_bytes = octet_length(inverse_json) AND inverse_sha256 = encode(pg_catalog.sha256(convert_to(inverse_json,'UTF8')),'hex')", name="ck_edit_transaction_inverse"),
+        CheckConstraint("audit_bytes BETWEEN 1 AND 16777216 AND audit_bytes = octet_length(audit_json) AND audit_sha256 = encode(pg_catalog.sha256(convert_to(audit_json,'UTF8')),'hex')", name="ck_edit_transaction_audit"),
+    )
+    transaction_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    owner_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False)
+    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("projects.project_id", ondelete="CASCADE"), nullable=False)
+    board_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("pcb_boards.board_id", ondelete="CASCADE"), nullable=False)
+    proposal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    approval_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("assistant_edit_approvals.approval_id", deferrable=True, initially="DEFERRED"), nullable=False)
+    client_request_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    request_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    base_revision_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("pcb_board_revisions.revision_id", ondelete="CASCADE"), nullable=False)
+    committed_revision_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("pcb_board_revisions.revision_id", ondelete="CASCADE"), nullable=False)
+    committed_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    committed_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    inverse_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    inverse_json: Mapped[str] = mapped_column(Text, nullable=False, deferred=True)
+    inverse_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    audit_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    audit_json: Mapped[str] = mapped_column(Text, nullable=False, deferred=True)
+    audit_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class AssistantEditAuditEvent(Base):
+    __tablename__ = "assistant_edit_audit_events"
+    __table_args__ = (
+        Index("ix_edit_audit_proposal_created", "proposal_id", "created_at", "event_id"),
+        Index("ix_edit_audit_expiry", "expires_at"),
+        UniqueConstraint("transaction_id", name="uq_edit_audit_commit_transaction"),
+        CheckConstraint("(kind = 'committed') = (transaction_id IS NOT NULL)", name="ck_edit_audit_transaction"),
+        CheckConstraint("kind IN ('approved','replaced','revoked','dismissed','expired','logout','committed') AND expires_at > created_at AND octet_length(payload::text) <= 8192", name="ck_edit_audit_event"),
+    )
+    event_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    owner_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False)
+    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("projects.project_id", ondelete="CASCADE"), nullable=False)
+    board_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("pcb_boards.board_id", ondelete="CASCADE"), nullable=False)
+    proposal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    approval_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    transaction_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class AssistantEditPostCheck(Base):
+    __tablename__ = "assistant_edit_post_checks"
+    __table_args__ = (
+        Index("ix_edit_post_check_due", "status", "next_run_at"),
+        CheckConstraint("attempts BETWEEN 0 AND 10", name="ck_edit_post_check_attempts"),
+        CheckConstraint("(status = 'pending' AND lease_token IS NULL AND lease_expires_at IS NULL AND finished_at IS NULL AND result_json IS NULL) OR (status = 'running' AND lease_token IS NOT NULL AND lease_expires_at IS NOT NULL AND finished_at IS NULL AND result_json IS NULL) OR (status = 'completed' AND lease_token IS NULL AND lease_expires_at IS NULL AND finished_at IS NOT NULL AND error_code IS NULL AND result_json IS NOT NULL AND result_bytes IS NOT NULL AND result_sha256 IS NOT NULL AND result_bytes BETWEEN 1 AND 16777216 AND result_bytes = octet_length(result_json) AND result_sha256 = encode(pg_catalog.sha256(convert_to(result_json,'UTF8')),'hex')) OR (status = 'failed' AND lease_token IS NULL AND lease_expires_at IS NULL AND finished_at IS NOT NULL AND error_code IS NOT NULL AND result_json IS NULL)", name="ck_edit_post_check_state"),
+    )
+    transaction_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("assistant_edit_transactions.transaction_id", ondelete="CASCADE"), primary_key=True)
+    revision_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("pcb_board_revisions.revision_id", ondelete="CASCADE"), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending", server_default="pending")
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    lease_token: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    next_run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    result_json: Mapped[str | None] = mapped_column(Text, nullable=True, deferred=True)
+    result_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    result_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
 class CatalogSubmission(Base):
     __tablename__ = "catalog_submissions"
     __table_args__ = (

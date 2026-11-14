@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daedalus.local/schemas/edit_proposal_approve/1",
+  "additionalProperties": false,
+  "properties": {
+    "expected_revision_id": {
+      "format": "uuid",
+      "title": "Expected Revision Id",
+      "type": "string"
+    },
+    "payload_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Payload Sha256",
+      "type": "string"
+    },
+    "checks_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Checks Sha256",
+      "type": "string"
+    },
+    "acknowledge_risks": {
+      "const": true,
+      "title": "Acknowledge Risks",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "expected_revision_id",
+    "payload_sha256",
+    "checks_sha256",
+    "acknowledge_risks"
+  ],
+  "title": "ApprovePreviewRequest",
+  "type": "object"
+}

@@ -56,7 +56,7 @@ test("owned immutable proposal previews recover, dismiss and erase on actual log
   expect((await browserFetch(page,collection,{...body,rationale:"Different intent"})).status).toBe(409);
   expect((await browserFetch(page,collection,{...body,client_request_id:randomUUID(),approved:true})).status).toBe(422);
   expect((await page.request.post(collection,{headers:{Origin:"https://foreign.invalid"},data:body})).status()).toBe(403);
-  expect((await browserFetch(page,`${path}/commit`,{})).status).toBe(404);
+  expect((await browserFetch(page,`${path}/commit`,{client_request_id:randomUUID(),approval_id:randomUUID(),expected_revision_id:board.revision_id,payload_sha256:receipt.payload_sha256})).status).toBe(403);
   const other=await browser.newContext({baseURL:origin});
   try {
     const foreign=await other.newPage();

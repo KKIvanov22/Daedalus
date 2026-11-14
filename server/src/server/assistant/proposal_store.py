@@ -10,7 +10,7 @@ from pydantic import AwareDatetime, Field, model_validator
 from sqlalchemy import delete, func, or_, select, tuple_, update
 from sqlalchemy.orm import undefer
 
-from server.models import AssistantEditProposal, PcbBoard, PcbBoardRevision, Project, User
+from server.models import AssistantEditProposal, AssistantEditTransaction, PcbBoard, PcbBoardRevision, Project, User
 from server.domain.serialization import from_payload, to_payload
 from .dcp import DcpModel
 from .proposal_artifacts import build_preview, content_hash, request_hash, validate_prepared
@@ -33,7 +33,8 @@ class ProposalReceipt(DcpModel):
     payload_bytes: Annotated[int, Field(strict=True, ge=1, le=16777216)]
     operation_count: Annotated[int, Field(strict=True, ge=1, le=1000)]
     change_count: Annotated[int, Field(strict=True, ge=1)]
-    status: Literal["draft", "expired", "dismissed", "logout"]
+    status: Literal["draft", "expired", "dismissed", "logout", "committed"]
+    transaction_id: uuid.UUID | None
     created_at: AwareDatetime
     expires_at: AwareDatetime
     receipt_expires_at: AwareDatetime
@@ -145,13 +146,16 @@ class ProposalStore:
             raise HTTPException(404, "Proposal not found")
         return row
 
-    def summary(self, row, now):
-        status = row.erasure_reason or ("expired" if row.expires_at <= now else "draft")
+    def summary(self, row, now, transactions=None):
+        transaction=transactions.get(row.proposal_id) if transactions is not None else self.db.scalar(select(AssistantEditTransaction.transaction_id).where(
+            AssistantEditTransaction.proposal_id==row.proposal_id,AssistantEditTransaction.owner_user_id==row.owner_user_id,
+            AssistantEditTransaction.project_id==row.project_id,AssistantEditTransaction.board_id==row.board_id))
+        status = "committed" if transaction is not None else row.erasure_reason or ("expired" if row.expires_at <= now else "draft")
         return {"schema":"edit_proposal_receipt/1", "proposal_id":str(row.proposal_id), "client_request_id":str(row.client_request_id),
                 "board_id":str(row.board_id), "project_id":str(row.project_id), "base_revision_id":str(row.base_revision_id),
                 "base_revision":row.base_revision, "request_sha256":row.request_sha256, "base_sha256":row.base_sha256,
                 "preview_sha256":row.preview_sha256, "payload_sha256":row.payload_sha256, "payload_bytes":row.payload_bytes,
-                "operation_count":row.operation_count, "change_count":row.change_count, "status":status,
+                "operation_count":row.operation_count, "change_count":row.change_count, "status":status,"transaction_id":str(transaction) if transaction else None,
                 "created_at":row.created_at.isoformat(), "expires_at":row.expires_at.isoformat(),
                 "receipt_expires_at":row.receipt_expires_at.isoformat()}
 
@@ -171,6 +175,7 @@ class ProposalStore:
                 raise ValueError()
             if content_hash(value["preview"]) != row.preview_sha256 or len(value["changes"]) != row.change_count or len(validate_prepared(value["prepared_operations"])) != row.operation_count:
                 raise ValueError()
+            if "checks_sha256" in value and value["checks_sha256"]!=content_hash(value["checks"]):raise ValueError()
             return row.payload_json
         except (ValueError, TypeError, KeyError, AttributeError):
             raise HTTPException(500, "Saved proposal failed integrity checks") from None
@@ -267,6 +272,8 @@ class ProposalStore:
         if row.payload_sha256 != payload_sha256:
             raise HTTPException(409, "Proposal receipt does not match the immutable preview")
         now = self.clock()
+        from .proposal_authorization import revoke_proposal_approvals
+        revoke_proposal_approvals(self.db,row,now)
         if row.erased_at is None:
             row.payload_json, row.erased_at, row.erasure_reason = None, now, "expired" if row.expires_at <= now else "dismissed"
             self.db.flush()
@@ -289,5 +296,9 @@ class ProposalStore:
             query = query.where(tuple_(table.created_at,table.proposal_id) < tuple_(pivot.created_at,pivot.proposal_id))
         rows = list(self.db.scalars(query.order_by(table.created_at.desc(), table.proposal_id.desc()).limit(limit+1)))
         now = self.clock()
-        return {"schema":"edit_proposals/1", "board_id":str(board_id), "proposals":[self.summary(row,now) for row in rows[:limit]],
+        identifiers=[row.proposal_id for row in rows[:limit]]
+        transactions={item.proposal_id:item.transaction_id for item in self.db.execute(select(AssistantEditTransaction.proposal_id,AssistantEditTransaction.transaction_id).where(
+            AssistantEditTransaction.proposal_id.in_(identifiers),AssistantEditTransaction.owner_user_id==user,
+            AssistantEditTransaction.board_id==board_id,AssistantEditTransaction.project_id==board.project_id))} if identifiers else {}
+        return {"schema":"edit_proposals/1", "board_id":str(board_id), "proposals":[self.summary(row,now,transactions) for row in rows[:limit]],
                 "next_cursor":str(rows[limit-1].proposal_id) if len(rows)>limit else None}

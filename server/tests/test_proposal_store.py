@@ -32,11 +32,12 @@ class ProposalStoreTests(unittest.TestCase):
 
     def test_summaries_do_not_load_or_return_preview_content(self):
         now=datetime.now(timezone.utc)
-        row=SimpleNamespace(**{key:uuid.uuid4() for key in ["proposal_id","client_request_id","board_id","project_id","base_revision_id"]},
+        row=SimpleNamespace(**{key:uuid.uuid4() for key in ["proposal_id","client_request_id","board_id","project_id","base_revision_id","owner_user_id"]},
             base_revision=1,request_sha256="a"*64,base_sha256="b"*64,preview_sha256="c"*64,payload_sha256="d"*64,
             payload_bytes=100,operation_count=1,change_count=2,created_at=now,expires_at=now+timedelta(hours=1),
             receipt_expires_at=now+timedelta(days=30),erasure_reason=None)
-        store=ProposalStore(Mock())
+        db=Mock();db.scalar.return_value=None
+        store=ProposalStore(db)
         for reason,status in [(None,"draft"),("dismissed","dismissed"),("logout","logout"),("expired","expired")]:
             row.erasure_reason=reason
             result=store.summary(row,now)

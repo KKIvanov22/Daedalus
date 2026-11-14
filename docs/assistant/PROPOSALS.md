@@ -38,7 +38,7 @@ The authenticated API supports board-scoped receipt paging, receipt inspection, 
 
 An exact request retry returns the original receipt, including after another editor commit or body erasure. Different input or board/project bindings under the same owner/request ID return 409. A new request against a stale base returns 409 without silent rebase. Receipt tombstones preserve the original namespace for their fixed retention period; they contain identifiers/hashes/counts, not retained rationale, commands or preview geometry. After that bounded namespace expires, callers must inspect current history rather than assume unlimited idempotency. Future committed proposal/audit records must independently preserve once-only mutation identity.
 
-The retention worker clears expired bodies and deletes expired receipts in bounded `SKIP LOCKED` batches. Actual logout erases the owner's retained preview bodies under the same owner lock as admission. Approval credentials do not exist yet. No approval, commit or undo endpoint/model tool is introduced by this preview API.
+The retention worker clears expired bodies and deletes expired receipts in bounded `SKIP LOCKED` batches. Actual logout erases the owner's retained preview bodies under the same owner lock as admission. Logout also revokes pending approval credentials atomically. Approval and commit endpoints are described below; undo and model mutation tools remain unexposed.
 
 ## Canonical rules and exact inverse journals
 
@@ -52,21 +52,32 @@ The journal binds canonical board identity, source/expected revision numbers, co
 
 `PcbService.stage_inverse_commit` is an internal caller-owned transaction primitive. Forward and inverse staging share `_stage_revision`, which executes actual editor validation and stages the snapshot, operation log, validation and archive outbox together without committing. The inverse log has a distinct `apply_inverse` record. Ordinary editor/model command dispatch rejects new `apply_inverse` commands. A stored inverse request retry recovers its original saved revision even after later edits, while different input under that request ID and new stale requests are refused. The application caller still must authenticate scope, bind a protected stored journal digest and serialize the forthcoming authorization/audit lifecycle.
 
-Generate `board_inverse.schema.json` with the existing proposal schema exporter. This journal and staging primitive do not expose an approval token, assistant commit endpoint or undo endpoint. Wiring them into the protected proposal transaction and editor workflow remains required below.
+Generate `board_inverse.schema.json` with the existing proposal schema exporter. The approval transaction below now binds the protected inverse journal. An explicit undo authorization, endpoint and editor workflow remain required.
+
+## Approval, publication and committed checks
+
+The authenticated API now exposes proposal `approve`, `commit` and `revoke-approval` mutations, plus owned transaction metadata, audit and completed post-check downloads. These routes are explicitly admitted by the browser gateway. No model approval/commit tools exist. The editor proposal approval and undo controls remain unimplemented.
+
+Approval requires the exact base revision, artifact hash, checks hash and explicit risk acknowledgement. The server reruns canonical preview/checks and proves the inverse before issuing a random credential once. Only its SHA-256 digest is retained; renewal closes the prior grant. Defaults are five minutes and 128/64 daily user/project grants, independently configurable through `ASSISTANT_APPROVAL_*`. Tokens never appear in audit payloads or validation-error input. Expiry uses database time and cannot exceed the proposal body deadline. Dismissal, revocation, expiry and logout clear the digest. Cleanup locks users, projects, boards and approvals in that order, including historical scope changes.
+
+Commit rechecks ownership, exact hashes, current base, live credential and inverse, then stages the canonical revision, validation, archive outbox, consumed authorization, immutable transaction/inverse/audit, commit event and pending post-check in one database transaction. Deferred constraints reject incomplete consumption/publication, missing issuance audit and expiry before database commit. Audit events are append-only and credential-free; each transaction has one commit event. Standalone deletion of committed transactions is rejected; owning-scope cascades remain supported. Original request identity recovers its immutable result without reusing a token, even after subsequent board edits. Changed input under that identity is refused. No silent rebase occurs.
+
+Proposal bodies retain their bounded lifecycle. Closed approval receipts and events expire with their configured receipt period; a newly closed old grant retains its event for at least one day. Committed transaction audit and inverse data are board history and survive preview erasure/logout until the owning scope is deleted. This does not yet implement conversation/turn linkage for model drafts.
+
+The separate `assistant-postcheck-worker` evaluates the actual saved revision in a bounded child with no database, authentication or inference credentials. Durable jobs use expiring leases, attempt limits, retries and completion fencing; wrong, late or replayed results cannot publish. The child has wall-time, output, Linux CPU/address-space and container resource limits. Metadata exposes pending/running/completed/failed states and bounded error codes; only completed, hash-verified artifacts download. Results identify the exact revision/content and validation engine source, Python, Shapely and GEOS versions. A runtime/source mismatch fails explicitly as `engine_changed`; it never substitutes preview results. SPICE and thermal remain explicitly not run. Scope deletion removes the job; a running child remains bounded by its timeout and cannot resurrect a deleted result. Broader adversarial worker-loss/timeout/deletion coverage remains in A11.
+
+The schema exporter includes approval input/grant, commit input, transaction metadata and post-check contracts. Settings and operational defaults are in `server/.env.example`.
 
 ## Remaining implementation
 
-- Wire the complete typed command registry into model proposal tools, with bounded exact canonical target reads. Model actor/project/board/revision identity must come from the worker context. Canonical rule editing and the inverse journal now cover the current registry.
-- Extend durable previews with bound analysis/scenario evidence where requested. Missing solver/model/scenario inputs must stay explicit.
-- Conversation/turn linkage and cancellation/deletion handling for model-generated drafts; retention and logout handling for the forthcoming approval credentials. Owned preview inspection/paging, bounded admission/storage, expiry, dismissal, parent cascades and logout body erasure are implemented.
-- Explicit approval of one immutable proposal using a server-issued expiring authorization bound to owner, project, board, base revision, proposal and preview/request hashes. Store a protected token digest, serialize consumption, and never expose approval or commit through model tools.
-- One atomic commit containing the validated board revision, consumed authorization, proposal transaction, inverse commands and audit evidence. Reject stale or mismatched requests without silent rebase; recover uncertain delivery using the original request identity.
-- Actual checks against the committed revision, with provenance and explicit pending/failed/not-run states. Never label preview checks or missing simulation as a completed post-commit pass.
-- Bind exact inverse journals into protected transaction/audit records and explicit undo authorization/API/UI. Preserve current entity/revision conflict checks and create a new revision for each undo.
-- Editor preview/diff and affected-object inspection, explicit approval/commit, cancellation, stale/conflict recovery and undo. Dirty local drafts and cross-tab account changes must not carry approvals to a different base or account.
-- Real PostgreSQL race/rollback/authorization tests, complete Docker/browser workflows and a successful actual provider proposal trace, followed by the full completion audit.
+- Expose typed model proposal tools with bounded exact canonical target reads and server-bound actor/project/board/revision identity.
+- Bind requested analysis/scenario evidence to previews and results; preserve explicit missing prerequisites.
+- Add conversation/turn linkage and cancellation/deletion handling for model-generated drafts.
+- Build editor preview/diff and affected-object inspection, explicit approval/commit, cancellation and stale/conflict recovery. Dirty drafts and cross-tab account changes must not transfer authority.
+- Implement explicit undo authorization/API/UI around the protected inverse; each undo creates a new revision and respects exact current-state conflicts.
+- Complete adversarial lifecycle/resource gates, full editor workflows, actual provider proposal traces and the A10–A12 completion audit.
 
-These remaining requirements are not provided by the staging primitives. The full approval/commit/undo workflow, protected proposal transaction/audit lifecycle, model proposal capability and editor approval/undo UI remain open.
+The API approval/publication lifecycle is implemented; the complete model-to-editor approval/undo experience remains open.
 
 ## Verification
 
@@ -85,3 +96,13 @@ Run `.venv/Scripts/python.exe tools/verify_proposal_previews.py --browser` from 
 Run `.venv/Scripts/python.exe tools/verify_inverse_transactions.py --browser` for actual inverse staging. It creates a fresh board through the public API, commits a placement/net assignment/track, then commits a component deletion and rule change. An independently connected observer cannot see the staged inverse, its validation/outbox or companion metadata. Rollback erases them all. Two concurrent publications using the same inverse request must produce one saved revision/validation/outbox, with every restored canonical value matching the original apart from the new revision number. A retry after a later editor commit recovers that original inverse revision. Changed/stale requests and a new public `apply_inverse` command are rejected. The companion metadata is a transaction test control, not an approval or audit substitute.
 
 The browser phase requires both real preview workflows without skips: retained draft lifecycle and canonical rule editing. The rule workflow inspects actual baseline/proposed DRC evidence, exact before/after values and hashes, then performs an independent ordinary editor commit and reloads the saved board. It also checks stale draft admission and unchanged historical preview content. Neither workflow claims to exercise the still-unimplemented assistant approval or undo UI. No inference is used.
+
+Run the approval native gate in the deployed API runtime, then the host browser gate:
+
+```powershell
+docker compose exec -T api .venv/bin/python tools/verify_approval_transactions.py
+cd server
+.venv/Scripts/python.exe tools/verify_approval_transactions.py --browser-only
+```
+
+The native gate verifies real credential rotation/isolation, uncommitted visibility, complete rollback, deferred incomplete-publication/issuance rejection, protected history, concurrent single publication, exact audit/inverse bindings, request recovery and actual child execution with lease fencing. Both browser workflows use the real editor, authenticated production gateway, saved revisions and durable post-check worker. These are gateway workflows; they do not claim a proposal approval UI. Running the native gate on a different host runtime deliberately produces a provenance mismatch for that host's primary proposal; run it in the API image for matching deployed checks. No inference is used.

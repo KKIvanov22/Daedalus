@@ -4,7 +4,7 @@ import subprocess
 import sys
 
 
-_AUTHENTICATION = re.compile(r"(?:cookie|authorization|proxy-authorization)\s*[\\\"']*\s*[:=]|\bpcb_(?:access|refresh)=", re.IGNORECASE)
+_AUTHENTICATION = re.compile(r"(?:cookie|authorization|proxy-authorization|approval_token)\s*[\\\"']*\s*[:=]|\bpcb_(?:access|refresh)=", re.IGNORECASE)
 
 
 def safe_browser_output(output):

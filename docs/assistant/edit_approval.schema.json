@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daedalus.local/schemas/edit_approval/1",
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "edit_approval/1",
+      "default": "edit_approval/1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "approval_id": {
+      "format": "uuid",
+      "title": "Approval Id",
+      "type": "string"
+    },
+    "proposal_id": {
+      "format": "uuid",
+      "title": "Proposal Id",
+      "type": "string"
+    },
+    "board_id": {
+      "format": "uuid",
+      "title": "Board Id",
+      "type": "string"
+    },
+    "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+    },
+    "base_revision_id": {
+      "format": "uuid",
+      "title": "Base Revision Id",
+      "type": "string"
+    },
+    "payload_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Payload Sha256",
+      "type": "string"
+    },
+    "checks_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Checks Sha256",
+      "type": "string"
+    },
+    "inverse_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Inverse Sha256",
+      "type": "string"
+    },
+    "expires_at": {
+      "format": "date-time",
+      "title": "Expires At",
+      "type": "string"
+    },
+    "approval_token": {
+      "maxLength": 43,
+      "minLength": 43,
+      "pattern": "^[A-Za-z0-9_-]{43}$",
+      "title": "Approval Token",
+      "type": "string"
+    }
+  },
+  "required": [
+    "approval_id",
+    "proposal_id",
+    "board_id",
+    "project_id",
+    "base_revision_id",
+    "payload_sha256",
+    "checks_sha256",
+    "inverse_sha256",
+    "expires_at",
+    "approval_token"
+  ],
+  "title": "ApprovalGrant",
+  "type": "object"
+}

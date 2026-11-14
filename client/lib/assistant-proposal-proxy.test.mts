@@ -10,12 +10,15 @@ test("proposal gateway admits only bounded preview lifecycle routes", () => {
     [["boards",id,"proposals"],"POST"], [["proposals",id],"GET"],
     [["proposals",id,"artifact"],"GET"], [["proposals",id,"dismiss"],"POST"],
     [["proposals",id,"changes"],"GET"], [["proposals",id,"changes","0"],"GET"],
+    [["proposals",id,"approve"],"POST"], [["proposals",id,"commit"],"POST"], [["proposals",id,"revoke-approval"],"POST"],
+    [["transactions",id],"GET"], [["transactions",id,"audit"],"GET"], [["transactions",id,"post-checks"],"GET"],
   ] as const) assert.ok(assistantProxyPath([...path],method,new URLSearchParams()));
-  for (const path of [["proposals"],["proposals",id,"approve"],["proposals",id,"commit"],["proposals",id,"undo"],["proposals","../unsafe","artifact"]]) {
+  for (const path of [["proposals"],["proposals",id,"undo"],["proposals","../unsafe","artifact"],["transactions",id,"commit"],["transactions",id,"undo"]]) {
     for (const method of ["GET","POST"]) assert.equal(assistantProxyPath(path,method,new URLSearchParams()),null);
   }
   assert.equal(assistantProxyPath(["proposals",id],"POST",new URLSearchParams()),null);
   assert.equal(assistantProxyPath(["proposals",id,"dismiss"],"GET",new URLSearchParams()),null);
   assert.equal(assistantRequestBodyLimit(["boards",id,"proposals"]),128*1024);
   assert.deepEqual(assistantArtifact(["proposals",id,"artifact"]),{contentType:"application/json",filename:`edit-proposal-${id}.json`});
+  assert.deepEqual(assistantArtifact(["transactions",id,"post-checks"]),{contentType:"application/json",filename:`edit-post-checks-${id}.json`});
 });

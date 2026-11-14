@@ -11,6 +11,7 @@ from server.schemas.user import UserResponse
 from server.services.token_service import TokenService
 from server.services.session_service import RefreshSessionError, RefreshSessionStore
 from server.assistant.proposal_store import erase_owner_previews
+from server.assistant.proposal_authorization import revoke_owner_approvals
 
 
 class DuplicateUserError(Exception):
@@ -67,7 +68,9 @@ class AuthService:
             # Match catalog admission/execution lock order before erasing bodies.
             self.db.scalar(select(User.user_id).where(User.user_id==user_id).with_for_update())
             self.db.execute(delete(CatalogSubmission).where(CatalogSubmission.owner_user_id==user_id))
-            erase_owner_previews(self.db,user_id,self.db.scalar(select(func.clock_timestamp())))
+            now=self.db.scalar(select(func.clock_timestamp()))
+            revoke_owner_approvals(self.db,user_id,now)
+            erase_owner_previews(self.db,user_id,now)
             self.db.commit()
 
     def _issue_tokens(self, user: User, refresh_token: str | None = None) -> TokenResponse:

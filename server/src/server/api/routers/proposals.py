@@ -3,11 +3,16 @@ from typing import Annotated
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
+from starlette.responses import JSONResponse
 
 from server.api.dependencies import CurrentUser, DbSession, RateLimiterDependency
 from server.assistant.proposal_operations import CreateProposalRequest
 from server.assistant.proposal_artifacts import ArtifactTooLarge
 from server.assistant.proposal_store import DismissPreviewRequest, ProposalPage, ProposalReceipt, ProposalSettings, ProposalStore
+from server.assistant.proposal_authorization import ApprovalGrant, ApprovalStore, ApprovePreviewRequest, CommitPreviewRequest, TransactionResult
+from server.assistant.proposal_postchecks import artifact as postcheck_artifact
 from server.domain.commands import CommandError
 from server.services.pcb_service import StaleRevisionError
 from server.services.rate_limit_service import RateLimitExceeded
@@ -16,7 +21,17 @@ def no_cache(response:Response):
     response.headers["Cache-Control"]="no-store"
 
 
-router = APIRouter(prefix="/assistant", tags=["edit-proposals"], dependencies=[Depends(no_cache)])
+class PrivateValidationRoute(APIRoute):
+    def get_route_handler(self):
+        original=super().get_route_handler()
+        async def handle(request):
+            try:return await original(request)
+            except RequestValidationError as error:
+                return JSONResponse({"detail":[{key:item[key] for key in ("loc","msg","type") if key in item} for item in error.errors()]},status_code=422,headers={"Cache-Control":"no-store"})
+        return handle
+
+
+router = APIRouter(prefix="/assistant", tags=["edit-proposals"], dependencies=[Depends(no_cache)],route_class=PrivateValidationRoute)
 config = ProposalSettings.from_environment()
 
 
@@ -83,3 +98,48 @@ def read_change(proposal_id:uuid.UUID, index:Annotated[int,Path(ge=0,le=1000000)
                 user:CurrentUser, db:DbSession, limiter:RateLimiterDependency):
     rate(limiter,user.user_id)
     return ProposalStore(db,config).change(proposal_id,user.user_id,index)
+
+
+@router.post("/proposals/{proposal_id}/approve",status_code=201,response_model=ApprovalGrant)
+def approve_preview(proposal_id:uuid.UUID,body:ApprovePreviewRequest,user:CurrentUser,db:DbSession,limiter:RateLimiterDependency):
+    rate(limiter,user.user_id,write=True)
+    try:return ApprovalStore(db).approve(proposal_id,user.user_id,body)
+    except (CommandError,ValueError) as error:raise HTTPException(422,str(error)) from None
+
+
+@router.post("/proposals/{proposal_id}/commit",status_code=201,response_model=TransactionResult)
+def commit_preview(proposal_id:uuid.UUID,body:CommitPreviewRequest,user:CurrentUser,db:DbSession,limiter:RateLimiterDependency):
+    rate(limiter,user.user_id,write=True)
+    try:return ApprovalStore(db).commit(proposal_id,user.user_id,body)
+    except StaleRevisionError as error:raise HTTPException(409,{"code":"stale_revision","current_revision_id":str(error.current_revision_id)}) from None
+    except (CommandError,ValueError) as error:raise HTTPException(422,str(error)) from None
+
+
+@router.post("/proposals/{proposal_id}/revoke-approval")
+def revoke_approval(proposal_id:uuid.UUID,body:DismissPreviewRequest,user:CurrentUser,db:DbSession,limiter:RateLimiterDependency):
+    rate(limiter,user.user_id,write=True)
+    return ApprovalStore(db).revoke(proposal_id,user.user_id,body.payload_sha256)
+
+
+@router.get("/transactions/{transaction_id}",response_model=TransactionResult)
+def read_transaction(transaction_id:uuid.UUID,user:CurrentUser,db:DbSession,limiter:RateLimiterDependency):
+    rate(limiter,user.user_id)
+    store=ApprovalStore(db)
+    return store.response(store.owned_transaction(transaction_id,user.user_id))
+
+
+@router.get("/transactions/{transaction_id}/audit")
+def read_transaction_audit(transaction_id:uuid.UUID,user:CurrentUser,db:DbSession,limiter:RateLimiterDependency):
+    rate(limiter,user.user_id)
+    row,text=ApprovalStore(db).audit(transaction_id,user.user_id)
+    return Response(text,media_type="application/json",headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff", "ETag":f'"{row.audit_sha256}"',
+        "Content-Disposition":f'attachment; filename="edit-audit-{transaction_id}.json"'})
+
+
+@router.get("/transactions/{transaction_id}/post-checks")
+def read_post_checks(transaction_id:uuid.UUID,user:CurrentUser,db:DbSession,limiter:RateLimiterDependency):
+    rate(limiter,user.user_id)
+    transaction=ApprovalStore(db).owned_transaction(transaction_id,user.user_id)
+    row,text=postcheck_artifact(db,transaction)
+    return Response(text,media_type="application/json",headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","ETag":f'"{row.result_sha256}"',
+        "Content-Disposition":f'attachment; filename="edit-post-checks-{transaction_id}.json"'})

@@ -1,0 +1,284 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daedalus.local/schemas/edit_post_checks/1",
+  "$defs": {
+    "AnalysisNotRun": {
+      "additionalProperties": false,
+      "properties": {
+        "analysis": {
+          "enum": [
+            "spice",
+            "thermal"
+          ],
+          "title": "Analysis",
+          "type": "string"
+        },
+        "reason": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "analysis",
+        "reason"
+      ],
+      "title": "AnalysisNotRun",
+      "type": "object"
+    },
+    "CheckedRule": {
+      "additionalProperties": false,
+      "properties": {
+        "rule_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "category": {
+          "$ref": "#/$defs/ValidationCategory"
+        }
+      },
+      "required": [
+        "rule_id",
+        "category"
+      ],
+      "title": "CheckedRule",
+      "type": "object"
+    },
+    "Severity": {
+      "enum": [
+        "info",
+        "warning",
+        "error",
+        "fatal"
+      ],
+      "title": "Severity",
+      "type": "string"
+    },
+    "ValidationCategory": {
+      "enum": [
+        "parse",
+        "structural",
+        "connectivity",
+        "erc",
+        "drc",
+        "ratings",
+        "simulation"
+      ],
+      "title": "ValidationCategory",
+      "type": "string"
+    },
+    "ValidationReport": {
+      "properties": {
+        "board_id": {
+          "format": "uuid",
+          "title": "Board Id",
+          "type": "string"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        },
+        "violations": {
+          "items": {
+            "$ref": "#/$defs/Violation"
+          },
+          "title": "Violations",
+          "type": "array"
+        }
+      },
+      "required": [
+        "board_id",
+        "revision",
+        "violations"
+      ],
+      "title": "ValidationReport",
+      "type": "object"
+    },
+    "Violation": {
+      "properties": {
+        "rule_id": {
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "category": {
+          "$ref": "#/$defs/ValidationCategory"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "message_code": {
+          "title": "Message Code",
+          "type": "string"
+        },
+        "human_message": {
+          "title": "Human Message",
+          "type": "string"
+        },
+        "entity_ids": {
+          "default": [],
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Entity Ids",
+          "type": "array"
+        },
+        "measured_value_nm": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Measured Value Nm"
+        },
+        "required_value_nm": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Required Value Nm"
+        },
+        "location": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Location"
+        },
+        "evidence": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Evidence",
+          "type": "object"
+        }
+      },
+      "required": [
+        "rule_id",
+        "category",
+        "severity",
+        "message_code",
+        "human_message"
+      ],
+      "title": "Violation",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "edit_post_checks/1",
+      "default": "edit_post_checks/1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "phase": {
+      "const": "post_commit",
+      "title": "Phase",
+      "type": "string"
+    },
+    "transaction_id": {
+      "format": "uuid",
+      "title": "Transaction Id",
+      "type": "string"
+    },
+    "revision_id": {
+      "format": "uuid",
+      "title": "Revision Id",
+      "type": "string"
+    },
+    "board_id": {
+      "format": "uuid",
+      "title": "Board Id",
+      "type": "string"
+    },
+    "revision": {
+      "minimum": 2,
+      "title": "Revision",
+      "type": "integer"
+    },
+    "board_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Board Sha256",
+      "type": "string"
+    },
+    "engine": {
+      "const": "canonical_editor/1",
+      "title": "Engine",
+      "type": "string"
+    },
+    "engine_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Engine Sha256",
+      "type": "string"
+    },
+    "rules": {
+      "items": {
+        "$ref": "#/$defs/CheckedRule"
+      },
+      "maxItems": 100,
+      "minItems": 1,
+      "title": "Rules",
+      "type": "array"
+    },
+    "report": {
+      "$ref": "#/$defs/ValidationReport"
+    },
+    "is_valid": {
+      "title": "Is Valid",
+      "type": "boolean"
+    },
+    "not_run": {
+      "items": {
+        "$ref": "#/$defs/AnalysisNotRun"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "title": "Not Run",
+      "type": "array"
+    }
+  },
+  "required": [
+    "phase",
+    "transaction_id",
+    "revision_id",
+    "board_id",
+    "revision",
+    "board_sha256",
+    "engine",
+    "engine_sha256",
+    "rules",
+    "report",
+    "is_valid",
+    "not_run"
+  ],
+  "title": "PostCheckArtifact",
+  "type": "object"
+}

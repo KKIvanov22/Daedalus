@@ -83,10 +83,23 @@
             "draft",
             "expired",
             "dismissed",
-            "logout"
+            "logout",
+            "committed"
           ],
           "title": "Status",
           "type": "string"
+        },
+        "transaction_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Transaction Id"
         },
         "created_at": {
           "format": "date-time",
@@ -119,6 +132,7 @@
         "operation_count",
         "change_count",
         "status",
+        "transaction_id",
         "created_at",
         "expires_at",
         "receipt_expires_at"
