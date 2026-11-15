@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daedalus.local/schemas/edit_targets/1",
+  "$defs": {
+    "EditTargetIdentity": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "label_field": {
+          "anyOf": [
+            {
+              "enum": [
+                "reference",
+                "name",
+                "generic_type"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Label Field"
+        },
+        "label_fragment": {
+          "anyOf": [
+            {
+              "maxLength": 160,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Label Fragment"
+        },
+        "label_complete": {
+          "title": "Label Complete",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "label_field",
+        "label_fragment",
+        "label_complete"
+      ],
+      "title": "EditTargetIdentity",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "edit_targets/1",
+      "default": "edit_targets/1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "board_id": {
+      "format": "uuid",
+      "title": "Board Id",
+      "type": "string"
+    },
+    "revision": {
+      "minimum": 1,
+      "title": "Revision",
+      "type": "integer"
+    },
+    "collection": {
+      "enum": [
+        "board",
+        "layers",
+        "components",
+        "terminals",
+        "nets",
+        "net_classes",
+        "traces",
+        "vias",
+        "zones",
+        "graphics",
+        "keepouts",
+        "component_definitions",
+        "footprint_definitions"
+      ],
+      "title": "Collection",
+      "type": "string"
+    },
+    "total": {
+      "minimum": 0,
+      "title": "Total",
+      "type": "integer"
+    },
+    "offset": {
+      "minimum": 0,
+      "title": "Offset",
+      "type": "integer"
+    },
+    "targets": {
+      "items": {
+        "$ref": "#/$defs/EditTargetIdentity"
+      },
+      "maxItems": 50,
+      "title": "Targets",
+      "type": "array"
+    },
+    "complete": {
+      "title": "Complete",
+      "type": "boolean"
+    },
+    "next_cursor": {
+      "anyOf": [
+        {
+          "maxLength": 2048,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Next Cursor"
+    }
+  },
+  "required": [
+    "board_id",
+    "revision",
+    "collection",
+    "total",
+    "offset",
+    "targets",
+    "complete",
+    "next_cursor"
+  ],
+  "title": "EditTargetsPage",
+  "type": "object"
+}

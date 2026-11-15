@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daedalus.local/schemas/edit_targets_request/1",
+  "additionalProperties": false,
+  "properties": {
+    "collection": {
+      "enum": [
+        "board",
+        "layers",
+        "components",
+        "terminals",
+        "nets",
+        "net_classes",
+        "traces",
+        "vias",
+        "zones",
+        "graphics",
+        "keepouts",
+        "component_definitions",
+        "footprint_definitions"
+      ],
+      "title": "Collection",
+      "type": "string"
+    },
+    "query": {
+      "default": "",
+      "maxLength": 200,
+      "title": "Query",
+      "type": "string"
+    },
+    "limit": {
+      "default": 20,
+      "maximum": 50,
+      "minimum": 1,
+      "title": "Limit",
+      "type": "integer"
+    },
+    "cursor": {
+      "anyOf": [
+        {
+          "maxLength": 2048,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Cursor"
+    }
+  },
+  "required": [
+    "collection"
+  ],
+  "title": "ListEditTargetsArgs",
+  "type": "object"
+}

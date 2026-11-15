@@ -1,0 +1,178 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daedalus.local/schemas/edit_target/1",
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "edit_target/1",
+      "default": "edit_target/1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "board_id": {
+      "format": "uuid",
+      "title": "Board Id",
+      "type": "string"
+    },
+    "revision": {
+      "minimum": 1,
+      "title": "Revision",
+      "type": "integer"
+    },
+    "collection": {
+      "enum": [
+        "board",
+        "layers",
+        "components",
+        "terminals",
+        "nets",
+        "net_classes",
+        "traces",
+        "vias",
+        "zones",
+        "graphics",
+        "keepouts",
+        "component_definitions",
+        "footprint_definitions"
+      ],
+      "title": "Collection",
+      "type": "string"
+    },
+    "target_id": {
+      "format": "uuid",
+      "title": "Target Id",
+      "type": "string"
+    },
+    "available_fields": {
+      "items": {
+        "maxLength": 80,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 64,
+      "title": "Available Fields",
+      "type": "array"
+    },
+    "entity_sha256": {
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Entity Sha256",
+      "type": "string"
+    },
+    "entity_hash_scope": {
+      "enum": [
+        "canonical_entity",
+        "board_fields"
+      ],
+      "title": "Entity Hash Scope",
+      "type": "string"
+    },
+    "fields": {
+      "items": {
+        "maxLength": 80,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Fields",
+      "type": "array"
+    },
+    "encoding": {
+      "anyOf": [
+        {
+          "const": "canonical_fields_json/1",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Encoding"
+    },
+    "section_sha256": {
+      "anyOf": [
+        {
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Section Sha256"
+    },
+    "section_characters": {
+      "minimum": 0,
+      "title": "Section Characters",
+      "type": "integer"
+    },
+    "offset": {
+      "minimum": 0,
+      "title": "Offset",
+      "type": "integer"
+    },
+    "content_fragment": {
+      "anyOf": [
+        {
+          "maxLength": 4096,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Content Fragment"
+    },
+    "fragment_is_full_section": {
+      "title": "Fragment Is Full Section",
+      "type": "boolean"
+    },
+    "complete": {
+      "title": "Complete",
+      "type": "boolean"
+    },
+    "next_cursor": {
+      "anyOf": [
+        {
+          "maxLength": 2048,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Next Cursor"
+    },
+    "units": {
+      "const": "canonical_nm_and_named_units",
+      "default": "canonical_nm_and_named_units",
+      "title": "Units",
+      "type": "string"
+    },
+    "authority": {
+      "const": "read_only",
+      "default": "read_only",
+      "title": "Authority",
+      "type": "string"
+    }
+  },
+  "required": [
+    "board_id",
+    "revision",
+    "collection",
+    "target_id",
+    "available_fields",
+    "entity_sha256",
+    "entity_hash_scope",
+    "fields",
+    "encoding",
+    "section_sha256",
+    "section_characters",
+    "offset",
+    "content_fragment",
+    "fragment_is_full_section",
+    "complete",
+    "next_cursor"
+  ],
+  "title": "EditTargetPage",
+  "type": "object"
+}

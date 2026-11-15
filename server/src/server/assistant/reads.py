@@ -16,11 +16,12 @@ from .context import BoardProjection
 from .dcp import DcpModel, Rect, Revision, ToolResult, packet
 from .engineering import ScenarioInput, analyze_components, analyze_trace
 from .scenario_details import ScenarioSection, scenario_page
+from .edit_targets import EditCollection, FieldName, GetEditTargetArgs, ListEditTargetsArgs, target_fields, list_targets
 
 
 class ReadRequest(DcpModel):
     expected_rev: Revision
-    tool: Literal["get_board_overview", "search_components", "get_component", "get_net", "get_connected_subgraph", "get_geometry_slice", "get_routing_summary", "get_stackup", "get_design_constraints", "run_erc", "run_drc", "get_scenarios", "get_scenario_inputs", "analyze_power", "analyze_thermal", "analyze_trace"]
+    tool: Literal["get_board_overview", "search_components", "get_component", "get_net", "get_connected_subgraph", "get_geometry_slice", "get_routing_summary", "get_stackup", "get_design_constraints", "run_erc", "run_drc", "get_scenarios", "get_scenario_inputs", "analyze_power", "analyze_thermal", "analyze_trace", "list_edit_targets", "get_edit_target"]
     target: Annotated[str, Field(max_length=255)] | None = None
     anchors: Annotated[list[str], Field(max_length=100)] = Field(default_factory=list)
     hops: Annotated[int, Field(strict=True, ge=0, le=8)] = 1
@@ -36,6 +37,9 @@ class ReadRequest(DcpModel):
     component_kind: Annotated[str, Field(min_length=1, max_length=100)] | None = None
     side: Literal["top", "bottom"] | None = None
     fitted: Annotated[bool, Field(strict=True)] | None = None
+    collection: EditCollection | None = None
+    fields: Annotated[list[FieldName],Field(max_length=16)] = Field(default_factory=list)
+    max_characters: Annotated[int,Field(strict=True,ge=128,le=4096)] = 1024
 
 
 class CursorCodec:
@@ -58,10 +62,11 @@ class CursorCodec:
 
 
 class ReadTools:
-    def __init__(self, projection: BoardProjection, cursors: CursorCodec, scenarios: dict[str, ScenarioInput] | None = None):
+    def __init__(self, projection: BoardProjection, cursors: CursorCodec, scenarios: dict[str, ScenarioInput] | None = None, *, owner_user_id=None,max_bytes=32000):
         self.projection = projection
         self.cursors = cursors
         self.scenarios = scenarios if scenarios is not None else {}
+        self.owner_user_id,self.max_bytes=owner_user_id,max_bytes
 
     def execute(self, request: ReadRequest, *, call_id: str | None = None) -> ToolResult:
         projection = self.projection
@@ -69,16 +74,26 @@ class ReadTools:
         if request.expected_rev != projection.rev:
             return ToolResult(**result, status="stale_revision", data={"expected_rev": request.expected_rev, "current_rev": projection.rev})
         try:
-            data, complete = self._read(request)
+            data, complete = self._read(request,envelope=result)
         except ValueError as error:
             return ToolResult(**result, status="invalid_request", data={"error": str(error)})
         result["evidence"] = [f"board:{projection.board_id}:{projection.rev}"]
         return ToolResult(**result, status="ok" if complete else "partial", data=data)
 
-    def _read(self, request: ReadRequest) -> tuple[dict, bool]:
+    def _read(self, request: ReadRequest, *, envelope=None) -> tuple[dict, bool]:
         projection = self.projection
         board = projection._board
         tool = request.tool
+        if tool in {"list_edit_targets","get_edit_target"}:
+            def fits(data):
+                outer={**envelope,"evidence":[f"board:{projection.board_id}:{projection.rev}"]}
+                result=ToolResult(**outer,status="ok" if data["complete"] else "partial",data=data)
+                return len(json.dumps(packet(result),separators=(",",":")).encode())<=self.max_bytes
+            if tool=="list_edit_targets":
+                args=ListEditTargetsArgs(collection=request.collection,query=request.query,limit=min(request.limit,50),cursor=request.cursor)
+                return list_targets(projection,args,self.cursors,self.owner_user_id,fits)
+            args=GetEditTargetArgs(collection=request.collection,target=request.target,fields=request.fields,max_characters=request.max_characters,cursor=request.cursor)
+            return target_fields(projection,args,self.cursors,self.owner_user_id,fits)
         if request.cursor and tool not in {"get_net", "run_erc", "run_drc", "get_geometry_slice", "get_routing_summary", "search_components", "get_scenarios", "get_scenario_inputs"}:
             raise ValueError("This tool does not accept a cursor")
         binding = {"board_id": projection.board_id, "rev": projection.rev, "tool": tool, "target": request.target, "limit": request.limit}

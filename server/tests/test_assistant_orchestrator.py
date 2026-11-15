@@ -1,6 +1,7 @@
 from dataclasses import replace
 import json
 import unittest
+import uuid
 
 from server.assistant.context import BoardProjection
 from server.assistant.dcp import DcpModel, packet
@@ -45,6 +46,22 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(usage["toolset_switches"], 1)
         self.assertEqual(usage["active_toolset"], "checks")
         self.assertEqual(usage["tool_schema_bytes"], sum(len(json.dumps(row["tools"], separators=(",", ":")).encode()) for row in adapter.inputs))
+
+    async def test_exact_target_reads_run_through_owned_discoverable_model_loop(self):
+        component=self.projection._board.components[0]
+        calls=[[ToolCall("switch", "select_toolset", {"toolset":"edits"})],
+            [ToolCall("exact", "get_edit_target", {"collection":"components","target":str(component.id),"fields":["position","rotation_degrees"],"max_characters":4096,"cursor":None})],
+            [ToolCall("finish", "finish_answer", self.final(evidence_ids=["exact"]))]]
+        (response,usage),adapter=await self.run_calls(calls,owner_user_id=uuid.uuid4())
+        self.assertEqual(self.records[1][1]["status"],"ok")
+        data=self.records[1][1]["data"]
+        self.assertEqual(json.loads(data["content_fragment"]),{"position":{"x":component.position.x,"y":component.position.y},"rotation_degrees":component.rotation_degrees})
+        self.assertTrue(data["fragment_is_full_section"])
+        self.assertEqual(data["authority"],"read_only")
+        self.assertEqual(response.evidence_ids,["exact"])
+        self.assertEqual(usage["active_toolset"],"edits")
+        self.assertIn("get_edit_target",{row["name"] for row in adapter.inputs[1]["tools"]})
+        self.assertFalse(any("commit" in row["name"] or "approve" in row["name"] for row in adapter.inputs[1]["tools"]))
 
     async def test_selection_cannot_be_cited_as_engineering_evidence(self):
         with self.assertRaises(TurnError) as error:
@@ -96,7 +113,7 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
     def final(self, **kwargs):
         return {"schema": "dcp/1.0", "kind": "assistant_response", "board_id": self.projection.board_id, "rev": 1, "answer_markdown": "The saved board contains three components.", "certainty": "confirmed", "evidence_ids": ["c1"], "highlights": [], "actions": [], "limitations": [], "proposal_id": None, **kwargs}
 
-    async def run_calls(self, calls, budget=TurnBudget()):
+    async def run_calls(self, calls, budget=TurnBudget(), owner_user_id=None):
         adapter = ScriptedAdapter(calls)
 
         async def check():
@@ -108,7 +125,7 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
         async def progress(event_type, payload):
             return None
 
-        result = await Orchestrator(self.projection, adapter, CursorCodec("secret"), budget).run(request_id="r", session_id="s", text="inspect", selected=["U1"], viewport_um=None, history=[], check=check, record=record, progress=progress)
+        result = await Orchestrator(self.projection, adapter, CursorCodec("secret"), budget, owner_user_id=owner_user_id).run(request_id="r", session_id="s", text="inspect", selected=["U1"], viewport_um=None, history=[], check=check, record=record, progress=progress)
         return result, adapter
 
     async def test_board_answer_is_grounded_in_executed_read(self):

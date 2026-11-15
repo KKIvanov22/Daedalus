@@ -82,7 +82,8 @@ def read_tool(board_id: uuid.UUID, body: ReadRequest, current_user: CurrentUser,
     revision = db.scalar(select(PcbBoardRevision).where(PcbBoardRevision.board_id == board_id, PcbBoardRevision.revision == body.expected_rev))
     if revision is None:
         raise HTTPException(404, "Board revision no longer exists")
-    return packet(ReadTools(projection, CursorCodec(settings.jwt_secret_key), scenario_snapshot(db, revision.revision_id)).execute(body))
+    return packet(ReadTools(projection, CursorCodec(settings.jwt_secret_key), scenario_snapshot(db, revision.revision_id),
+        owner_user_id=current_user.user_id,max_bytes=settings.assistant_max_tool_bytes).execute(body))
 
 
 class CreateScenarioRequest(DcpModel):
