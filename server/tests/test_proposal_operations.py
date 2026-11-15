@@ -18,43 +18,48 @@ from server.services.pcb_service import PcbService
 def uid():return str(uuid.uuid4())
 
 
+def operation_samples():
+    ids={key:uid() for key in ["component_id","definition_id","footprint_id","source_definition_id","source_footprint_id","net_id","class_id","net_class_id","terminal_id","track_id","via_id","zone_id","graphic_id","layer_id","end_layer_id","pad_id"]}
+    def selected(*keys):return {key:ids[key] for key in keys}
+    point={"x":1_000_000,"y":2_000_000};end={"x":2_000_000,"y":2_000_000}
+    polygon=[point,end,{"x":2_000_000,"y":3_000_000}]
+    samples={
+        "replace_component_package":{**selected("component_id","source_definition_id","source_footprint_id","definition_id","footprint_id"),"terminal_map":{ids["terminal_id"]:ids["pad_id"]}},
+        "add_builtin_library_entry":{**selected("definition_id","footprint_id"),"generic_type":"Explicit library type"},
+        "edit_board_outline":{"vertices":polygon,"cutouts":[]},
+        "set_rule":{"rule":"min_trace_width_nm","value_nm":200_000},
+        "add_catalog_library_entry":{"component_definition_version_id":ids["definition_id"],"footprint_definition_version_id":ids["footprint_id"]},
+        "remove_board_library_entry":selected("definition_id"),
+        "add_graphic":{**selected("graphic_id","layer_id"),"kind":"line","points":[point,end]},
+        "delete_graphic":selected("graphic_id"),
+        "add_zone":{**selected("zone_id","net_id"),"layer_ids":[ids["layer_id"]],"outline":polygon},
+        "delete_zone":selected("zone_id"),
+        "create_net":{**selected("net_id"),"name":"Explicit net"},
+        "create_net_class":{**selected("net_class_id"),"name":"Explicit class","track_width_nm":200_000,"clearance_nm":200_000,"via_diameter_nm":600_000,"via_drill_nm":300_000},
+        "delete_net_class":selected("net_class_id"),
+        "assign_net_class":selected("net_id","class_id"),
+        "delete_net":selected("net_id"),
+        "place_component":{**selected("component_id","definition_id","footprint_id"),"reference":"R1","position":point},
+        "move_component":{**selected("component_id"),"position":point},
+        "rotate_component":{**selected("component_id"),"rotation_degrees":90},
+        "flip_component":selected("component_id"),
+        "delete_component":selected("component_id"),
+        "set_component_locked":{**selected("component_id"),"locked":True},
+        "update_component_properties":{**selected("component_id"),"value":"1k","properties":{"Purpose":"Explicit fixture"}},
+        "rename_net":{**selected("net_id"),"name":"Other net"},
+        "assign_pad_to_net":selected("terminal_id","net_id"),
+        "add_track_segment":{**selected("track_id","net_id","layer_id"),"width_nm":200_000,"start":point,"end":end},
+        "delete_track":selected("track_id"),
+        "restore_track":{**selected("track_id","net_id","layer_id"),"width_nm":200_000,"segments":[{"start":point,"end":end}]},
+        "add_via":{**selected("via_id","net_id","end_layer_id"),"start_layer_id":ids["layer_id"],"position":point,"diameter_nm":600_000,"drill_nm":300_000},
+        "delete_via":selected("via_id"),
+    }
+    return samples
+
+
 class ProposalOperationTests(unittest.TestCase):
     def test_every_current_operation_has_a_closed_valid_payload_example(self):
-        ids={key:uid() for key in ["component_id","definition_id","footprint_id","source_definition_id","source_footprint_id","net_id","class_id","net_class_id","terminal_id","track_id","via_id","zone_id","graphic_id","layer_id","end_layer_id","pad_id"]}
-        def selected(*keys):return {key:ids[key] for key in keys}
-        point={"x":1_000_000,"y":2_000_000};end={"x":2_000_000,"y":2_000_000}
-        polygon=[point,end,{"x":2_000_000,"y":3_000_000}]
-        samples={
-            "replace_component_package":{**selected("component_id","source_definition_id","source_footprint_id","definition_id","footprint_id"),"terminal_map":{ids["terminal_id"]:ids["pad_id"]}},
-            "add_builtin_library_entry":{**selected("definition_id","footprint_id"),"generic_type":"Explicit library type"},
-            "edit_board_outline":{"vertices":polygon,"cutouts":[]},
-            "set_rule":{"rule":"min_trace_width_nm","value_nm":200_000},
-            "add_catalog_library_entry":{"component_definition_version_id":ids["definition_id"],"footprint_definition_version_id":ids["footprint_id"]},
-            "remove_board_library_entry":selected("definition_id"),
-            "add_graphic":{**selected("graphic_id","layer_id"),"kind":"line","points":[point,end]},
-            "delete_graphic":selected("graphic_id"),
-            "add_zone":{**selected("zone_id","net_id"),"layer_ids":[ids["layer_id"]],"outline":polygon},
-            "delete_zone":selected("zone_id"),
-            "create_net":{**selected("net_id"),"name":"Explicit net"},
-            "create_net_class":{**selected("net_class_id"),"name":"Explicit class","track_width_nm":200_000,"clearance_nm":200_000,"via_diameter_nm":600_000,"via_drill_nm":300_000},
-            "delete_net_class":selected("net_class_id"),
-            "assign_net_class":selected("net_id","class_id"),
-            "delete_net":selected("net_id"),
-            "place_component":{**selected("component_id","definition_id","footprint_id"),"reference":"R1","position":point},
-            "move_component":{**selected("component_id"),"position":point},
-            "rotate_component":{**selected("component_id"),"rotation_degrees":90},
-            "flip_component":selected("component_id"),
-            "delete_component":selected("component_id"),
-            "set_component_locked":{**selected("component_id"),"locked":True},
-            "update_component_properties":{**selected("component_id"),"value":"1k","properties":{"Purpose":"Explicit fixture"}},
-            "rename_net":{**selected("net_id"),"name":"Other net"},
-            "assign_pad_to_net":selected("terminal_id","net_id"),
-            "add_track_segment":{**selected("track_id","net_id","layer_id"),"width_nm":200_000,"start":point,"end":end},
-            "delete_track":selected("track_id"),
-            "restore_track":{**selected("track_id","net_id","layer_id"),"width_nm":200_000,"segments":[{"start":point,"end":end}]},
-            "add_via":{**selected("via_id","net_id","end_layer_id"),"start_layer_id":ids["layer_id"],"position":point,"diameter_nm":600_000,"drill_nm":300_000},
-            "delete_via":selected("via_id"),
-        }
+        samples=operation_samples()
         self.assertEqual(set(samples),set(OPERATION_PAYLOADS))
         validator=Draft202012Validator(OPERATION.json_schema())
         for kind,payload in samples.items():

@@ -1,0 +1,2322 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daedalus.local/schemas/edit_proposal_model_intent/1",
+  "$defs": {
+    "AbsentValue": {
+      "additionalProperties": false,
+      "properties": {
+        "present": {
+          "const": false,
+          "title": "Present",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "present"
+      ],
+      "title": "AbsentValue",
+      "type": "object"
+    },
+    "AddBuiltinLibraryEntryModelWireOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "add_builtin_library_entry",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/BuiltinLibraryModelWire"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "AddBuiltinLibraryEntryModelWireOperation",
+      "type": "object"
+    },
+    "AddCatalogLibraryEntryModelWireOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "add_catalog_library_entry",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/CatalogLibraryModelWire"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "AddCatalogLibraryEntryModelWireOperation",
+      "type": "object"
+    },
+    "AddGraphicModelWire": {
+      "additionalProperties": false,
+      "properties": {
+        "graphic_id": {
+          "format": "uuid",
+          "title": "Graphic Id",
+          "type": "string"
+        },
+        "layer_id": {
+          "format": "uuid",
+          "title": "Layer Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "line",
+            "polygon"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "points": {
+          "items": {
+            "$ref": "#/$defs/PointNmModelWire"
+          },
+          "maxItems": 3,
+          "minItems": 2,
+          "title": "Points",
+          "type": "array"
+        },
+        "stroke_width_nm": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AbsentValue"
+            },
+            {
+              "$ref": "#/$defs/AddGraphic_stroke_width_nm_Present"
+            }
+          ],
+          "title": "Stroke Width Nm"
+        }
+      },
+      "required": [
+        "graphic_id",
+        "layer_id",
+        "kind",
+        "points",
+        "stroke_width_nm"
+      ],
+      "title": "AddGraphicModelWire",
+      "type": "object"
+    },
+    "AddGraphicModelWireOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "add_graphic",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/AddGraphicModelWire"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "AddGraphicModelWireOperation",
+      "type": "object"
+    },
+    "AddGraphic_stroke_width_nm_Present": {
+      "additionalProperties": false,
+      "properties": {
+        "present": {
+          "const": true,
+          "title": "Present",
+          "type": "boolean"
+        },
+        "value": {
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "title": "Value",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "present",
+        "value"
+      ],
+      "title": "AddGraphic_stroke_width_nm_Present",
+      "type": "object"
+    },
+    "AddTrackModelWire": {
+      "additionalProperties": false,
+      "properties": {
+        "start": {
+          "$ref": "#/$defs/PointNmModelWire"
+        },
+        "end": {
+          "$ref": "#/$defs/PointNmModelWire"
+        },
+        "track_id": {
+          "format": "uuid",
+          "title": "Track Id",
+          "type": "string"
+        },
+        "net_id": {
+          "format": "uuid",
+          "title": "Net Id",
+          "type": "string"
+        },
+        "layer_id": {
+          "format": "uuid",
+          "title": "Layer Id",
+          "type": "string"
+        },
+        "width_nm": {
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "title": "Width Nm",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "track_id",
+        "net_id",
+        "layer_id",
+        "width_nm"
+      ],
+      "title": "AddTrackModelWire",
+      "type": "object"
+    },
+    "AddTrackSegmentModelWireOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "add_track_segment",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/AddTrackModelWire"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "AddTrackSegmentModelWireOperation",
+      "type": "object"
+    },
+    "AddViaModelWire": {
+      "additionalProperties": false,
+      "properties": {
+        "via_id": {
+          "format": "uuid",
+          "title": "Via Id",
+          "type": "string"
+        },
+        "net_id": {
+          "format": "uuid",
+          "title": "Net Id",
+          "type": "string"
+        },
+        "position": {
+          "$ref": "#/$defs/PointNmModelWire"
+        },
+        "start_layer_id": {
+          "format": "uuid",
+          "title": "Start Layer Id",
+          "type": "string"
+        },
+        "end_layer_id": {
+          "format": "uuid",
+          "title": "End Layer Id",
+          "type": "string"
+        },
+        "diameter_nm": {
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "title": "Diameter Nm",
+          "type": "integer"
+        },
+        "drill_nm": {
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "title": "Drill Nm",
+          "type": "integer"
+        },
+        "via_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AbsentValue"
+            },
+            {
+              "$ref": "#/$defs/AddVia_via_type_Present"
+            }
+          ],
+          "title": "Via Type"
+        }
+      },
+      "required": [
+        "via_id",
+        "net_id",
+        "position",
+        "start_layer_id",
+        "end_layer_id",
+        "diameter_nm",
+        "drill_nm",
+        "via_type"
+      ],
+      "title": "AddViaModelWire",
+      "type": "object"
+    },
+    "AddViaModelWireOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "add_via",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/AddViaModelWire"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "AddViaModelWireOperation",
+      "type": "object"
+    },
+    "AddVia_via_type_Present": {
+      "additionalProperties": false,
+      "properties": {
+        "present": {
+          "const": true,
+          "title": "Present",
+          "type": "boolean"
+        },
+        "value": {
+          "const": "through",
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "present",
+        "value"
+      ],
+      "title": "AddVia_via_type_Present",
+      "type": "object"
+    },
+    "AddZoneModelWire": {
+      "additionalProperties": false,
+      "properties": {
+        "zone_id": {
+          "format": "uuid",
+          "title": "Zone Id",
+          "type": "string"
+        },
+        "net_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AbsentValue"
+            },
+            {
+              "$ref": "#/$defs/AddZone_net_id_Present"
+            }
+          ],
+          "title": "Net Id"
+        },
+        "layer_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 64,
+          "minItems": 1,
+          "title": "Layer Ids",
+          "type": "array",
+          "uniqueItems": true
+        },
+        "outline": {
+          "items": {
+            "$ref": "#/$defs/PointNmModelWire"
+          },
+          "maxItems": 4096,
+          "minItems": 3,
+          "title": "Outline",
+          "type": "array"
+        },
+        "holes": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AbsentValue"
+            },
+            {
+              "$ref": "#/$defs/AddZone_holes_Present"
+            }
+          ],
+          "title": "Holes"
+        },
+        "clearance_nm": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AbsentValue"
+            },
+            {
+              "$ref": "#/$defs/AddZone_clearance_nm_Present"
+            }
+          ],
+          "title": "Clearance Nm"
+        },
+        "min_thickness_nm": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AbsentValue"
+            },
+            {
+              "$ref": "#/$defs/AddZone_min_thickness_nm_Present"
+            }
+          ],
+          "title": "Min Thickness Nm"
+        },
+        "priority": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AbsentValue"
+            },
+            {
+              "$ref": "#/$defs/AddZone_priority_Present"
+            }
+          ],
+          "title": "Priority"
+        },
+        "keepout": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AbsentValue"
+            },
+            {
+              "$ref": "#/$defs/AddZone_keepout_Present"
+            }
+          ],
+          "title": "Keepout"
+        }
+      },
+      "required": [
+        "zone_id",
+        "net_id",
+        "layer_ids",
+        "outline",
+        "holes",
+        "clearance_nm",
+        "min_thickness_nm",
+        "priority",
+        "keepout"
+      ],
+      "title": "AddZoneModelWire",
+      "type": "object"
+    },
+    "AddZoneModelWireOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "add_zone",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/AddZoneModelWire"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "AddZoneModelWireOperation",
+      "type": "object"
+    },
+    "AddZone_clearance_nm_Present": {
+      "additionalProperties": false,
+      "properties": {
+        "present": {
+          "const": true,
+          "title": "Present",
+          "type": "boolean"
+        },
+        "value": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Value",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "present",
+        "value"
+      ],
+      "title": "AddZone_clearance_nm_Present",
+      "type": "object"
+    },
+    "AddZone_holes_Present": {
+      "additionalProperties": false,
+      "properties": {
+        "present": {
+          "const": true,
+          "title": "Present",
+          "type": "boolean"
+        },
+        "value": {
+          "items": {
+            "items": {
+              "$ref": "#/$defs/PointNmModelWire"
+            },
+            "maxItems": 4096,
+            "minItems": 3,
+            "type": "array"
+          },
+          "maxItems": 64,
+          "title": "Value",
+          "type": "array"
+        }
+      },
+      "required": [
+        "present",
+        "value"
+      ],
+      "title": "AddZone_holes_Present",
+      "type": "object"
+    },
+    "AddZone_keepout_Present": {
+      "additionalProperties": false,
+      "properties": {
+        "present": {
+          "const": true,
+          "title": "Present",
+          "type": "boolean"
+        },
+        "value": {
+          "title": "Value",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "present",
+        "value"
+      ],
+      "title": "AddZone_keepout_Present",
+      "type": "object"
+    },
+    "AddZone_min_thickness_nm_Present": {
+      "additionalProperties": false,
+      "properties": {
+        "present": {
+          "const": true,
+          "title": "Present",
+          "type": "boolean"
+        },
+        "value": {
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "title": "Value",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "present",
+        "value"
+      ],
+      "title": "AddZone_min_thickness_nm_Present",
+      "type": "object"
+    },
+    "AddZone_net_id_Present": {
+      "additionalProperties": false,
+      "properties": {
+        "present": {
+          "const": true,
+          "title": "Present",
+          "type": "boolean"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Value"
+        }
+      },
+      "required": [
+        "present",
+        "value"
+      ],
+      "title": "AddZone_net_id_Present",
+      "type": "object"
+    },
+    "AddZone_priority_Present": {
+      "additionalProperties": false,
+      "properties": {
+        "present": {
+          "const": true,
+          "title": "Present",
+          "type": "boolean"
+        },
+        "value": {
+          "maximum": 9007199254740991,
+          "minimum": -9007199254740991,
+          "title": "Value",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "present",
+        "value"
+      ],
+      "title": "AddZone_priority_Present",
+      "type": "object"
+    },
+    "AssignNetClassModelWire": {
+      "additionalProperties": false,
+      "properties": {
+        "net_id": {
+          "format": "uuid",
+          "title": "Net Id",
+          "type": "string"
+        },
+        "class_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Class Id"
+        }
+      },
+      "required": [
+        "net_id",
+        "class_id"
+      ],
+      "title": "AssignNetClassModelWire",
+      "type": "object"
+    },
+    "AssignNetClassModelWireOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "assign_net_class",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/AssignNetClassModelWire"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "AssignNetClassModelWireOperation",
+      "type": "object"
+    },
+    "AssignPadModelWire": {
+      "additionalProperties": false,
+      "properties": {
+        "terminal_id": {
+          "format": "uuid",
+          "title": "Terminal Id",
+          "type": "string"
+        },
+        "net_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Net Id"
+        }
+      },
+      "required": [
+        "terminal_id",
+        "net_id"
+      ],
+      "title": "AssignPadModelWire",
+      "type": "object"
+    },
+    "AssignPadToNetModelWireOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "assign_pad_to_net",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/AssignPadModelWire"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "AssignPadToNetModelWireOperation",
+      "type": "object"
+    },
+    "BuiltinLibraryModelWire": {
+      "additionalProperties": false,
+      "properties": {
+        "generic_type": {
+          "maxLength": 160,
+          "minLength": 1,
+          "pattern": "^[^\\x00-\\x1f]*$",
+          "title": "Generic Type",
+          "type": "string"
+        },
+        "definition_id": {
+          "format": "uuid",
+          "title": "Definition Id",
+          "type": "string"
+        },
+        "footprint_id": {
+          "format": "uuid",
+          "title": "Footprint Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "generic_type",
+        "definition_id",
+        "footprint_id"
+      ],
+      "title": "BuiltinLibraryModelWire",
+      "type": "object"
+    },
+    "CanonicalMapEntry853e8584b560a7bb": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "format": "uuid",
+          "title": "Key",
+          "type": "string"
+        },
+        "value": {
+          "format": "uuid",
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "value"
+      ],
+      "title": "CanonicalMapEntry853e8584b560a7bb",
+      "type": "object"
+    },
+    "CanonicalMapEntryc5f3b68cd2c9e584": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "maxLength": 80,
+          "minLength": 1,
+          "pattern": "^[^\\x00-\\x1f]*$",
+          "title": "Key",
+          "type": "string"
+        },
+        "value": {
+          "maxLength": 1000,
+          "pattern": "^[^\\x00-\\x1f]*$",
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "value"
+      ],
+      "title": "CanonicalMapEntryc5f3b68cd2c9e584",
+      "type": "object"
+    },
+    "CatalogLibraryModelWire": {
+      "additionalProperties": false,
+      "properties": {
+        "component_definition_version_id": {
+          "format": "uuid",
+          "title": "Component Definition Version Id",
+          "type": "string"
+        },
+        "footprint_definition_version_id": {
+          "format": "uuid",
+          "title": "Footprint Definition Version Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "component_definition_version_id",
+        "footprint_definition_version_id"
+      ],
+      "title": "CatalogLibraryModelWire",
+      "type": "object"
+    },
+    "ComponentIdModelWire": {
+      "additionalProperties": false,
+      "properties": {
+        "component_id": {
+          "format": "uuid",
+          "title": "Component Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "component_id"
+      ],
+      "title": "ComponentIdModelWire",
+      "type": "object"
+    },
+    "CreateNetClassModelWire": {
+      "additionalProperties": false,
+      "properties": {
+        "net_class_id": {
+          "format": "uuid",
+          "title": "Net Class Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 160,
+          "minLength": 1,
+          "pattern": "^[^\\x00-\\x1f]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "track_width_nm": {
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "title": "Track Width Nm",
+          "type": "integer"
+        },
+        "clearance_nm": {
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "title": "Clearance Nm",
+          "type": "integer"
+        },
+        "via_diameter_nm": {
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "title": "Via Diameter Nm",
+          "type": "integer"
+        },
+        "via_drill_nm": {
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "title": "Via Drill Nm",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "net_class_id",
+        "name",
+        "track_width_nm",
+        "clearance_nm",
+        "via_diameter_nm",
+        "via_drill_nm"
+      ],
+      "title": "CreateNetClassModelWire",
+      "type": "object"
+    },
+    "CreateNetClassModelWireOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "create_net_class",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/CreateNetClassModelWire"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "CreateNetClassModelWireOperation",
+      "type": "object"
+    },
+    "CreateNetModelWire": {
+      "additionalProperties": false,
+      "properties": {
+        "net_id": {
+          "format": "uuid",
+          "title": "Net Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 160,
+          "minLength": 1,
+          "pattern": "^[^\\x00-\\x1f]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "class_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AbsentValue"
+            },
+            {
+              "$ref": "#/$defs/CreateNet_class_id_Present"
+            }
+          ],
+          "title": "Class Id"
+        }
+      },
+      "required": [
+        "net_id",
+        "name",
+        "class_id"
+      ],
+      "title": "CreateNetModelWire",
+      "type": "object"
+    },
+    "CreateNetModelWireOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "create_net",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/CreateNetModelWire"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "CreateNetModelWireOperation",
+      "type": "object"
+    },
+    "CreateNet_class_id_Present": {
+      "additionalProperties": false,
+      "properties": {
+        "present": {
+          "const": true,
+          "title": "Present",
+          "type": "boolean"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Value"
+        }
+      },
+      "required": [
+        "present",
+        "value"
+      ],
+      "title": "CreateNet_class_id_Present",
+      "type": "object"
+    },
+    "DeleteComponentModelWireOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "delete_component",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/ComponentIdModelWire"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "DeleteComponentModelWireOperation",
+      "type": "object"
+    },
+    "DeleteGraphicModelWireOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "delete_graphic",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/GraphicIdModelWire"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "DeleteGraphicModelWireOperation",
+      "type": "object"
+    },
+    "DeleteNetClassModelWireOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "delete_net_class",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/NetClassIdModelWire"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "DeleteNetClassModelWireOperation",
+      "type": "object"
+    },
+    "DeleteNetModelWireOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "delete_net",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/NetIdModelWire"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "DeleteNetModelWireOperation",
+      "type": "object"
+    },
+    "DeleteTrackModelWireOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "delete_track",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/TrackIdModelWire"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "DeleteTrackModelWireOperation",
+      "type": "object"
+    },
+    "DeleteViaModelWireOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "delete_via",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/ViaIdModelWire"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "DeleteViaModelWireOperation",
+      "type": "object"
+    },
+    "DeleteZoneModelWireOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "delete_zone",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/ZoneIdModelWire"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "DeleteZoneModelWireOperation",
+      "type": "object"
+    },
+    "EditBoardOutlineModelWireOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "edit_board_outline",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/EditOutlineModelWire"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "EditBoardOutlineModelWireOperation",
+      "type": "object"
+    },
+    "EditOutlineModelWire": {
+      "additionalProperties": false,
+      "properties": {
+        "vertices": {
+          "items": {
+            "$ref": "#/$defs/PointNmModelWire"
+          },
+          "maxItems": 4096,
+          "minItems": 3,
+          "title": "Vertices",
+          "type": "array"
+        },
+        "cutouts": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AbsentValue"
+            },
+            {
+              "$ref": "#/$defs/EditOutline_cutouts_Present"
+            }
+          ],
+          "title": "Cutouts"
+        }
+      },
+      "required": [
+        "vertices",
+        "cutouts"
+      ],
+      "title": "EditOutlineModelWire",
+      "type": "object"
+    },
+    "EditOutline_cutouts_Present": {
+      "additionalProperties": false,
+      "properties": {
+        "present": {
+          "const": true,
+          "title": "Present",
+          "type": "boolean"
+        },
+        "value": {
+          "items": {
+            "items": {
+              "$ref": "#/$defs/PointNmModelWire"
+            },
+            "maxItems": 4096,
+            "minItems": 3,
+            "type": "array"
+          },
+          "maxItems": 64,
+          "title": "Value",
+          "type": "array"
+        }
+      },
+      "required": [
+        "present",
+        "value"
+      ],
+      "title": "EditOutline_cutouts_Present",
+      "type": "object"
+    },
+    "FlipComponentModelWireOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "flip_component",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/ComponentIdModelWire"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "FlipComponentModelWireOperation",
+      "type": "object"
+    },
+    "GraphicIdModelWire": {
+      "additionalProperties": false,
+      "properties": {
+        "graphic_id": {
+          "format": "uuid",
+          "title": "Graphic Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "graphic_id"
+      ],
+      "title": "GraphicIdModelWire",
+      "type": "object"
+    },
+    "LockComponentModelWire": {
+      "additionalProperties": false,
+      "properties": {
+        "component_id": {
+          "format": "uuid",
+          "title": "Component Id",
+          "type": "string"
+        },
+        "locked": {
+          "title": "Locked",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "component_id",
+        "locked"
+      ],
+      "title": "LockComponentModelWire",
+      "type": "object"
+    },
+    "MoveComponentModelWireOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "move_component",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/TransformComponentModelWire"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "MoveComponentModelWireOperation",
+      "type": "object"
+    },
+    "NetClassIdModelWire": {
+      "additionalProperties": false,
+      "properties": {
+        "net_class_id": {
+          "format": "uuid",
+          "title": "Net Class Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "net_class_id"
+      ],
+      "title": "NetClassIdModelWire",
+      "type": "object"
+    },
+    "NetIdModelWire": {
+      "additionalProperties": false,
+      "properties": {
+        "net_id": {
+          "format": "uuid",
+          "title": "Net Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "net_id"
+      ],
+      "title": "NetIdModelWire",
+      "type": "object"
+    },
+    "PlaceComponentModelWire": {
+      "additionalProperties": false,
+      "properties": {
+        "component_id": {
+          "format": "uuid",
+          "title": "Component Id",
+          "type": "string"
+        },
+        "definition_id": {
+          "format": "uuid",
+          "title": "Definition Id",
+          "type": "string"
+        },
+        "footprint_id": {
+          "format": "uuid",
+          "title": "Footprint Id",
+          "type": "string"
+        },
+        "reference": {
+          "maxLength": 160,
+          "minLength": 1,
+          "pattern": "^[^\\x00-\\x1f]*$",
+          "title": "Reference",
+          "type": "string"
+        },
+        "position": {
+          "$ref": "#/$defs/PointNmModelWire"
+        },
+        "rotation_degrees": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AbsentValue"
+            },
+            {
+              "$ref": "#/$defs/PlaceComponent_rotation_degrees_Present"
+            }
+          ],
+          "title": "Rotation Degrees"
+        },
+        "side": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AbsentValue"
+            },
+            {
+              "$ref": "#/$defs/PlaceComponent_side_Present"
+            }
+          ],
+          "title": "Side"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AbsentValue"
+            },
+            {
+              "$ref": "#/$defs/PlaceComponent_value_Present"
+            }
+          ],
+          "title": "Value"
+        },
+        "properties": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AbsentValue"
+            },
+            {
+              "$ref": "#/$defs/PlaceComponent_properties_Present"
+            }
+          ],
+          "title": "Properties"
+        },
+        "definition_version": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AbsentValue"
+            },
+            {
+              "$ref": "#/$defs/PlaceComponent_definition_version_Present"
+            }
+          ],
+          "title": "Definition Version"
+        },
+        "footprint_version": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AbsentValue"
+            },
+            {
+              "$ref": "#/$defs/PlaceComponent_footprint_version_Present"
+            }
+          ],
+          "title": "Footprint Version"
+        },
+        "terminal_ids": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AbsentValue"
+            },
+            {
+              "$ref": "#/$defs/PlaceComponent_terminal_ids_Present"
+            }
+          ],
+          "title": "Terminal Ids"
+        }
+      },
+      "required": [
+        "component_id",
+        "definition_id",
+        "footprint_id",
+        "reference",
+        "position",
+        "rotation_degrees",
+        "side",
+        "value",
+        "properties",
+        "definition_version",
+        "footprint_version",
+        "terminal_ids"
+      ],
+      "title": "PlaceComponentModelWire",
+      "type": "object"
+    },
+    "PlaceComponentModelWireOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "place_component",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/PlaceComponentModelWire"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "PlaceComponentModelWireOperation",
+      "type": "object"
+    },
+    "PlaceComponent_definition_version_Present": {
+      "additionalProperties": false,
+      "properties": {
+        "present": {
+          "const": true,
+          "title": "Present",
+          "type": "boolean"
+        },
+        "value": {
+          "minimum": 1,
+          "title": "Value",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "present",
+        "value"
+      ],
+      "title": "PlaceComponent_definition_version_Present",
+      "type": "object"
+    },
+    "PlaceComponent_footprint_version_Present": {
+      "additionalProperties": false,
+      "properties": {
+        "present": {
+          "const": true,
+          "title": "Present",
+          "type": "boolean"
+        },
+        "value": {
+          "minimum": 1,
+          "title": "Value",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "present",
+        "value"
+      ],
+      "title": "PlaceComponent_footprint_version_Present",
+      "type": "object"
+    },
+    "PlaceComponent_properties_Present": {
+      "additionalProperties": false,
+      "properties": {
+        "present": {
+          "const": true,
+          "title": "Present",
+          "type": "boolean"
+        },
+        "value": {
+          "items": {
+            "$ref": "#/$defs/CanonicalMapEntryc5f3b68cd2c9e584"
+          },
+          "maxItems": 64,
+          "title": "Value",
+          "type": "array"
+        }
+      },
+      "required": [
+        "present",
+        "value"
+      ],
+      "title": "PlaceComponent_properties_Present",
+      "type": "object"
+    },
+    "PlaceComponent_rotation_degrees_Present": {
+      "additionalProperties": false,
+      "properties": {
+        "present": {
+          "const": true,
+          "title": "Present",
+          "type": "boolean"
+        },
+        "value": {
+          "maximum": 359,
+          "minimum": 0,
+          "title": "Value",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "present",
+        "value"
+      ],
+      "title": "PlaceComponent_rotation_degrees_Present",
+      "type": "object"
+    },
+    "PlaceComponent_side_Present": {
+      "additionalProperties": false,
+      "properties": {
+        "present": {
+          "const": true,
+          "title": "Present",
+          "type": "boolean"
+        },
+        "value": {
+          "enum": [
+            "top",
+            "bottom"
+          ],
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "present",
+        "value"
+      ],
+      "title": "PlaceComponent_side_Present",
+      "type": "object"
+    },
+    "PlaceComponent_terminal_ids_Present": {
+      "additionalProperties": false,
+      "properties": {
+        "present": {
+          "const": true,
+          "title": "Present",
+          "type": "boolean"
+        },
+        "value": {
+          "items": {
+            "$ref": "#/$defs/CanonicalMapEntry853e8584b560a7bb"
+          },
+          "maxItems": 512,
+          "title": "Value",
+          "type": "array"
+        }
+      },
+      "required": [
+        "present",
+        "value"
+      ],
+      "title": "PlaceComponent_terminal_ids_Present",
+      "type": "object"
+    },
+    "PlaceComponent_value_Present": {
+      "additionalProperties": false,
+      "properties": {
+        "present": {
+          "const": true,
+          "title": "Present",
+          "type": "boolean"
+        },
+        "value": {
+          "maxLength": 1000,
+          "pattern": "^[^\\x00-\\x1f]*$",
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "present",
+        "value"
+      ],
+      "title": "PlaceComponent_value_Present",
+      "type": "object"
+    },
+    "PointNmModelWire": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "maximum": 9007199254740991,
+          "minimum": -9007199254740991,
+          "title": "X",
+          "type": "integer"
+        },
+        "y": {
+          "maximum": 9007199254740991,
+          "minimum": -9007199254740991,
+          "title": "Y",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "title": "PointNmModelWire",
+      "type": "object"
+    },
+    "RemoveBoardLibraryEntryModelWireOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "remove_board_library_entry",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/RemoveLibraryModelWire"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "RemoveBoardLibraryEntryModelWireOperation",
+      "type": "object"
+    },
+    "RemoveLibraryModelWire": {
+      "additionalProperties": false,
+      "properties": {
+        "definition_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AbsentValue"
+            },
+            {
+              "$ref": "#/$defs/RemoveLibrary_definition_id_Present"
+            }
+          ],
+          "title": "Definition Id"
+        },
+        "footprint_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AbsentValue"
+            },
+            {
+              "$ref": "#/$defs/RemoveLibrary_footprint_id_Present"
+            }
+          ],
+          "title": "Footprint Id"
+        }
+      },
+      "required": [
+        "definition_id",
+        "footprint_id"
+      ],
+      "title": "RemoveLibraryModelWire",
+      "type": "object"
+    },
+    "RemoveLibrary_definition_id_Present": {
+      "additionalProperties": false,
+      "properties": {
+        "present": {
+          "const": true,
+          "title": "Present",
+          "type": "boolean"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Value"
+        }
+      },
+      "required": [
+        "present",
+        "value"
+      ],
+      "title": "RemoveLibrary_definition_id_Present",
+      "type": "object"
+    },
+    "RemoveLibrary_footprint_id_Present": {
+      "additionalProperties": false,
+      "properties": {
+        "present": {
+          "const": true,
+          "title": "Present",
+          "type": "boolean"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Value"
+        }
+      },
+      "required": [
+        "present",
+        "value"
+      ],
+      "title": "RemoveLibrary_footprint_id_Present",
+      "type": "object"
+    },
+    "RenameNetModelWire": {
+      "additionalProperties": false,
+      "properties": {
+        "net_id": {
+          "format": "uuid",
+          "title": "Net Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 160,
+          "minLength": 1,
+          "pattern": "^[^\\x00-\\x1f]*$",
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "net_id",
+        "name"
+      ],
+      "title": "RenameNetModelWire",
+      "type": "object"
+    },
+    "RenameNetModelWireOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "rename_net",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/RenameNetModelWire"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "RenameNetModelWireOperation",
+      "type": "object"
+    },
+    "ReplaceComponentPackageModelWireOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "replace_component_package",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/ReplacePackageModelWire"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "ReplaceComponentPackageModelWireOperation",
+      "type": "object"
+    },
+    "ReplacePackageModelWire": {
+      "additionalProperties": false,
+      "properties": {
+        "component_id": {
+          "format": "uuid",
+          "title": "Component Id",
+          "type": "string"
+        },
+        "source_definition_id": {
+          "format": "uuid",
+          "title": "Source Definition Id",
+          "type": "string"
+        },
+        "source_footprint_id": {
+          "format": "uuid",
+          "title": "Source Footprint Id",
+          "type": "string"
+        },
+        "definition_id": {
+          "format": "uuid",
+          "title": "Definition Id",
+          "type": "string"
+        },
+        "footprint_id": {
+          "format": "uuid",
+          "title": "Footprint Id",
+          "type": "string"
+        },
+        "terminal_map": {
+          "items": {
+            "$ref": "#/$defs/CanonicalMapEntry853e8584b560a7bb"
+          },
+          "maxItems": 512,
+          "title": "Terminal Map",
+          "type": "array"
+        }
+      },
+      "required": [
+        "component_id",
+        "source_definition_id",
+        "source_footprint_id",
+        "definition_id",
+        "footprint_id",
+        "terminal_map"
+      ],
+      "title": "ReplacePackageModelWire",
+      "type": "object"
+    },
+    "RestoreTrackModelWire": {
+      "additionalProperties": false,
+      "properties": {
+        "track_id": {
+          "format": "uuid",
+          "title": "Track Id",
+          "type": "string"
+        },
+        "net_id": {
+          "format": "uuid",
+          "title": "Net Id",
+          "type": "string"
+        },
+        "layer_id": {
+          "format": "uuid",
+          "title": "Layer Id",
+          "type": "string"
+        },
+        "width_nm": {
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "title": "Width Nm",
+          "type": "integer"
+        },
+        "segments": {
+          "items": {
+            "$ref": "#/$defs/SegmentNmModelWire"
+          },
+          "maxItems": 1000,
+          "minItems": 1,
+          "title": "Segments",
+          "type": "array"
+        }
+      },
+      "required": [
+        "track_id",
+        "net_id",
+        "layer_id",
+        "width_nm",
+        "segments"
+      ],
+      "title": "RestoreTrackModelWire",
+      "type": "object"
+    },
+    "RestoreTrackModelWireOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "restore_track",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/RestoreTrackModelWire"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "RestoreTrackModelWireOperation",
+      "type": "object"
+    },
+    "RotateComponentModelWire": {
+      "additionalProperties": false,
+      "properties": {
+        "component_id": {
+          "format": "uuid",
+          "title": "Component Id",
+          "type": "string"
+        },
+        "rotation_degrees": {
+          "maximum": 359,
+          "minimum": 0,
+          "title": "Rotation Degrees",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "component_id",
+        "rotation_degrees"
+      ],
+      "title": "RotateComponentModelWire",
+      "type": "object"
+    },
+    "RotateComponentModelWireOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "rotate_component",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/RotateComponentModelWire"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "RotateComponentModelWireOperation",
+      "type": "object"
+    },
+    "SegmentNmModelWire": {
+      "additionalProperties": false,
+      "properties": {
+        "start": {
+          "$ref": "#/$defs/PointNmModelWire"
+        },
+        "end": {
+          "$ref": "#/$defs/PointNmModelWire"
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ],
+      "title": "SegmentNmModelWire",
+      "type": "object"
+    },
+    "SetComponentLockedModelWireOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "set_component_locked",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/LockComponentModelWire"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "SetComponentLockedModelWireOperation",
+      "type": "object"
+    },
+    "SetRuleModelWire": {
+      "additionalProperties": false,
+      "properties": {
+        "rule": {
+          "enum": [
+            "min_trace_width_nm",
+            "min_clearance_nm",
+            "min_via_diameter_nm",
+            "min_drill_nm",
+            "min_annular_ring_nm",
+            "hole_to_hole_clearance_nm",
+            "copper_to_edge_nm"
+          ],
+          "title": "Rule",
+          "type": "string"
+        },
+        "value_nm": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Value Nm",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "rule",
+        "value_nm"
+      ],
+      "title": "SetRuleModelWire",
+      "type": "object"
+    },
+    "SetRuleModelWireOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "set_rule",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/SetRuleModelWire"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "SetRuleModelWireOperation",
+      "type": "object"
+    },
+    "TrackIdModelWire": {
+      "additionalProperties": false,
+      "properties": {
+        "track_id": {
+          "format": "uuid",
+          "title": "Track Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "track_id"
+      ],
+      "title": "TrackIdModelWire",
+      "type": "object"
+    },
+    "TransformComponentModelWire": {
+      "additionalProperties": false,
+      "properties": {
+        "component_id": {
+          "format": "uuid",
+          "title": "Component Id",
+          "type": "string"
+        },
+        "position": {
+          "$ref": "#/$defs/PointNmModelWire"
+        }
+      },
+      "required": [
+        "component_id",
+        "position"
+      ],
+      "title": "TransformComponentModelWire",
+      "type": "object"
+    },
+    "UpdateComponentPropertiesModelWireOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "update_component_properties",
+          "title": "Type",
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/UpdatePropertiesModelWire"
+        }
+      },
+      "required": [
+        "type",
+        "payload"
+      ],
+      "title": "UpdateComponentPropertiesModelWireOperation",
+      "type": "object"
+    },
+    "UpdatePropertiesModelWire": {
+      "additionalProperties": false,
+      "properties": {
+        "component_id": {
+          "format": "uuid",
+          "title": "Component Id",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AbsentValue"
+            },
+            {
+              "$ref": "#/$defs/UpdateProperties_value_Present"
+            }
+          ],
+          "title": "Value"
+        },
+        "properties": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AbsentValue"
+            },
+            {
+              "$ref": "#/$defs/UpdateProperties_properties_Present"
+            }
+          ],
+          "title": "Properties"
+        }
+      },
+      "required": [
+        "component_id",
+        "value",
+        "properties"
+      ],
+      "title": "UpdatePropertiesModelWire",
+      "type": "object"
+    },
+    "UpdateProperties_properties_Present": {
+      "additionalProperties": false,
+      "properties": {
+        "present": {
+          "const": true,
+          "title": "Present",
+          "type": "boolean"
+        },
+        "value": {
+          "items": {
+            "$ref": "#/$defs/CanonicalMapEntryc5f3b68cd2c9e584"
+          },
+          "maxItems": 64,
+          "title": "Value",
+          "type": "array"
+        }
+      },
+      "required": [
+        "present",
+        "value"
+      ],
+      "title": "UpdateProperties_properties_Present",
+      "type": "object"
+    },
+    "UpdateProperties_value_Present": {
+      "additionalProperties": false,
+      "properties": {
+        "present": {
+          "const": true,
+          "title": "Present",
+          "type": "boolean"
+        },
+        "value": {
+          "maxLength": 1000,
+          "pattern": "^[^\\x00-\\x1f]*$",
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "present",
+        "value"
+      ],
+      "title": "UpdateProperties_value_Present",
+      "type": "object"
+    },
+    "ViaIdModelWire": {
+      "additionalProperties": false,
+      "properties": {
+        "via_id": {
+          "format": "uuid",
+          "title": "Via Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "via_id"
+      ],
+      "title": "ViaIdModelWire",
+      "type": "object"
+    },
+    "ZoneIdModelWire": {
+      "additionalProperties": false,
+      "properties": {
+        "zone_id": {
+          "format": "uuid",
+          "title": "Zone Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "zone_id"
+      ],
+      "title": "ZoneIdModelWire",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "rationale": {
+      "maxLength": 4000,
+      "minLength": 1,
+      "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f]*$",
+      "title": "Rationale",
+      "type": "string"
+    },
+    "expected_benefit": {
+      "maxLength": 4000,
+      "minLength": 1,
+      "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f]*$",
+      "title": "Expected Benefit",
+      "type": "string"
+    },
+    "risks": {
+      "items": {
+        "maxLength": 4000,
+        "minLength": 1,
+        "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f]*$",
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Risks",
+      "type": "array"
+    },
+    "operations": {
+      "items": {
+        "discriminator": {
+          "mapping": {
+            "add_builtin_library_entry": "#/$defs/AddBuiltinLibraryEntryModelWireOperation",
+            "add_catalog_library_entry": "#/$defs/AddCatalogLibraryEntryModelWireOperation",
+            "add_graphic": "#/$defs/AddGraphicModelWireOperation",
+            "add_track_segment": "#/$defs/AddTrackSegmentModelWireOperation",
+            "add_via": "#/$defs/AddViaModelWireOperation",
+            "add_zone": "#/$defs/AddZoneModelWireOperation",
+            "assign_net_class": "#/$defs/AssignNetClassModelWireOperation",
+            "assign_pad_to_net": "#/$defs/AssignPadToNetModelWireOperation",
+            "create_net": "#/$defs/CreateNetModelWireOperation",
+            "create_net_class": "#/$defs/CreateNetClassModelWireOperation",
+            "delete_component": "#/$defs/DeleteComponentModelWireOperation",
+            "delete_graphic": "#/$defs/DeleteGraphicModelWireOperation",
+            "delete_net": "#/$defs/DeleteNetModelWireOperation",
+            "delete_net_class": "#/$defs/DeleteNetClassModelWireOperation",
+            "delete_track": "#/$defs/DeleteTrackModelWireOperation",
+            "delete_via": "#/$defs/DeleteViaModelWireOperation",
+            "delete_zone": "#/$defs/DeleteZoneModelWireOperation",
+            "edit_board_outline": "#/$defs/EditBoardOutlineModelWireOperation",
+            "flip_component": "#/$defs/FlipComponentModelWireOperation",
+            "move_component": "#/$defs/MoveComponentModelWireOperation",
+            "place_component": "#/$defs/PlaceComponentModelWireOperation",
+            "remove_board_library_entry": "#/$defs/RemoveBoardLibraryEntryModelWireOperation",
+            "rename_net": "#/$defs/RenameNetModelWireOperation",
+            "replace_component_package": "#/$defs/ReplaceComponentPackageModelWireOperation",
+            "restore_track": "#/$defs/RestoreTrackModelWireOperation",
+            "rotate_component": "#/$defs/RotateComponentModelWireOperation",
+            "set_component_locked": "#/$defs/SetComponentLockedModelWireOperation",
+            "set_rule": "#/$defs/SetRuleModelWireOperation",
+            "update_component_properties": "#/$defs/UpdateComponentPropertiesModelWireOperation"
+          },
+          "propertyName": "type"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/ReplaceComponentPackageModelWireOperation"
+          },
+          {
+            "$ref": "#/$defs/AddBuiltinLibraryEntryModelWireOperation"
+          },
+          {
+            "$ref": "#/$defs/EditBoardOutlineModelWireOperation"
+          },
+          {
+            "$ref": "#/$defs/AddCatalogLibraryEntryModelWireOperation"
+          },
+          {
+            "$ref": "#/$defs/SetRuleModelWireOperation"
+          },
+          {
+            "$ref": "#/$defs/RemoveBoardLibraryEntryModelWireOperation"
+          },
+          {
+            "$ref": "#/$defs/AddGraphicModelWireOperation"
+          },
+          {
+            "$ref": "#/$defs/DeleteGraphicModelWireOperation"
+          },
+          {
+            "$ref": "#/$defs/AddZoneModelWireOperation"
+          },
+          {
+            "$ref": "#/$defs/DeleteZoneModelWireOperation"
+          },
+          {
+            "$ref": "#/$defs/CreateNetModelWireOperation"
+          },
+          {
+            "$ref": "#/$defs/CreateNetClassModelWireOperation"
+          },
+          {
+            "$ref": "#/$defs/DeleteNetClassModelWireOperation"
+          },
+          {
+            "$ref": "#/$defs/AssignNetClassModelWireOperation"
+          },
+          {
+            "$ref": "#/$defs/DeleteNetModelWireOperation"
+          },
+          {
+            "$ref": "#/$defs/PlaceComponentModelWireOperation"
+          },
+          {
+            "$ref": "#/$defs/MoveComponentModelWireOperation"
+          },
+          {
+            "$ref": "#/$defs/RotateComponentModelWireOperation"
+          },
+          {
+            "$ref": "#/$defs/FlipComponentModelWireOperation"
+          },
+          {
+            "$ref": "#/$defs/DeleteComponentModelWireOperation"
+          },
+          {
+            "$ref": "#/$defs/SetComponentLockedModelWireOperation"
+          },
+          {
+            "$ref": "#/$defs/UpdateComponentPropertiesModelWireOperation"
+          },
+          {
+            "$ref": "#/$defs/RenameNetModelWireOperation"
+          },
+          {
+            "$ref": "#/$defs/AssignPadToNetModelWireOperation"
+          },
+          {
+            "$ref": "#/$defs/AddTrackSegmentModelWireOperation"
+          },
+          {
+            "$ref": "#/$defs/DeleteTrackModelWireOperation"
+          },
+          {
+            "$ref": "#/$defs/RestoreTrackModelWireOperation"
+          },
+          {
+            "$ref": "#/$defs/AddViaModelWireOperation"
+          },
+          {
+            "$ref": "#/$defs/DeleteViaModelWireOperation"
+          }
+        ]
+      },
+      "maxItems": 1000,
+      "minItems": 1,
+      "title": "Operations",
+      "type": "array"
+    }
+  },
+  "required": [
+    "rationale",
+    "expected_benefit",
+    "risks",
+    "operations"
+  ],
+  "title": "ProposalModelWire33e08d05ffcfc79e",
+  "type": "object"
+}
