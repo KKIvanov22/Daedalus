@@ -12,6 +12,7 @@ from server.services.token_service import TokenService
 from server.services.session_service import RefreshSessionError, RefreshSessionStore
 from server.assistant.proposal_store import erase_owner_previews
 from server.assistant.proposal_authorization import revoke_owner_approvals
+from server.assistant.sessions import cancel_owner_turns
 
 
 class DuplicateUserError(Exception):
@@ -67,6 +68,7 @@ class AuthService:
         if user_id is not None:
             # Match catalog admission/execution lock order before erasing bodies.
             self.db.scalar(select(User.user_id).where(User.user_id==user_id).with_for_update())
+            cancel_owner_turns(self.db,user_id)
             self.db.execute(delete(CatalogSubmission).where(CatalogSubmission.owner_user_id==user_id))
             now=self.db.scalar(select(func.clock_timestamp()))
             revoke_owner_approvals(self.db,user_id,now)

@@ -7,16 +7,16 @@ import json
 import uuid
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import exists, select
 
-from server.models import AssistantEvent, AssistantMessage, AssistantSession, PcbBoard
+from server.models import AssistantEvent, AssistantMessage, AssistantSession, PcbBoard, User
 from server.services.pcb_service import PcbService
 from server.domain.serialization import from_payload
 
 from .context import BoardProjection
 from .quotas import reserve, settle
 from .providers import ProviderError, provider_binding, resolve_config
-from .retention_policy import RetentionSettings, now, touch, visible
+from .retention_policy import RetentionSettings, now, touch, unavailable, visible
 
 
 ACTIVE = ("pending", "running")
@@ -32,6 +32,32 @@ def configured_binding(tier="standard"):
 
 def digest(value: dict) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+
+
+def cancel_owner_turns(db,user_id):
+    """Caller holds the User lock and owns the complete logout transaction.
+
+    Lock all selected sessions before settling any shared daily quota row.
+    Enqueue takes the same actor lock, so an admitted pre-logout turn cannot
+    appear behind this scan or create a draft after logout erases previews.
+    """
+    active=exists(select(AssistantMessage.message_id).where(AssistantMessage.session_id==AssistantSession.session_id,AssistantMessage.status.in_(ACTIVE)))
+    sessions=list(db.scalars(select(AssistantSession).where(AssistantSession.owner_user_id==user_id,active).order_by(
+        AssistantSession.session_id).with_for_update().execution_options(populate_existing=True)))
+    store=SessionStore(db);count=0;instant=now()
+    for session in sessions:
+        message=db.scalar(select(AssistantMessage).where(AssistantMessage.session_id==session.session_id,AssistantMessage.status.in_(ACTIVE)).with_for_update().execution_options(populate_existing=True))
+        if message is None:continue
+        message.cancel_requested=True
+        if message.status=="pending":
+            message.status,message.finished_at="cancelled",instant
+            settle(db,message,user_id)
+        # publish() extends retention. Hidden/expired sessions must stay hidden.
+        if not unavailable(session,instant):
+            store.publish(session,"cancelled" if message.status=="cancelled" else "cancel_requested",{"message_id":str(message.message_id),"reason":"logout"},message.message_id)
+        count+=1
+    db.flush()
+    return count
 
 
 class SessionStore:
@@ -79,6 +105,8 @@ class SessionStore:
         return session
 
     def enqueue(self, session_id, user_id, request):
+        if self.db.scalar(select(User.user_id).where(User.user_id==user_id).with_for_update(key_share=True)) is None:
+            raise HTTPException(404,"Assistant session not found")
         session = self.owned(session_id, user_id, lock=True)
         payload = request.model_dump(mode="json")
         request_hash = digest(payload)

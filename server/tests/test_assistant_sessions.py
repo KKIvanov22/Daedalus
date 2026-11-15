@@ -1,5 +1,6 @@
 import unittest
 import uuid
+from datetime import timedelta
 from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
@@ -8,7 +9,8 @@ from pydantic import ValidationError
 from sqlalchemy.dialects import postgresql
 
 from server.api.routers.assistant import MessageRequest
-from server.assistant.sessions import SessionStore, digest
+from server.assistant.sessions import SessionStore, cancel_owner_turns, digest
+from server.assistant.retention_policy import now
 from server.models import AssistantMessage
 
 
@@ -67,6 +69,32 @@ class AssistantSessionTests(unittest.TestCase):
         statement = str(CreateIndex(index).compile(dialect=postgresql.dialect()))
         self.assertIn("UNIQUE INDEX", statement)
         self.assertIn("status IN ('pending','running')", statement)
+
+    def test_enqueue_serializes_the_actor_before_taking_a_session(self):
+        request=MessageRequest(client_request_id=uuid.uuid4(),expected_rev=1,text="inspect")
+        db=Mock();db.scalar.return_value=SimpleNamespace(request_hash=digest(request.model_dump(mode="json")))
+        store=SessionStore(db)
+        def owned(*args,**kwargs):
+            sql=str(db.scalar.call_args_list[0].args[0].compile(dialect=postgresql.dialect()))
+            self.assertIn("FROM users",sql);self.assertTrue(sql.endswith("FOR NO KEY UPDATE"))
+            return object()
+        with patch.object(store,"owned",side_effect=owned):store.enqueue(uuid.uuid4(),uuid.uuid4(),request)
+
+    def test_logout_cancels_queued_and_running_turns_without_reviving_expired_sessions(self):
+        user=uuid.uuid4();instant=now()
+        sessions=[SimpleNamespace(session_id=uuid.uuid4(),deleted_at=None,expires_at=instant+timedelta(days=1)),
+            SimpleNamespace(session_id=uuid.uuid4(),deleted_at=None,expires_at=instant-timedelta(days=1))]
+        messages=[SimpleNamespace(message_id=uuid.uuid4(),status="pending",cancel_requested=False),
+            SimpleNamespace(message_id=uuid.uuid4(),status="running",cancel_requested=False)]
+        db=Mock();db.scalars.return_value=sessions;db.scalar.side_effect=messages
+        with patch("server.assistant.sessions.settle") as settle,patch.object(SessionStore,"publish") as publish:
+            self.assertEqual(cancel_owner_turns(db,user),2)
+            self.assertTrue(all(message.cancel_requested for message in messages))
+            self.assertEqual([message.status for message in messages],["cancelled","running"])
+            settle.assert_called_once_with(db,messages[0],user)
+            publish.assert_called_once();self.assertIs(publish.call_args.args[0],sessions[0])
+            self.assertEqual(publish.call_args.args[2]["reason"],"logout")
+            db.commit.assert_not_called();db.flush.assert_called_once()
 
     def test_session_owner_query_locks_only_session_and_refreshes_state(self):
         db = Mock()

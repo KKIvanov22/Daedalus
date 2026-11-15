@@ -23,6 +23,7 @@ from server.assistant.retention_policy import visible, unavailable
 from server.assistant.scenarios import scenario_snapshot
 from server.assistant.analysis_tools import AnalysisTools
 from server.assistant.catalog_tools import CatalogTools
+from server.assistant.turn_locks import lock_turn
 from server.assistant.analysis_store import WAKE_QUEUE as ANALYSIS_WAKE_QUEUE
 from server.core.config import settings
 from server.database import SessionLocal
@@ -89,7 +90,7 @@ def control(message_id, *, heartbeat=False):
             raise TurnError("cancelled")
         revision = db.get(PcbBoardRevision, message.board_revision_id)
         board = db.get(PcbBoard, session.board_id)
-        if board is None or revision is None or board.current_revision != revision.revision:
+        if board is None or revision is None or revision.board_id != board.board_id or board.current_revision != revision.revision:
             raise TurnError("stale_revision")
         if heartbeat:
             message.lease_expires_at = now() + timedelta(seconds=settings.assistant_turn_seconds + 30)
@@ -122,20 +123,15 @@ def update(message_id, event_type, payload, call=None, duration_ms=0):
 
 def finish(message_id, response=None, usage=None, error=None):
     with SessionLocal() as db:
-        message = db.get(AssistantMessage, message_id)
-        if message is None:
-            return
-        session = db.scalar(select(AssistantSession).where(AssistantSession.session_id == message.session_id).with_for_update())
-        if session is None:
-            return
-        db.refresh(message)
+        scope=lock_turn(db,message_id)
+        if scope is None:return
+        board,session,message=scope.board,scope.session,scope.message
         if message.status != "running":
             return
-        board = db.scalar(select(PcbBoard).where(PcbBoard.board_id == session.board_id).with_for_update().execution_options(populate_existing=True))
         revision = db.get(PcbBoardRevision, message.board_revision_id)
         if message.cancel_requested or unavailable(session):
             error = "cancelled"
-        elif board is None or revision is None or board.current_revision != revision.revision:
+        elif board is None or revision is None or revision.board_id != board.board_id or board.current_revision != revision.revision:
             error = "stale_revision"
         if error:
             message.status = "cancelled" if error == "cancelled" else "stale" if error == "stale_revision" else "failed"
@@ -167,6 +163,9 @@ async def execute(message_id):
             if not session.provider_consent:
                 raise TurnError("provider_consent_required")
             revision = db.get(PcbBoardRevision, message.board_revision_id)
+            board = db.get(PcbBoard,session.board_id)
+            if board is None or revision is None or revision.board_id != board.board_id or board.current_revision != revision.revision:
+                raise TurnError("stale_revision")
             projection = BoardProjection(from_payload(revision.canonical_payload))
             scenarios = scenario_snapshot(db, revision.revision_id, session_factory=SessionLocal)
             request = message.request
