@@ -19,12 +19,13 @@ const AnalysisDialog = dynamic(() => import("./assistant-analysis-dialog").then(
 const ConversationPrivacy = dynamic(() => import("./assistant-conversation-privacy").then(module => module.AssistantConversationPrivacy), { ssr: false });
 const ScenarioRebinding = dynamic(() => import("./assistant-scenario-rebinding").then(module => module.AssistantScenarioRebinding), { ssr: false });
 const DocumentLibrary = dynamic(() => import("./assistant-document-library").then(module => module.AssistantDocumentLibrary), { ssr: false });
+const EditLibrary = dynamic(() => import("./assistant-edit-library").then(module => module.AssistantEditLibrary), { ssr: false });
 const CatalogLibrary = dynamic(() => import("./assistant-catalog-library").then(module => module.AssistantCatalogLibrary), { ssr: false });
 
 export type AssistantContext = { revision: number; selected: string[]; viewport_um: [number, number, number, number] | null };
 export type AssistantEntityInfo = ReadonlyMap<string, { label: string; type: AssistantEntityType }>;
 type Props = {
-  boardId: string; revision: number; dirty: boolean; saving: boolean; selectionCount: number;
+  boardId: string; revisionId: string; revision: number; dirty: boolean; saving: boolean; selectionCount: number;
   prepareContext: () => Promise<AssistantContext>;
   onFocus: (type: AssistantEntityType, id: string, revision: number) => void;
   onHighlight: (highlights: AssistantHighlight[], revision: number) => void;
@@ -34,7 +35,7 @@ type Props = {
 };
 const terminal = new Set(["completed", "cancelled", "failed", "stale"]);
 
-export function AssistantPanel({ boardId, revision, dirty, saving, selectionCount, prepareContext, onFocus, onHighlight, entities, spiceBoard, onRefresh }: Props) {
+export function AssistantPanel({ boardId, revisionId, revision, dirty, saving, selectionCount, prepareContext, onFocus, onHighlight, entities, spiceBoard, onRefresh }: Props) {
   const [capabilities, setCapabilities] = useState<AssistantCapabilities | null>(null);
   const [sessions, setSessions] = useState<AssistantSession[]>([]);
   const [sessionId, setSessionIdValue] = useState("");
@@ -73,6 +74,9 @@ export function AssistantPanel({ boardId, revision, dirty, saving, selectionCoun
   const documentsButton = useRef<HTMLButtonElement>(null);
   const [documentsOpen, setDocumentsOpen] = useState(false);
   const [documentsInitialized, setDocumentsInitialized] = useState(false);
+  const editsButton = useRef<HTMLButtonElement>(null);
+  const [editsOpen, setEditsOpen] = useState(false);
+  const [preferredEdit,setPreferredEdit] = useState<string|null>(null);
   const catalogButton = useRef<HTMLButtonElement>(null);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [preferredCatalog,setPreferredCatalog] = useState<PreferredCatalogRecord|null>(null);
@@ -281,7 +285,8 @@ export function AssistantPanel({ boardId, revision, dirty, saving, selectionCoun
     {sessionId ? <button type="button" className="pcb-tool" disabled={submitting} onClick={() => setPrivacyOpen(true)}>Conversation privacy</button> : null}
     {privacyOpen && sessionId ? <ConversationPrivacy key={sessionId} sessionId={sessionId} onClose={() => setPrivacyOpen(false)} onSaved={updated => setSessions(current => current.map(item => item.session_id === updated.session_id ? updated : item))} onDeleted={() => { setSessions(current => current.filter(item => item.session_id !== sessionId)); if (currentSession.current && currentSession.current !== sessionId) return; setEvidence(null); chooseSession(""); try { sessionStorage.removeItem(storageKey); } catch { /* Tab storage is optional. */ } setPrivacyNotice("Conversation deletion requested."); window.requestAnimationFrame(() => newConversationButton.current?.focus()); }} /> : null}
     <p className="pcb-assistant-context">Saved revision {revision} · {selectionCount ? `${selectionCount} selected` : "Board overview"}</p>
-    <div className="pcb-assistant-engineering-tools"><AssistantScenarioEditor boardId={boardId} revision={revision} entities={entities} prepareContext={prepareContext} disabled={active || submitting || saving || observedRevision > revision} /><button type="button" className="pcb-tool" disabled={!spiceBoard || preparingSpice || active || submitting || saving || observedRevision > revision} onClick={() => void openSpice()}>{preparingSpice ? "Preparing models…" : "SPICE scenarios"}</button><button ref={analysisButton} type="button" className="pcb-tool" onClick={() => openAnalysis()}>Analyses</button><button ref={documentsButton} type="button" className="pcb-tool" onClick={() => { setDocumentsInitialized(true); setDocumentsOpen(true); }}>Documents</button><button ref={catalogButton} type="button" className="pcb-tool" onClick={() => { setCatalogInitialized(true); setCatalogOpen(true); }}>Catalog</button></div>
+    <div className="pcb-assistant-engineering-tools"><AssistantScenarioEditor boardId={boardId} revision={revision} entities={entities} prepareContext={prepareContext} disabled={active || submitting || saving || observedRevision > revision} /><button type="button" className="pcb-tool" disabled={!spiceBoard || preparingSpice || active || submitting || saving || observedRevision > revision} onClick={() => void openSpice()}>{preparingSpice ? "Preparing models…" : "SPICE scenarios"}</button><button ref={analysisButton} type="button" className="pcb-tool" onClick={() => openAnalysis()}>Analyses</button><button ref={documentsButton} type="button" className="pcb-tool" onClick={() => { setDocumentsInitialized(true); setDocumentsOpen(true); }}>Documents</button><button ref={catalogButton} type="button" className="pcb-tool" onClick={() => { setCatalogInitialized(true); setCatalogOpen(true); }}>Catalog</button><button ref={editsButton} type="button" className="pcb-tool" onClick={() => { setPreferredEdit(null); setEditsOpen(true); }}>Edits</button></div>
+    {editsOpen ? <EditLibrary key={boardId} boardId={boardId} revisionId={revisionId} revision={revision} dirty={dirty} saving={saving} disabled={active || submitting || observedRevision > revision} preferredId={preferredEdit} onRefresh={onRefresh} onClose={() => { setEditsOpen(false); editsButton.current?.focus(); }} /> : null}
     {documentsInitialized ? <DocumentLibrary key={boardId} boardId={boardId} open={documentsOpen} onClose={() => { setDocumentsOpen(false); documentsButton.current?.focus(); }} /> : null}
     {catalogInitialized ? <CatalogLibrary key={boardId} boardId={boardId} open={catalogOpen} preferredRecord={preferredCatalog} onClose={() => { setCatalogOpen(false); catalogButton.current?.focus(); }} /> : null}
     {spiceInitialized && spiceBoard ? <SpiceScenarioEditor boardId={boardId} revision={revision} initialRevision={spiceInitialRevision} board={spiceBoard} open={spiceOpen} disabled={active || submitting || saving || observedRevision > revision} dirty={dirty} selected={spiceSelected} prepareContext={prepareContext} onClose={() => setSpiceOpen(false)} onSaved={scenario => setPreferredScenario(scenario.scenario_id)} /> : null}
@@ -304,6 +309,7 @@ export function AssistantPanel({ boardId, revision, dirty, saving, selectionCoun
             {response.limitations.length ? <div className="pcb-assistant-limitations"><strong>Limitations</strong><ul>{response.limitations.map((limitation, index) => <li key={index}>{limitation}</li>)}</ul></div> : null}
             {response.highlights.length ? <button type="button" className="pcb-tool" disabled={stale} onClick={() => void highlight(message)}>Highlight on board</button> : null}
             {focusTargets.map(target => <button type="button" className="pcb-tool" key={target.id} disabled={stale} onClick={() => onFocus(target.entity_type, target.id, response.rev)}>Focus {entities.get(target.id)?.label ?? target.entity_type}</button>)}
+            {response.actions.filter(action => action.type === "show_proposal").map((action,index) => action.type === "show_proposal" ? <button type="button" className="pcb-tool" key={`proposal-${index}`} onClick={() => { setPreferredEdit(action.proposal_id); setEditsOpen(true); }}>Inspect edit proposal</button> : null)}
             {response.actions.filter(action => action.type === "request_analysis").map((action, index) => action.type === "request_analysis" ? <button type="button" className="pcb-tool" key={index} disabled={stale || active || submitting || !consent} onClick={() => void send(`Run ${action.analysis} for board object ${action.target_id} and explain the actual findings with evidence.`)}>{action.analysis === "run_erc" ? "Run electrical checks" : "Run design rule checks"}</button> : null)}
             <div className="pcb-assistant-evidence"><span>Evidence</span>{response.evidence_ids.map(callId => <button type="button" key={callId} onClick={() => void showEvidence(message.message_id, callId)} disabled={evidenceLoading}>{callId}</button>)}</div>
           </div> : terminal.has(message.status) ? <p className="pcb-assistant-notice">{assistantErrorMessage(message.error_code ?? (message.status === "cancelled" ? "cancelled" : null))}</p> : <p role="status">{progress || (message.status === "pending" ? "Queued for analysis…" : "Inspecting the saved board…")}</p>}

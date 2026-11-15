@@ -1,5 +1,23 @@
 .pcb-editor[data-assistant-open="true"] { grid-template-columns:minmax(19rem,24rem) minmax(0,1fr) 15rem; }
 .pcb-assistant { display:grid; gap:.85rem; min-width:0; font-size:.8rem; line-height:1.5; }
+.pcb-edit-library { width:min(78rem,calc(100% - 2rem)); }
+.pcb-edit-heading { position:sticky; top:0; z-index:2; display:flex; align-items:center; justify-content:space-between; gap:1rem; background:#15231f; border-bottom:1px solid #527b64; margin-bottom:1rem; padding:.5rem 0; }
+.pcb-edit-library .pcb-edit-heading h2 { margin:0; }
+.pcb-edit-library code,.pcb-edit-library dd { overflow-wrap:anywhere; }
+.pcb-edit-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin:.6rem 0; }
+.pcb-edit-list { display:grid; gap:.4rem; list-style:none; padding:0; }
+.pcb-edit-list .pcb-tool { text-align:left; overflow-wrap:anywhere; max-width:100%; }
+.pcb-edit-list [aria-pressed="true"] { border-color:#c5ef9c; background:#294832; }
+.pcb-edit-comparison { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.75rem; }
+.pcb-edit-comparison figure { min-width:0; margin:0; }
+.pcb-edit-comparison figcaption { font-weight:700; padding:.5rem; }
+.pcb-edit-comparison canvas { display:block; width:100%; height:22rem; border:1px solid #527b64; }
+.pcb-edit-checks { border:1px solid #49685b; margin:.75rem 0; padding:.75rem; }
+.pcb-edit-checks li { margin:.6rem 0; overflow-wrap:anywhere; }
+.pcb-edit-library pre { max-height:24rem; overflow:auto; white-space:pre; }
+.pcb-edit-library .pcb-assistant-consent { font-size:inherit; }
+.pcb-edit-library .pcb-assistant-consent input { width:auto; }
+@media(max-width:700px) { .pcb-edit-comparison { grid-template-columns:minmax(0,1fr); } .pcb-edit-comparison canvas { height:16rem; } }
 .pcb-assistant-heading { align-items:center; display:flex; flex-wrap:wrap; gap:.5rem; justify-content:space-between; }
 .pcb-assistant-heading h2 { margin:0; }
 .pcb-assistant-heading .pcb-tool { font-size:.7rem; padding:.35rem .5rem; }

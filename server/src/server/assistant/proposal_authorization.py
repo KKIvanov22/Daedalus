@@ -11,7 +11,7 @@ import uuid
 
 from fastapi import HTTPException
 from pydantic import AwareDatetime, Field, SecretStr, StrictBool, WithJsonSchema, field_validator, model_validator
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import undefer
 
@@ -112,6 +112,13 @@ class TransactionResult(TransactionLineage):
     created_at: AwareDatetime
     is_current: StrictBool
     post_checks: PostCheckSummary
+
+
+class TransactionPage(DcpModel):
+    schema_: Literal["edit_transactions/1"] = Field(alias="schema",default="edit_transactions/1")
+    board_id: uuid.UUID
+    transactions: Annotated[list[TransactionResult],Field(max_length=20)]
+    next_cursor: uuid.UUID | None
 
 
 def event(db,approval,kind,now,transaction=None):
@@ -228,18 +235,35 @@ class ApprovalStore:
         if row is None:raise HTTPException(404,"Edit transaction not found")
         return row
 
-    def response(self,row):
-        job=self.db.get(AssistantEditPostCheck,row.transaction_id)
+    def response(self,row,*,job=None,board=None,head_revision=None):
+        if job is None:job=self.db.get(AssistantEditPostCheck,row.transaction_id)
         if job is None:raise HTTPException(500,"Edit transaction has no post-check record")
-        board=self.db.get(PcbBoard,row.board_id)
+        if board is None:board=self.db.get(PcbBoard,row.board_id)
         return {"schema":"edit_transaction/1","transaction_id":str(row.transaction_id),"proposal_id":str(row.proposal_id),
             "approval_id":str(row.approval_id),"client_request_id":str(row.client_request_id),"project_id":str(row.project_id),"board_id":str(row.board_id),
             "transaction_kind":row.transaction_kind,"source_transaction_id":str(row.source_transaction_id) if row.source_transaction_id else None,
             "base_revision_id":str(row.base_revision_id),"committed_revision_id":str(row.committed_revision_id),"committed_revision":row.committed_revision,
             "committed_sha256":row.committed_sha256,"payload_sha256":row.payload_sha256,"inverse_sha256":row.inverse_sha256,"audit_sha256":row.audit_sha256,
-            "created_at":row.created_at.isoformat(),"is_current":board is not None and board.current_revision==row.committed_revision,
+            "created_at":row.created_at.isoformat(),"is_current":board is not None and (head_revision if head_revision is not None else board.current_revision)==row.committed_revision,
             "post_checks":{"status":job.status,"attempts":job.attempts,"revision_id":str(job.revision_id),"result_sha256":job.result_sha256,"error_code":job.error_code,
                 "finished_at":job.finished_at.isoformat() if job.finished_at else None}}
+
+    def page(self,board_id,user,before=None,limit=10):
+        if type(limit) is not int or not 1<=limit<=20:raise HTTPException(422,"Page size must be between 1 and 20")
+        board=self.previews.board(board_id,user)
+        table=AssistantEditTransaction
+        query=self.transaction_query(user).where(table.board_id==board_id,table.project_id==board.project_id)
+        if before is not None:
+            pivot=self.owned_transaction(before,user)
+            if pivot.board_id!=board_id or pivot.project_id!=board.project_id:raise HTTPException(404,"Transaction page cursor not found")
+            query=query.where(tuple_(table.created_at,table.transaction_id)<tuple_(pivot.created_at,pivot.transaction_id))
+        # Bind current-head flags to the same SQL snapshot as the page, even if
+        # an editor commits between the preceding scope check and this SELECT.
+        rows=list(self.db.execute(query.add_columns(AssistantEditPostCheck,PcbBoard.current_revision).outerjoin(AssistantEditPostCheck,
+            AssistantEditPostCheck.transaction_id==table.transaction_id).order_by(table.created_at.desc(),table.transaction_id.desc()).limit(limit+1)))
+        if any(job is None for _,job,_ in rows):raise HTTPException(500,"Edit transaction has no post-check record")
+        return {"schema":"edit_transactions/1","board_id":str(board_id),"transactions":[self.response(row,job=job,board=board,head_revision=head) for row,job,head in rows[:limit]],
+            "next_cursor":str(rows[limit-1][0].transaction_id) if len(rows)>limit else None}
 
     def approve(self,identifier,user,body):
         body=ApprovePreviewRequest.model_validate(body.model_dump(mode="python",warnings=False))

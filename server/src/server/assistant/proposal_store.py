@@ -13,7 +13,7 @@ from sqlalchemy.orm import undefer
 from server.models import AssistantEditProposal, AssistantEditTransaction, PcbBoard, PcbBoardRevision, Project, User
 from server.domain.serialization import from_payload, to_payload
 from .dcp import DcpModel
-from .proposal_artifacts import build_preview, content_hash, request_hash, validate_prepared, validate_undo_operation
+from .proposal_artifacts import build_preview, content_hash, request_hash, validate_prepared, validate_undo_operation, canonical_json
 from .proposal_operations import CreateProposalRequest
 from .spec_models import Sha256
 from .proposal_lineage import TransactionLineage
@@ -198,6 +198,17 @@ class ProposalStore:
                                            (3,self.policy.project_records,self.policy.project_bytes,self.policy.project_daily)]:
             if values[offset] >= records or values[offset+1] + added_bytes > size or values[offset+2] >= daily:
                 raise HTTPException(429, "Proposal preview storage or daily admission limit reached", headers={"Retry-After":"60"})
+
+    def base_artifact(self,identifier,user):
+        row=self.owned(identifier,user,body=True)
+        self.artifact(row,self.clock())
+        revision=self.db.scalar(select(PcbBoardRevision).where(PcbBoardRevision.revision_id==row.base_revision_id,
+            PcbBoardRevision.board_id==row.board_id,PcbBoardRevision.revision==row.base_revision))
+        if revision is None:raise HTTPException(500,"Proposal base revision failed integrity checks")
+        raw=canonical_json(to_payload(from_payload(revision.canonical_payload)))
+        if hashlib.sha256(raw.encode("utf-8")).hexdigest()!=row.base_sha256:
+            raise HTTPException(500,"Proposal base revision failed integrity checks")
+        return row,raw
 
     def changes(self, identifier, user, *, offset=0, limit=50):
         if type(offset) is not int or offset < 0 or type(limit) is not int or not 1 <= limit <= 100:

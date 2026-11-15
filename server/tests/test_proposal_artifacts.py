@@ -123,8 +123,14 @@ class ProposalArtifactTests(unittest.TestCase):
         detail=store.change(self.proposal,self.owner,0)
         self.assertEqual(detail["before"]["vertices"],vertices)
         self.assertEqual(detail["after"]["vertices"],edited)
+        base_row,base_text=store.base_artifact(self.proposal,self.owner)
+        self.assertIs(base_row,row)
+        self.assertEqual(json.loads(base_text),to_payload(self.base))
+        self.assertEqual(hashlib.sha256(base_text.encode("utf-8")).hexdigest(),row.base_sha256)
         self.db.scalar.return_value.canonical_payload["outline"]["vertices"][0]["x"]+=2
         with self.assertRaises(HTTPException) as error:store.change(self.proposal,self.owner,0)
+        self.assertEqual(error.exception.status_code,500)
+        with self.assertRaises(HTTPException) as error:store.base_artifact(self.proposal,self.owner)
         self.assertEqual(error.exception.status_code,500)
 
 

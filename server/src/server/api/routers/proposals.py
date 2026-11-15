@@ -11,7 +11,7 @@ from server.api.dependencies import CurrentUser, DbSession, RateLimiterDependenc
 from server.assistant.proposal_operations import CreateProposalRequest
 from server.assistant.proposal_artifacts import ArtifactTooLarge
 from server.assistant.proposal_store import DismissPreviewRequest, ProposalPage, ProposalReceipt, ProposalSettings, ProposalStore
-from server.assistant.proposal_authorization import ApprovalGrant, ApprovalStore, ApprovePreviewRequest, CommitPreviewRequest, TransactionResult
+from server.assistant.proposal_authorization import ApprovalGrant, ApprovalStore, ApprovePreviewRequest, CommitPreviewRequest, TransactionResult, TransactionPage
 from server.assistant.proposal_postchecks import artifact as postcheck_artifact
 from server.assistant.proposal_undo import UndoProposalRequest, create_undo
 from server.domain.commands import CommandError
@@ -108,6 +108,14 @@ def approve_preview(proposal_id:uuid.UUID,body:ApprovePreviewRequest,user:Curren
     except (CommandError,ValueError) as error:raise HTTPException(422,str(error)) from None
 
 
+@router.get("/proposals/{proposal_id}/base")
+def read_proposal_base(proposal_id:uuid.UUID,user:CurrentUser,db:DbSession,limiter:RateLimiterDependency):
+    rate(limiter,user.user_id)
+    row,text=ProposalStore(db,config).base_artifact(proposal_id,user.user_id)
+    return Response(text,media_type="application/json",headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","ETag":f'"{row.base_sha256}"',
+        "Content-Disposition":f'attachment; filename="edit-base-{proposal_id}.json"'})
+
+
 @router.post("/proposals/{proposal_id}/commit",status_code=201,response_model=TransactionResult)
 def commit_preview(proposal_id:uuid.UUID,body:CommitPreviewRequest,user:CurrentUser,db:DbSession,limiter:RateLimiterDependency):
     rate(limiter,user.user_id,write=True)
@@ -127,6 +135,13 @@ def read_transaction(transaction_id:uuid.UUID,user:CurrentUser,db:DbSession,limi
     rate(limiter,user.user_id)
     store=ApprovalStore(db)
     return store.response(store.owned_transaction(transaction_id,user.user_id))
+
+
+@router.get("/boards/{board_id}/transactions",response_model=TransactionPage)
+def list_transactions(board_id:uuid.UUID,user:CurrentUser,db:DbSession,limiter:RateLimiterDependency,
+                      before:uuid.UUID|None=None,limit:Annotated[int,Query(ge=1,le=20)]=10):
+    rate(limiter,user.user_id)
+    return ApprovalStore(db).page(board_id,user.user_id,before,limit)
 
 
 @router.post("/transactions/{transaction_id}/undo-proposals",status_code=201,response_model=ProposalReceipt)

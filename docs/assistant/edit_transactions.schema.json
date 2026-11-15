@@ -1,0 +1,275 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daedalus.local/schemas/edit_transactions/1",
+  "$defs": {
+    "PostCheckSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "pending",
+            "running",
+            "completed",
+            "failed"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "attempts": {
+          "maximum": 10,
+          "minimum": 0,
+          "title": "Attempts",
+          "type": "integer"
+        },
+        "revision_id": {
+          "format": "uuid",
+          "title": "Revision Id",
+          "type": "string"
+        },
+        "result_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Result Sha256"
+        },
+        "error_code": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Error Code"
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Finished At"
+        }
+      },
+      "required": [
+        "status",
+        "attempts",
+        "revision_id",
+        "result_sha256",
+        "error_code",
+        "finished_at"
+      ],
+      "title": "PostCheckSummary",
+      "type": "object"
+    },
+    "TransactionResult": {
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "else": {
+            "properties": {
+              "source_transaction_id": {
+                "format": "uuid",
+                "type": "string"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "transaction_kind": {
+                "const": "edit"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "source_transaction_id": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ],
+      "properties": {
+        "transaction_kind": {
+          "enum": [
+            "edit",
+            "undo"
+          ],
+          "title": "Transaction Kind",
+          "type": "string"
+        },
+        "source_transaction_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Source Transaction Id"
+        },
+        "schema": {
+          "const": "edit_transaction/1",
+          "default": "edit_transaction/1",
+          "title": "Schema",
+          "type": "string"
+        },
+        "transaction_id": {
+          "format": "uuid",
+          "title": "Transaction Id",
+          "type": "string"
+        },
+        "proposal_id": {
+          "format": "uuid",
+          "title": "Proposal Id",
+          "type": "string"
+        },
+        "approval_id": {
+          "format": "uuid",
+          "title": "Approval Id",
+          "type": "string"
+        },
+        "client_request_id": {
+          "format": "uuid",
+          "title": "Client Request Id",
+          "type": "string"
+        },
+        "project_id": {
+          "format": "uuid",
+          "title": "Project Id",
+          "type": "string"
+        },
+        "board_id": {
+          "format": "uuid",
+          "title": "Board Id",
+          "type": "string"
+        },
+        "base_revision_id": {
+          "format": "uuid",
+          "title": "Base Revision Id",
+          "type": "string"
+        },
+        "committed_revision_id": {
+          "format": "uuid",
+          "title": "Committed Revision Id",
+          "type": "string"
+        },
+        "committed_revision": {
+          "minimum": 2,
+          "title": "Committed Revision",
+          "type": "integer"
+        },
+        "committed_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Committed Sha256",
+          "type": "string"
+        },
+        "payload_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Payload Sha256",
+          "type": "string"
+        },
+        "inverse_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Inverse Sha256",
+          "type": "string"
+        },
+        "audit_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Audit Sha256",
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "is_current": {
+          "title": "Is Current",
+          "type": "boolean"
+        },
+        "post_checks": {
+          "$ref": "#/$defs/PostCheckSummary"
+        }
+      },
+      "required": [
+        "transaction_kind",
+        "source_transaction_id",
+        "transaction_id",
+        "proposal_id",
+        "approval_id",
+        "client_request_id",
+        "project_id",
+        "board_id",
+        "base_revision_id",
+        "committed_revision_id",
+        "committed_revision",
+        "committed_sha256",
+        "payload_sha256",
+        "inverse_sha256",
+        "audit_sha256",
+        "created_at",
+        "is_current",
+        "post_checks"
+      ],
+      "title": "TransactionResult",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "edit_transactions/1",
+      "default": "edit_transactions/1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "board_id": {
+      "format": "uuid",
+      "title": "Board Id",
+      "type": "string"
+    },
+    "transactions": {
+      "items": {
+        "$ref": "#/$defs/TransactionResult"
+      },
+      "maxItems": 20,
+      "title": "Transactions",
+      "type": "array"
+    },
+    "next_cursor": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Next Cursor"
+    }
+  },
+  "required": [
+    "board_id",
+    "transactions",
+    "next_cursor"
+  ],
+  "title": "TransactionPage",
+  "type": "object"
+}

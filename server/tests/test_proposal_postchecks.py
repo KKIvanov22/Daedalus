@@ -8,7 +8,7 @@ import uuid
 from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
-from server.assistant.proposal_authorization import ApprovalGrant, ApprovePreviewRequest, CommitPreviewRequest, TransactionResult
+from server.assistant.proposal_authorization import ApprovalGrant, ApprovePreviewRequest, CommitPreviewRequest, TransactionResult, TransactionPage
 from server.assistant.proposal_postchecks import CheckFailure, PostCheckArtifact, PostCheckSettings, run_child
 from server.domain.board_changes import content_hash
 from server.domain.commands import apply_operations
@@ -56,7 +56,7 @@ class ProposalPostCheckTests(unittest.TestCase):
 
     def test_closed_transport_schemas_match_generated_contracts(self):
         root=Path(__file__).resolve().parents[2]/"docs/assistant"
-        for name,model in [("edit_proposal_approve",ApprovePreviewRequest),("edit_approval",ApprovalGrant),("edit_proposal_commit",CommitPreviewRequest),("edit_transaction",TransactionResult),("edit_post_checks",PostCheckArtifact)]:
+        for name,model in [("edit_proposal_approve",ApprovePreviewRequest),("edit_approval",ApprovalGrant),("edit_proposal_commit",CommitPreviewRequest),("edit_transaction",TransactionResult),("edit_transactions",TransactionPage),("edit_post_checks",PostCheckArtifact)]:
             schema=json.loads((root/(name+".schema.json")).read_text())
             self.assertEqual(schema,{"$schema":"https://json-schema.org/draft/2020-12/schema","$id":f"https://daedalus.local/schemas/{name}/1",**model.model_json_schema()})
             Draft202012Validator.check_schema(schema)

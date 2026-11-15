@@ -14,6 +14,18 @@ spec.loader.exec_module(browser_qa)
 
 
 class BrowserDiagnosticTests(unittest.TestCase):
+    def test_native_qa_status_failure_does_not_print_one_time_approval_credentials(self):
+        spec=importlib.util.spec_from_file_location("analysis_qa",Path(__file__).resolve().parents[1]/"tools/analysis_qa.py")
+        analysis_qa=importlib.util.module_from_spec(spec);spec.loader.exec_module(analysis_qa)
+        class Response(io.BytesIO):
+            status=200
+            headers={}
+        with patch.object(analysis_qa,"urlopen",return_value=Response(b'{"approval_token":"private-once-only"}')):
+            with self.assertRaises(AssertionError) as failure:
+                analysis_qa.Api().request("/assistant/proposals/qa/approve",{},expected=201)
+        self.assertNotIn("private-once-only",str(failure.exception))
+        self.assertIn("authentication response omitted",str(failure.exception))
+
     def test_auth_headers_are_removed_from_plain_and_json_escaped_errors(self):
         raw = 'Expected enabled\r\n - cookie: pcb_access=private; pcb_refresh=other\r\n - AUTHORIZATION: Bearer hidden\n{"message":"route failed\\n - cookie: session=secret\\nPOST /execute"}\nPOST /execute timed out\n'
         safe = browser_qa.safe_browser_output(raw)

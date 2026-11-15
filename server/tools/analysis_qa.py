@@ -28,7 +28,8 @@ class Api:
             raw = response.read()
         allowed = (expected,) if isinstance(expected, int) else expected
         if status not in allowed:
-            detail = "authentication response omitted" if path.startswith("/auth/") else raw.decode(errors="replace")
+            private_response=path.startswith("/auth/") or path.split("?",1)[0].endswith("/approve")
+            detail = "authentication response omitted" if private_response else raw.decode(errors="replace")
             raise AssertionError(f"{path}: HTTP {status}: {detail}")
         data = raw if binary else json.loads(raw) if raw else None
         return (status, data, response_headers) if with_headers else (status, data) if with_status else data
