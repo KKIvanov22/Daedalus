@@ -6,6 +6,7 @@ Successful configured-provider model draft evaluation is a separate gate.
 """
 from concurrent.futures import ThreadPoolExecutor
 import argparse
+import asyncio
 from datetime import datetime, timedelta, timezone
 import json
 import os
@@ -25,11 +26,13 @@ from server.api.routers.assistant import MessageRequest
 from server.assistant.conversation_retention import RetentionStore
 from server.assistant.dcp import AssistantResponse, packet
 from server.assistant.model_drafts import ModelDraftScope, ModelDraftStore
+from server.assistant.orchestrator import TurnError
 from server.assistant.proposal_authorization import ApprovalStore, ApprovePreviewRequest, CommitPreviewRequest
 from server.assistant.proposal_source_cleanup import expire_model_sources
 from server.assistant.proposal_sources import source_from_row
 from server.assistant.proposal_store import ProposalStore
 from server.assistant.proposal_wire import proposal_wire_contract
+from server.assistant.proposal_tools import ModelDraftTools
 from server.assistant.providers import ToolCall
 from server.assistant.sessions import SessionStore, digest
 from server.database import SessionLocal
@@ -172,6 +175,38 @@ def main():
         with SessionLocal() as db:
             store=ProposalStore(db);r=store.owned(uuid.UUID(uncited_receipt["proposal_id"]),user)
             assert store.summary(r,store.clock())["status"]=="source_unavailable"
+        # Exercise the same scoped asynchronous bridge used by the real worker,
+        # without supplying a fake provider response or claiming inference.
+        bridged,_,bridged_call=fixture("worker-bridge")
+        async def check_bridge():await asyncio.to_thread(assistant_worker.control,bridged.message_id)
+        bridge=ModelDraftTools(session_factory=SessionLocal,scope=bridged)
+        bridged_result=asyncio.run(bridge.execute(bridged_call,["set_rule"],check=check_bridge))
+        assert bridged_result.status=="ok"
+        bridged_receipt=bridged_result.data["proposal"]
+        assert bridged_receipt["source"]["message_id"]==str(bridged.message_id)
+        assistant_worker.update(bridged.message_id,"tool_completed",packet(bridged_result),call=bridged_call,duration_ms=1)
+        invalid=json.loads(json.dumps(arguments));invalid["operations"][0]["payload"]["value_nm"]=True
+        invalid_call=ToolCall("invalid-"+uuid.uuid4().hex,"propose_edit",invalid)
+        refused=asyncio.run(bridge.execute(invalid_call,["set_rule"],check=check_bridge))
+        assert refused.status=="invalid_request" and refused.evidence==[]
+        with SessionLocal() as db:
+            assert db.scalar(select(func.count()).select_from(AssistantEditProposal).where(AssistantEditProposal.source_message_id==bridged.message_id))==1
+            assert db.scalar(select(AssistantToolRun.tool_run_id).where(AssistantToolRun.message_id==bridged.message_id,AssistantToolRun.call_id==invalid_call.id)) is None
+        complete(bridged,bridged_receipt)
+        interrupted,interrupted_session,interrupted_call=fixture("bridge-cancel-after-admission")
+        checkpoints=0
+        async def cancel_after_admission():
+            nonlocal checkpoints
+            checkpoints+=1
+            if checkpoints==2:
+                with SessionLocal() as db:SessionStore(db).cancel(interrupted_session,user)
+            await asyncio.to_thread(assistant_worker.control,interrupted.message_id)
+        try:asyncio.run(ModelDraftTools(session_factory=SessionLocal,scope=interrupted).execute(interrupted_call,["set_rule"],check=cancel_after_admission))
+        except TurnError as error:assert error.code=="cancelled"
+        else:raise AssertionError("Cancelled bridge returned a usable draft")
+        with SessionLocal() as db:
+            stored=db.scalar(select(AssistantEditProposal).where(AssistantEditProposal.source_message_id==interrupted.message_id))
+            assert stored is not None and ProposalStore(db).summary(stored,ProposalStore(db).clock())["status"]=="source_unavailable"
         rejected_cases=[]
         for reason in ["cancel","consent","delete","lease","expiry","request","recipient","board","actor"]:
             context,sid,tool=fixture(reason)
@@ -196,6 +231,8 @@ def main():
             "atomic_rollback_and_trace_commit_guard":True,"concurrent_once_only_admission":True,"corrupt_trace_replay_rejected":True,"source_required_for_approval":True,
             "committed_audit_and_recovery_survive_conversation_erasure":True,"consent_regrant_does_not_revive_draft":True,
             "bounded_unavailable_source_erasure_and_grant_revocation":True,"uncited_completed_source_rejected":True,"admission_rejections":rejected_cases,"inference_used":False}
+        result["scoped_worker_bridge_and_invalid_intent_refusal"]=True
+        result["cancellation_after_atomic_admission_fences_the_draft"]=True
         if args.browser:
             root=Path(__file__).resolve().parents[2];fixtures={}
             for label in ["pending","delayed","ready"]:

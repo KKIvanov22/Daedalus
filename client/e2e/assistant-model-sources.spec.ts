@@ -6,11 +6,15 @@ const configured=process.env.PCB_E2E_MODEL_SOURCES;
 const fixture=configured?JSON.parse(configured) as {email:string;password:string;project_id:string;pending:SourceFixture;delayed:SourceFixture;ready:SourceFixture}:null;
 const acknowledgement="I have reviewed the exact changes, checks, missing analyses and risks for this preview.";
 
-async function open(page:Page,value:SourceFixture){
+async function open(page:Page,value:SourceFixture,fromAnswer=false){
   const f=fixture!,origin=new URL(test.info().project.use.baseURL as string).origin;
   expect((await page.request.post("/api/auth/login",{headers:{Origin:origin},data:{email:f.email,password:f.password,cookie_consent:true}})).status()).toBe(200);
   await page.goto(`/projects/${f.project_id}/boards/${value.board_id}`);await expect(page.getByRole("application",{name:"PCB editor canvas"})).toBeVisible();
-  await page.getByRole("tab",{name:"Assistant",exact:true}).click();await page.getByRole("button",{name:"Edits",exact:true}).click();
+  await page.getByRole("tab",{name:"Assistant",exact:true}).click();
+  if(fromAnswer){
+    const inspect=page.locator(`[data-message-id="${value.message_id}"]`).getByRole("button",{name:"Inspect edit proposal",exact:true});
+    await expect(inspect).toHaveCount(1);await inspect.click();
+  } else await page.getByRole("button",{name:"Edits",exact:true}).click();
   const dialog=page.getByRole("dialog",{name:"Assistant edits",exact:true});await expect(dialog).toBeVisible();return dialog;
 }
 
@@ -62,7 +66,7 @@ test("delayed real preview delivery cannot restore content after source cancella
 
 test("a completed cited source supports explicit commit and exact undo after conversation deletion",async({page})=>{
   test.skip(!fixture,"Use the production-runtime source verifier fixture.");test.setTimeout(240_000);
-  const f=fixture!.ready,dialog=await open(page,f);
+  const f=fixture!.ready,dialog=await open(page,f,true);
   await expect(dialog.getByText(`Model draft · verification/no_inference · source turn ${f.message_id}`,{exact:true})).toBeVisible();
   await expect(dialog.getByRole("img",{name:"Proposed board geometry"})).toBeVisible();
   await dialog.getByRole("checkbox",{name:acknowledgement,exact:true}).check();await dialog.getByRole("button",{name:"Approve this preview",exact:true}).click();

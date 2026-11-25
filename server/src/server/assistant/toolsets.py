@@ -23,7 +23,7 @@ TOOLSETS = {
     "checks": ("run_erc", "run_drc"),
     "catalog": ("get_component_specs", "search_component_catalog", "get_component_spec_detail"),
     "catalog_compare": ("compare_component_specs", "get_component_spec_detail"),
-    "edits": ("list_edit_targets","get_edit_target"),
+    "edits": ("list_edit_targets","get_edit_target","select_edit_operations"),
 }
 SELECTOR_DESCRIPTION = (
     "Switch the tool schemas for the next step; call this alone. Replaces the current set, keeping earlier evidence. "
@@ -33,7 +33,7 @@ SELECTOR_DESCRIPTION = (
     "geometry: scoped routing aggregates, physical copper slices, stackup and design constraints. checks: ERC/DRC. "
     "catalog: exact owned reviewed source specifications, indexed source-predicate candidates and pinned source detail pages. "
     "catalog_compare: explicit pinned source field matrices and user-specified numeric preference tradeoffs. "
-    "edits: read-only exact canonical target identities, field discovery and lossless nanometre preimages; no draft or approval authority. "
+    "edits: exact canonical target identities, field discovery, lossless nanometre preimages and operation selection for an unapproved immutable draft; no approval or commit authority. "
     "Selection runs no analysis, supplies no engineering evidence and grants no permissions."
 )
 

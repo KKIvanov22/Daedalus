@@ -4,16 +4,19 @@ Only explicit no-inference fixture records are accepted. Input carries scope
 IDs, digests and QA commands, never credentials. Real model evaluation remains
 separate from these controlled lifecycle tests.
 """
+import asyncio
 import json
 import sys
 
 from fastapi import HTTPException
 
 from server.assistant.dcp import packet
-from server.assistant.model_drafts import ModelDraftScope, ModelDraftStore
+from server.assistant.model_drafts import ModelDraftScope
 from server.assistant.proposal_wire import MAX_WIRE_BYTES
 from server.assistant.providers import ToolCall
+from server.assistant.proposal_tools import ModelDraftTools
 from server.database import SessionLocal
+from server.jobs.assistant_worker import control
 
 
 def main():
@@ -23,8 +26,11 @@ def main():
     if set(value)!={"scope","call_id","arguments","operations"}:raise ValueError("Unsupported QA envelope")
     scope=ModelDraftScope.model_validate(value["scope"])
     if scope.model!="verification/no_inference":raise ValueError("Only explicit controlled QA turns are accepted")
-    with SessionLocal() as db:
-        result=ModelDraftStore(db,scope).create(ToolCall(value["call_id"],"propose_edit",value["arguments"]),value["operations"])
+    async def create():
+        async def check():await asyncio.to_thread(control,scope.message_id)
+        return await ModelDraftTools(session_factory=SessionLocal,scope=scope).execute(ToolCall(value["call_id"],"propose_edit",value["arguments"]),value["operations"],check=check)
+    result=asyncio.run(create())
+    if result.status!="ok":raise HTTPException(409,result.data)
     print(json.dumps(packet(result)))
 
 

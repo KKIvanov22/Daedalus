@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daedalus.local/schemas/edit_operation_selection/1",
+  "additionalProperties": false,
+  "properties": {
+    "operations": {
+      "items": {
+        "enum": [
+          "replace_component_package",
+          "add_builtin_library_entry",
+          "edit_board_outline",
+          "add_catalog_library_entry",
+          "set_rule",
+          "remove_board_library_entry",
+          "add_graphic",
+          "delete_graphic",
+          "add_zone",
+          "delete_zone",
+          "create_net",
+          "create_net_class",
+          "delete_net_class",
+          "assign_net_class",
+          "delete_net",
+          "place_component",
+          "move_component",
+          "rotate_component",
+          "flip_component",
+          "delete_component",
+          "set_component_locked",
+          "update_component_properties",
+          "rename_net",
+          "assign_pad_to_net",
+          "add_track_segment",
+          "delete_track",
+          "restore_track",
+          "add_via",
+          "delete_via"
+        ],
+        "type": "string"
+      },
+      "maxItems": 29,
+      "minItems": 1,
+      "title": "Operations",
+      "type": "array",
+      "uniqueItems": true
+    }
+  },
+  "required": [
+    "operations"
+  ],
+  "title": "SelectEditOperationsArgs",
+  "type": "object"
+}
