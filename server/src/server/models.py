@@ -264,6 +264,7 @@ class StorageCleanupJob(Base):
 class AssistantSession(Base):
     __tablename__ = "assistant_sessions"
     __table_args__ = (
+        CheckConstraint("consent_generation >= 1", name="ck_assistant_session_consent_generation"),
         CheckConstraint("(retention_days IS NULL AND expires_at IS NULL) OR (retention_days BETWEEN 1 AND 3650 AND expires_at IS NOT NULL)", name="ck_assistant_session_retention"),
         Index("ix_assistant_sessions_expiry", "expires_at", "session_id", postgresql_where=text("expires_at IS NOT NULL")),
         Index("ix_assistant_sessions_deletion", "deleted_at", "session_id", postgresql_where=text("deleted_at IS NOT NULL")),
@@ -273,6 +274,7 @@ class AssistantSession(Base):
     owner_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False, index=True)
     provider_consent: Mapped[bool] = mapped_column(nullable=False, default=False)
     provider_binding: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    consent_generation: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="1")
     retention_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -595,13 +597,17 @@ class DatasheetParseDailyUsage(Base):
 class AssistantEditProposal(Base):
     __tablename__ = "assistant_edit_proposals"
     __table_args__ = (
+        CheckConstraint("num_nonnulls(source_session_id,source_message_id,source_call_id,source_arguments_sha256,source_request_sha256,source_model,source_provider_binding,source_consent_generation) = 0 OR (num_nonnulls(source_session_id,source_message_id,source_call_id,source_arguments_sha256,source_request_sha256,source_model,source_provider_binding,source_consent_generation) = 8 AND transaction_kind='edit' AND length(source_call_id)>0 AND length(source_model)>0 AND source_consent_generation>=1 AND source_arguments_sha256 ~ '^[0-9a-f]{64}$' AND source_request_sha256 ~ '^[0-9a-f]{64}$' AND source_provider_binding ~ '^[0-9a-f]{64}$')", name="ck_edit_proposal_model_source"),
+        Index("ix_edit_proposal_model_session", "source_session_id"),
+        Index("ix_edit_proposal_model_message", "source_message_id"),
+        Index("ix_edit_proposal_model_live", "created_at", "proposal_id", postgresql_where=text("source_message_id IS NOT NULL AND erased_at IS NULL")),
         Index("ix_edit_proposal_source", "source_transaction_id"),
         CheckConstraint("(transaction_kind = 'edit' AND source_transaction_id IS NULL) OR (transaction_kind = 'undo' AND source_transaction_id IS NOT NULL)", name="ck_edit_proposal_kind"),
         UniqueConstraint("owner_user_id", "client_request_id", name="uq_edit_proposal_request"),
         CheckConstraint("base_revision >= 1", name="ck_edit_proposal_revision"),
         CheckConstraint("payload_bytes BETWEEN 1 AND 16777216", name="ck_edit_proposal_size"),
         CheckConstraint("expires_at > created_at AND receipt_expires_at >= expires_at", name="ck_edit_proposal_expiry"),
-        CheckConstraint("(payload_json IS NOT NULL AND erased_at IS NULL AND erasure_reason IS NULL AND payload_bytes = octet_length(payload_json) AND payload_sha256 = encode(pg_catalog.sha256(convert_to(payload_json, 'UTF8')), 'hex')) OR (payload_json IS NULL AND erased_at IS NOT NULL AND erasure_reason IS NOT NULL AND erasure_reason IN ('expired','dismissed','logout'))", name="ck_edit_proposal_payload"),
+        CheckConstraint("(payload_json IS NOT NULL AND erased_at IS NULL AND erasure_reason IS NULL AND payload_bytes = octet_length(payload_json) AND payload_sha256 = encode(pg_catalog.sha256(convert_to(payload_json, 'UTF8')), 'hex')) OR (payload_json IS NULL AND erased_at IS NOT NULL AND erasure_reason IS NOT NULL AND erasure_reason IN ('expired','dismissed','logout','source_unavailable'))", name="ck_edit_proposal_payload"),
         Index("ix_edit_proposal_owner_created", "owner_user_id", "created_at", "proposal_id"),
         Index("ix_edit_proposal_board_created", "board_id", "created_at", "proposal_id"),
         Index("ix_edit_proposal_project", "project_id"),
@@ -609,6 +615,16 @@ class AssistantEditProposal(Base):
         Index("ix_edit_proposal_receipt_expiry", "receipt_expires_at"),
     )
     transaction_kind: Mapped[str] = mapped_column(String(8), nullable=False, default="edit", server_default="edit")
+    # Raw immutable origin IDs intentionally outlive conversation erasure.
+    # Completed board audit retains this snapshot without conversation FKs.
+    source_session_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    source_message_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    source_call_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    source_arguments_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    source_request_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    source_model: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    source_provider_binding: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    source_consent_generation: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     source_transaction_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("assistant_edit_transactions.transaction_id", name="fk_edit_proposal_source", ondelete="CASCADE"), nullable=True)
     proposal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     owner_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False)
@@ -629,7 +645,15 @@ class AssistantEditProposal(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     receipt_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     erased_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    erasure_reason: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    erasure_reason: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+
+class AssistantEditSourceSweep(Base):
+    __tablename__ = "assistant_edit_source_sweeps"
+    __table_args__ = (CheckConstraint("(after_created_at IS NULL) = (after_proposal_id IS NULL)", name="ck_edit_source_sweep_cursor"),)
+    name: Mapped[str] = mapped_column(String(32), primary_key=True)
+    after_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    after_proposal_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
 
 
 class AssistantEditApproval(Base):

@@ -31,6 +31,10 @@ Enqueue takes the actor lock before the session. Logout takes that same actor lo
 
 Logout never publishes retention-extending events into an already hidden/expired conversation. Its deadline and visibility remain unchanged. Completed project analysis/history retention remains independent of conversation logout and erasure.
 
+Migration `20261115_0033` adds a database-maintained consent generation. Revocation/regrant, recipient changes and restoration of an unavailable conversation invalidate older model origins permanently. Heartbeat locks and rechecks its message before renewal; an expired running lease cannot be extended or publish a late answer. Usage events may record known usage after cancellation, but cannot revive an expired conversation by extending its deadline.
+
+Model draft receipts retain bounded origin IDs/digests/model metadata separately from conversation bodies. Unpublished drafts lose effective read/approval/commit access immediately when their source becomes unavailable. A durable indexed cursor scans at most the configured cleanup batch of retained model receipts per pass, skipping busy parent/preview rows and revisiting them on wrap. It erases unavailable unpublished bodies and revokes outstanding grants. Committed board audits keep their independently approved source snapshot and remain inspectable/recoverable after the conversation and tool trace are physically removed. The heartbeat includes `model_draft_sources_scanned` and `model_draft_sources_erased`; it never contains prompts or credentials. See [PROPOSALS.md](PROPOSALS.md) for source authority and schemas.
+
 ## Cleanup worker
 
 The `assistant-retention-worker` Compose service polls PostgreSQL and accepts Redis wake hints. The queue carries only IDs and does not own the deletion state. Its controller is re-executed with database/queue/resource policy settings; inference, authentication-signing and object-store credentials are excluded. It needs no model API key or ngspice executable. An optional `ASSISTANT_RETENTION_DATABASE_URL` supports a separately configured database role; that role must permit the parent/session/job locks, quota settlement and cascade operations exercised by the verifier.
@@ -75,6 +79,7 @@ From `server`, against the local stack:
 .venv/Scripts/python.exe tools/verify_conversation_retention.py --vanished-solver
 .venv/Scripts/python.exe tools/verify_browser_conversation_privacy.py
 .venv/Scripts/python.exe tools/verify_turn_publication.py --browser
+.venv/Scripts/python.exe tools/verify_model_drafts.py --browser
 ```
 
 The database checks create isolated owned QA data, refuse active workloads, temporarily pause only idle local workers and restore them in `finally`. They exercise legacy preservation, owner isolation, strict acknowledgement, unchanged deadlines on reads, expiry, real trace erasure, known/uncertain quota settlement, competing parent locks, duplicate sweeps, commit rollback and bounded deletion. A genuine completed ngspice result/artifact must survive conversation erasure; queued and claimed-then-vanished linked work must be cancelled, and a late completion must be rejected. The vanished-request state is explicit fault injection without a paid inference call; its quota charge is an uncertainty estimate, not measured provider usage.

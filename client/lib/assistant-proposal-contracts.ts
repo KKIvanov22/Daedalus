@@ -1,10 +1,12 @@
 import type { CanonicalBoard } from "./contracts";
 
+export type EditModelSource = {session_id:string;message_id:string;call_id:string;arguments_sha256:string;request_sha256:string;model:string;provider_binding:string;consent_generation:number};
+
 export type EditReceipt = {
   schema:"edit_proposal_receipt/1"; proposal_id:string; client_request_id:string; board_id:string; project_id:string;
   base_revision_id:string; base_revision:number; request_sha256:string; base_sha256:string; preview_sha256:string;
   payload_sha256:string; payload_bytes:number; operation_count:number; change_count:number;
-  status:"draft"|"expired"|"dismissed"|"logout"|"committed"; transaction_id:string|null;
+  status:"draft"|"pending_source"|"source_unavailable"|"expired"|"dismissed"|"logout"|"committed"; transaction_id:string|null; source?:EditModelSource|null;
   transaction_kind:"edit"|"undo"; source_transaction_id:string|null; created_at:string; expires_at:string; receipt_expires_at:string;
 };
 export type EditPage = { proposals:EditReceipt[]; next_cursor:string|null; board_id:string };
@@ -14,6 +16,7 @@ export type EditChange = { path:string[]; kind:string; fields:string[]; before_s
 export type EditArtifact = {
   schema:"edit_proposal/1"; proposal_id:string; owner_user_id:string; project_id:string; board_id:string; base_revision_id:string; base_revision:number;
   request_sha256:string; base_sha256:string; preview_sha256:string; transaction_kind?:"edit"|"undo"; source_transaction_id?:string;
+  source?:EditModelSource|null;
   intent:{rationale:string; expected_benefit:string; risks:string[]}; prepared_operations:unknown[];
   preview:CanonicalBoard; changes:EditChange[]; checks_sha256:string;
   checks:{ phase:"preview"; engine:string; engine_sha256:string; rules:{rule_id:string;category:string}[]; baseline:EditReport; proposed:EditReport; not_run:{analysis:string;reason:string}[]; post_commit:"not_run" };

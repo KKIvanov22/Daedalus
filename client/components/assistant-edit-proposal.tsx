@@ -3,7 +3,7 @@
 import { memo, useEffect, useRef, useState } from "react";
 import type { CanonicalBoard } from "@/lib/contracts";
 import { editApi } from "@/lib/assistant-proposal-api";
-import { assertEditCommitResult } from "@/lib/assistant-proposal-integrity";
+import { assertEditSource } from "@/lib/assistant-proposal-integrity";
 import type { EditApproval, EditArtifact, EditChange, EditCommitIdentity, EditReceipt } from "@/lib/assistant-proposal-contracts";
 import { EditComparison } from "./assistant-edit-comparison";
 import { EditChecks } from "./assistant-edit-checks";
@@ -11,7 +11,7 @@ import { EditTransactionView } from "./assistant-edit-transaction";
 import type { EditEditorState } from "./assistant-edit-library";
 
 const message=(cause:unknown)=>cause instanceof Error?cause.message:"Unable to inspect this proposal.";
-type Props=EditEditorState&{id:string;ownerId:string;recovery:EditCommitIdentity|null;recoveryBlocked:boolean;saveAttempt:(value:EditCommitIdentity)=>void;clearAttempt:()=>void;onChanged:(receipt?:EditReceipt)=>void};
+type Props=EditEditorState&{id:string;ownerId:string;recovery:EditCommitIdentity|null;recoveryBlocked:boolean;commitAttempt:(value:EditCommitIdentity,token:string)=>Promise<void>;onChanged:(receipt?:EditReceipt)=>void};
 
 export function EditProposalDetail(props:Props) {
   const [receipt,setReceipt]=useState<EditReceipt|null>(null),[snapshot,setSnapshot]=useState<{artifact:EditArtifact;before:CanonicalBoard}|null>(null);
@@ -20,20 +20,41 @@ export function EditProposalDetail(props:Props) {
   const [page,setPage]=useState(0),[selected,setSelected]=useState<number|null>(null);
   const [detail,setDetail]=useState<{index:number;before:unknown;after:unknown}|null>(null),[changeError,setChangeError]=useState("");
   const lifetime=useRef<AbortController|null>(null);
+  const authority=useRef(0);
   const receiptHeading=useRef<HTMLHeadingElement>(null);
   useEffect(()=>{
-    const controller=new AbortController();lifetime.current=controller;
+    const controller=new AbortController();lifetime.current=controller;const generation=++authority.current;
     void editApi.receipt(props.id,controller.signal).then(async value=>{
       if(controller.signal.aborted)return;
       if(value.board_id!==props.boardId)throw new Error("This proposal belongs to another board.");
       setReceipt(value);
-      if(["expired","dismissed","logout"].includes(value.status)||Date.parse(value.expires_at)<=Date.now())return;
+      if(["expired","dismissed","logout","source_unavailable"].includes(value.status)||Date.parse(value.expires_at)<=Date.now())return;
       const loaded=await editApi.inspect(value,props.ownerId,controller.signal);
-      if(!controller.signal.aborted)setSnapshot(loaded);
+      if(!controller.signal.aborted&&generation===authority.current)setSnapshot(loaded);
     }).catch(cause=>{if(!controller.signal.aborted)setReadError(message(cause));});
     const timer=window.setInterval(()=>setNow(Date.now()),1000);
     return()=>{controller.abort();lifetime.current=null;window.clearInterval(timer);};
   },[props.id,props.boardId,props.ownerId]);
+  useEffect(()=>{
+    if(!receipt?.source||!["draft","pending_source"].includes(receipt.status))return;
+    const controller=new AbortController();let pending=false;
+    async function recheck(){
+      if(pending||controller.signal.aborted)return;pending=true;
+      try {
+        const value=await editApi.receipt(receipt!.proposal_id,controller.signal);
+        if(controller.signal.aborted)return;
+        if(value.board_id!==props.boardId||value.proposal_id!==receipt!.proposal_id||value.payload_sha256!==receipt!.payload_sha256)throw new Error("Source recheck belongs to another preview.");
+        assertEditSource(receipt!.source,value.source);
+        if(value.status!==receipt!.status){
+          setGrant(null);setAck(false);setReceipt(value);
+          if(!["draft","pending_source","committed"].includes(value.status)){authority.current+=1;setSnapshot(null);setDetail(null);setSelected(null);}
+        }
+      } catch(cause){if(!controller.signal.aborted){authority.current+=1;setGrant(null);setAck(false);setSnapshot(null);setReadError(message(cause));}}
+      finally{pending=false;}
+    }
+    void recheck();const timer=window.setInterval(()=>void recheck(),2000);
+    return()=>{controller.abort();window.clearInterval(timer);};
+  },[receipt,props.boardId]);
   useEffect(()=>{
     if(selected===null||!snapshot||!receipt)return;
     const controller=new AbortController();
@@ -66,12 +87,9 @@ export function EditProposalDetail(props:Props) {
         const identity=props.recovery??{proposal_id:receipt.proposal_id,board_id:receipt.board_id,owner_user_id:props.ownerId,client_request_id:crypto.randomUUID(),
           approval_id:activeGrant.approval_id,expected_revision_id:receipt.base_revision_id,payload_sha256:receipt.payload_sha256};
         if(identity.proposal_id!==receipt.proposal_id||identity.approval_id!==activeGrant.approval_id)throw new Error("Resolve the earlier commit request first.");
-        props.saveAttempt(identity);
-        const result=await editApi.commit(identity,activeGrant.approval_token,signal);
-        if(signal.aborted)return;
-        assertEditCommitResult(result,identity);
-        setGrant(null);props.clearAttempt();setReceipt({...receipt,status:"committed",transaction_id:result.transaction_id});
-        props.onChanged();await props.onRefresh();
+        // The dialog owns delivery after explicit authorization. A board-head
+        // event may replace this authority-sensitive view during the request.
+        await props.commitAttempt(identity,activeGrant.approval_token);
       } else if(kind==="revoke") {await editApi.revoke(receipt,signal);if(!signal.aborted){setGrant(null);setAck(false);}}
       else {const result=await editApi.dismiss(receipt,signal);if(!signal.aborted){setGrant(null);setAck(false);setReceipt(result);setSnapshot(null);props.onChanged();}}
     } catch(cause){if(!signal.aborted)setError(message(cause));}
@@ -82,10 +100,13 @@ export function EditProposalDetail(props:Props) {
     {error?<p role="alert" className="pcb-assistant-error">{error}</p>:null}{readError?<p role="alert" className="pcb-assistant-error">{readError}</p>:null}
     {!receipt?<p role="status">Loading proposal…</p>:<>
       <dl className="pcb-document-facts"><dt>Proposal</dt><dd>{receipt.proposal_id}</dd><dt>Type</dt><dd>{receipt.transaction_kind}</dd><dt>Status</dt><dd>{receipt.status}</dd><dt>Base revision</dt><dd>{receipt.base_revision} · {receipt.base_revision_id}</dd><dt>Changes</dt><dd>{receipt.change_count} changes · {receipt.operation_count} operations</dd><dt>Preview retained until</dt><dd>{new Date(receipt.expires_at).toLocaleString()}</dd></dl>
+      {receipt.source?<p>Model draft · {receipt.source.model} · source turn {receipt.source.message_id}</p>:null}
+      {receipt.status==="pending_source"?<p role="status">Waiting for the proposing turn to finish. You can review this draft; approval is unavailable.</p>:null}
+      {receipt.status==="source_unavailable"?<p>The proposing conversation or turn is no longer available. This draft cannot be approved or committed.</p>:null}
       {stale&&receipt.status==="draft"?<p className="pcb-assistant-notice">This preview belongs to another saved revision. It cannot be approved or committed. Refresh the board and request a new proposal against its current state.</p>:null}
       {props.dirty||props.saving?<p className="pcb-assistant-notice">Local edits or a save are pending. Approval and commit are paused. Save or resolve your local draft first; a new saved revision requires a new proposal.</p>:null}
       {receipt.transaction_id?<EditTransactionView key={receipt.transaction_id} {...props} id={receipt.transaction_id} onPreview={props.onChanged}/>:null}
-      {expired||["dismissed","logout","expired"].includes(receipt.status)?<p>The preview body is no longer retained. Its receipt and any committed transaction remain available.</p>:null}
+      {expired||["dismissed","logout","expired","source_unavailable"].includes(receipt.status)?<p>The preview body is unavailable. Its receipt and any committed transaction remain available.</p>:null}
       {snapshot?<>
         <h4>Rationale</h4><p>{snapshot.artifact.intent.rationale}</p><h4>Claimed benefit</h4><p>{snapshot.artifact.intent.expected_benefit}</p><h4>Risks</h4>
         {snapshot.artifact.intent.risks.length?<ul>{snapshot.artifact.intent.risks.map((risk,index)=><li key={index}>{risk}</li>)}</ul>:<p>No risks were supplied with this proposal. This does not establish safety.</p>}
@@ -101,7 +122,7 @@ export function EditProposalDetail(props:Props) {
           <h4>Not run</h4><ul>{snapshot.artifact.checks.not_run.map(item=><li key={item.analysis}>{item.analysis}: {item.reason}</li>)}</ul><p>Post-commit checks have not run for this preview.</p>
         </details>
         <details><summary>Immutable preview fingerprints</summary><dl className="pcb-document-facts"><dt>Payload SHA-256</dt><dd>{receipt.payload_sha256}</dd><dt>Base SHA-256</dt><dd>{receipt.base_sha256}</dd><dt>Proposed SHA-256</dt><dd>{receipt.preview_sha256}</dd><dt>Checks SHA-256</dt><dd>{snapshot.artifact.checks_sha256}</dd></dl></details>
-        {receipt.status==="draft"?<fieldset disabled={busy} aria-label="Explicit edit authorization"><legend>Authorize this exact {receipt.transaction_kind==="undo"?"undo":"edit"}</legend>
+        {["draft","pending_source"].includes(receipt.status)?<fieldset disabled={busy} aria-label="Explicit edit authorization"><legend>Authorize this exact {receipt.transaction_kind==="undo"?"undo":"edit"}</legend>
           <label className="pcb-assistant-consent"><input type="checkbox" checked={ack} disabled={!canWrite||Boolean(activeGrant)} onChange={event=>setAck(event.target.checked)}/>I have reviewed the exact changes, checks, missing analyses and risks for this preview.</label>
           {activeGrant?<><p role="status">Approved until {new Date(activeGrant.expires_at).toLocaleTimeString()}. Commit applies only to this preview and base revision.</p><button type="button" className="pcb-tool" disabled={!canWrite||!ack} onClick={()=>void action("commit")}>{busy?"Committing…":props.recovery?"Retry approved commit":`Commit approved ${receipt.transaction_kind==="undo"?"undo":"edit"}`}</button></>:<button type="button" className="pcb-tool" disabled={!canWrite||!ack||Boolean(props.recovery)} onClick={()=>void action("approve")}>Approve this preview</button>}
           {grant&&!activeGrant?<p>The approval expired. Review and approve again.</p>:null}

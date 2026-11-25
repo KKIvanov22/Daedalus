@@ -174,10 +174,10 @@ def revoke_owner_approvals(db,owner,now):
     return len(rows)
 
 
-def revoke_proposal_approvals(db,proposal,now):
+def revoke_proposal_approvals(db,proposal,now,*,reason="dismissed"):
     rows=list(db.scalars(select(AssistantEditApproval).where(AssistantEditApproval.proposal_id==proposal.proposal_id,
         AssistantEditApproval.owner_user_id==proposal.owner_user_id,AssistantEditApproval.closed_at.is_(None)).with_for_update()))
-    close_approvals(db,rows,"dismissed",now)
+    close_approvals(db,rows,reason,now)
 
 
 def expire_approvals(db,limit=200):
@@ -202,7 +202,10 @@ class ApprovalStore:
         self.db,self.previews,self.policy=db,ProposalStore(db),policy or ApprovalSettings.from_environment()
 
     def checked(self,row,board):
-        artifact=json.loads(self.previews.artifact(row,self.previews.clock()))
+        from .proposal_sources import require_ready
+        now=self.previews.clock()
+        require_ready(self.db,row,now)
+        artifact=json.loads(self.previews.artifact(row,now))
         current=self.previews.service.revision_for_board(board)
         if current is None or current.revision_id!=row.base_revision_id:
             raise HTTPException(409,{"code":"stale_revision","current_revision_id":str(current.revision_id) if current else None})
@@ -346,6 +349,7 @@ class ApprovalStore:
         close_approval(self.db,approval,"consumed",now)
         inverse_json=canonical_json(inverse.model_dump(mode="json"))
         audit_json=canonical_json({"schema":"edit_transaction_audit/1","proposal_id":str(identifier),"approval_id":str(approval.approval_id),
+            "source":artifact.get("source"),
             "transaction_kind":row.transaction_kind,"source_transaction_id":str(row.source_transaction_id) if row.source_transaction_id else None,
             "payload_sha256":row.payload_sha256,"base_sha256":row.base_sha256,"preview_sha256":row.preview_sha256,"checks_sha256":approval.checks_sha256,
             "intent":artifact["intent"],"prepared_operations":operations,"changes":artifact["changes"],"preview_checks":checks,

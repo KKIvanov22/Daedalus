@@ -17,6 +17,7 @@ from .proposal_artifacts import build_preview, content_hash, request_hash, valid
 from .proposal_operations import CreateProposalRequest
 from .spec_models import Sha256
 from .proposal_lineage import TransactionLineage
+from .proposal_sources import ModelDraftSource, SOURCE_COLUMNS, source_from_row, source_states, lock_source
 
 
 class ProposalReceipt(TransactionLineage):
@@ -34,7 +35,8 @@ class ProposalReceipt(TransactionLineage):
     payload_bytes: Annotated[int, Field(strict=True, ge=1, le=16777216)]
     operation_count: Annotated[int, Field(strict=True, ge=1, le=1000)]
     change_count: Annotated[int, Field(strict=True, ge=1)]
-    status: Literal["draft", "expired", "dismissed", "logout", "committed"]
+    status: Literal["draft", "pending_source", "source_unavailable", "expired", "dismissed", "logout", "committed"]
+    source: ModelDraftSource | None = None
     transaction_id: uuid.UUID | None
     created_at: AwareDatetime
     expires_at: AwareDatetime
@@ -139,6 +141,7 @@ class ProposalStore:
             raise HTTPException(404, "Proposal not found")
         if lock:
             self.board(row.board_id, user, lock=True)
+            lock_source(self.db,row)
             query = query.with_for_update(of=table)
         if body:
             query = query.options(undefer(table.payload_json))
@@ -147,16 +150,20 @@ class ProposalStore:
             raise HTTPException(404, "Proposal not found")
         return row
 
-    def summary(self, row, now, transactions=None):
+    def summary(self, row, now, transactions=None, sources=None):
         transaction=transactions.get(row.proposal_id) if transactions is not None else self.db.scalar(select(AssistantEditTransaction.transaction_id).where(
             AssistantEditTransaction.proposal_id==row.proposal_id,AssistantEditTransaction.owner_user_id==row.owner_user_id,
             AssistantEditTransaction.project_id==row.project_id,AssistantEditTransaction.board_id==row.board_id))
         status = "committed" if transaction is not None else row.erasure_reason or ("expired" if row.expires_at <= now else "draft")
+        source=source_from_row(row)
+        if status=="draft" and source is not None:
+            status=(source_states(self.db,[row.proposal_id],now) if sources is None else sources).get(row.proposal_id,"source_unavailable")
         return {"schema":"edit_proposal_receipt/1", "proposal_id":str(row.proposal_id), "client_request_id":str(row.client_request_id),
                 "board_id":str(row.board_id), "project_id":str(row.project_id), "base_revision_id":str(row.base_revision_id),
                 "base_revision":row.base_revision, "request_sha256":row.request_sha256, "base_sha256":row.base_sha256,
                 "preview_sha256":row.preview_sha256, "payload_sha256":row.payload_sha256, "payload_bytes":row.payload_bytes,
                 "operation_count":row.operation_count, "change_count":row.change_count, "status":status,"transaction_id":str(transaction) if transaction else None,
+                "source":source.model_dump(mode="json") if source else None,
                 "transaction_kind":row.transaction_kind,"source_transaction_id":str(row.source_transaction_id) if row.source_transaction_id else None,
                 "created_at":row.created_at.isoformat(), "expires_at":row.expires_at.isoformat(),
                 "receipt_expires_at":row.receipt_expires_at.isoformat()}
@@ -164,6 +171,9 @@ class ProposalStore:
     def artifact(self, row, now):
         if row.erased_at is not None or row.expires_at <= now:
             raise HTTPException(410, "Proposal preview is no longer retained; its request receipt cannot be replayed")
+        if source_from_row(row) is not None and source_states(self.db,[row.proposal_id],now).get(row.proposal_id,"source_unavailable")=="source_unavailable":
+            if self.db.scalar(select(AssistantEditTransaction.transaction_id).where(AssistantEditTransaction.proposal_id==row.proposal_id)) is None:
+                raise HTTPException(410,{"code":"source_unavailable"})
         try:
             raw = row.payload_json.encode("utf-8")
             if len(raw) != row.payload_bytes or hashlib.sha256(raw).hexdigest() != row.payload_sha256:
@@ -175,6 +185,8 @@ class ProposalStore:
                 "base_sha256":row.base_sha256, "preview_sha256":row.preview_sha256}
             if any(value[key] != item for key,item in expected.items()):
                 raise ValueError()
+            source=source_from_row(row)
+            if value.get("source")!=(source.model_dump(mode="json") if source else None):raise ValueError()
             kind=value.get("transaction_kind","edit")
             source=value.get("source_transaction_id")
             if kind!=row.transaction_kind or source!=(str(row.source_transaction_id) if row.source_transaction_id else None):raise ValueError()
@@ -257,18 +269,18 @@ class ProposalStore:
         request_digest = request_hash(request, project_id=board.project_id, board_id=board.board_id)
         return self.admit(board,user,request,request_digest,lambda identifier:build_preview(self.service,board,user,identifier,request))
 
-    def admit(self,board,user,request,request_digest,builder,*,kind="edit",source_transaction_id=None):
+    def admit(self,board,user,request,request_digest,builder,*,kind="edit",source_transaction_id=None,source=None,commit=True):
         """Shared locked admission, retention and request namespace for edit/undo."""
         row = self.db.scalar(select(AssistantEditProposal).where(AssistantEditProposal.owner_user_id == user,
             AssistantEditProposal.client_request_id == request.client_request_id))
         now = self.clock()
         if row is not None:
-            if row.board_id != board.board_id or row.project_id != board.project_id or row.request_sha256 != request_digest:
+            if row.board_id != board.board_id or row.project_id != board.project_id or row.request_sha256 != request_digest or source_from_row(row)!=source:
                 raise HTTPException(409, "Proposal request ID was used for different input")
             # Recovery returns the original receipt even after staleness/erasure.
             # It must never regenerate commands or allocate new operation IDs.
             result = self.summary(row, now)
-            self.db.commit()
+            if commit:self.db.commit()
             return result
         self.capacity(user, board.project_id, now)
         identifier = uuid.uuid4()
@@ -277,6 +289,7 @@ class ProposalStore:
         self.capacity(user, board.project_id, now, artifact.payload_bytes)
         row = AssistantEditProposal(proposal_id=identifier, owner_user_id=user, client_request_id=request.client_request_id,
             transaction_kind=kind,source_transaction_id=source_transaction_id,
+            **({column:getattr(source,name) for name,column in SOURCE_COLUMNS.items()} if source else {}),
             project_id=board.project_id, board_id=board.board_id, base_revision_id=request.expected_revision_id,
             base_revision=self.service.revision_for_board(board).revision,
             request_sha256=artifact.request_sha256, base_sha256=artifact.base_sha256, preview_sha256=artifact.preview_sha256,
@@ -285,8 +298,8 @@ class ProposalStore:
             expires_at=now+timedelta(hours=self.policy.retention_hours), receipt_expires_at=now+timedelta(days=self.policy.receipt_days))
         self.db.add(row)
         self.db.flush()
-        result = self.summary(row, now)
-        self.db.commit()
+        result = self.summary(row, now,sources={row.proposal_id:"pending_source"} if source else None)
+        if commit:self.db.commit()
         return result
 
     def dismiss(self, identifier, user, payload_sha256):
@@ -322,5 +335,6 @@ class ProposalStore:
         transactions={item.proposal_id:item.transaction_id for item in self.db.execute(select(AssistantEditTransaction.proposal_id,AssistantEditTransaction.transaction_id).where(
             AssistantEditTransaction.proposal_id.in_(identifiers),AssistantEditTransaction.owner_user_id==user,
             AssistantEditTransaction.board_id==board_id,AssistantEditTransaction.project_id==board.project_id))} if identifiers else {}
-        return {"schema":"edit_proposals/1", "board_id":str(board_id), "proposals":[self.summary(row,now,transactions) for row in rows[:limit]],
+        sources=source_states(self.db,[row.proposal_id for row in rows[:limit] if row.source_message_id is not None and row.proposal_id not in transactions],now)
+        return {"schema":"edit_proposals/1", "board_id":str(board_id), "proposals":[self.summary(row,now,transactions,sources) for row in rows[:limit]],
                 "next_cursor":str(rows[limit-1].proposal_id) if len(rows)>limit else None}

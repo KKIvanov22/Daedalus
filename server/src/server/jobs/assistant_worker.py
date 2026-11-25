@@ -10,7 +10,7 @@ import traceback
 import uuid
 from fastapi import HTTPException
 
-from sqlalchemy import exists, select
+from sqlalchemy import exists, func, select
 
 from server.assistant.context import BoardProjection
 from server.assistant.dcp import packet
@@ -72,7 +72,7 @@ def recover_expired():
 
 def control(message_id, *, heartbeat=False):
     with SessionLocal() as db:
-        message = db.get(AssistantMessage, message_id)
+        message = db.scalar(select(AssistantMessage).where(AssistantMessage.message_id==message_id).with_for_update().execution_options(populate_existing=True)) if heartbeat else db.get(AssistantMessage, message_id)
         if message is None or message.status != "running":
             raise TurnError("turn_no_longer_running")
         session = db.get(AssistantSession, message.session_id)
@@ -88,6 +88,8 @@ def control(message_id, *, heartbeat=False):
             raise TurnError("session_deleted") from error
         if message.cancel_requested:
             raise TurnError("cancelled")
+        if message.lease_expires_at is None or message.lease_expires_at<=db.scalar(select(func.clock_timestamp())):
+            raise TurnError("worker_lease_expired")
         revision = db.get(PcbBoardRevision, message.board_revision_id)
         board = db.get(PcbBoard, session.board_id)
         if board is None or revision is None or revision.board_id != board.board_id or board.current_revision != revision.revision:
@@ -109,6 +111,11 @@ def update(message_id, event_type, payload, call=None, duration_ms=0):
         if message.status != "running" or ((message.cancel_requested or unavailable(session)) and event_type != "usage"):
             raise TurnError("cancelled")
         if call:
+            previous=db.scalar(select(AssistantToolRun).where(AssistantToolRun.message_id==message_id,AssistantToolRun.call_id==call.id))
+            if previous is not None:
+                if previous.tool!=call.name or previous.arguments_digest!=digest(call.arguments) or previous.result!=payload:
+                    raise TurnError("tool_trace_conflict")
+                return
             db.add(AssistantToolRun(message_id=message_id, call_id=call.id, tool=call.name, arguments_digest=digest(call.arguments), result=payload, duration_ms=duration_ms))
             event = {"call_id": call.id, "tool": call.name, "status": payload["status"]}
         else:
@@ -133,6 +140,8 @@ def finish(message_id, response=None, usage=None, error=None):
             error = "cancelled"
         elif board is None or revision is None or revision.board_id != board.board_id or board.current_revision != revision.revision:
             error = "stale_revision"
+        elif message.lease_expires_at is None or message.lease_expires_at<=db.scalar(select(func.clock_timestamp())):
+            error="worker_lease_expired"
         if error:
             message.status = "cancelled" if error == "cancelled" else "stale" if error == "stale_revision" else "failed"
             message.error_code = error
@@ -145,7 +154,7 @@ def finish(message_id, response=None, usage=None, error=None):
             message.usage = usage
         message.finished_at = now()
         message.lease_expires_at = None
-        settle(db, message, session.owner_user_id, uncertain=bool(message.usage.get("provider_inflight")) or error in {"worker_stopped", "turn_timeout", "provider_unavailable", "internal_error"})
+        settle(db, message, session.owner_user_id, uncertain=bool(message.usage.get("provider_inflight")) or error in {"worker_stopped", "turn_timeout", "worker_lease_expired", "provider_unavailable", "internal_error"})
         SessionStore(db).publish(session, message.status, payload, message_id)
         db.commit()
 

@@ -75,7 +75,7 @@ class SessionStore:
 
     def publish(self, session, event_type, payload, message_id=None):
         """Caller holds the session lock until commit, including first creation."""
-        touch(session)
+        if not unavailable(session):touch(session)
         session.event_sequence += 1
         event = AssistantEvent(session_id=session.session_id, sequence=session.event_sequence, message_id=message_id, event_type=event_type, payload=payload)
         self.db.add(event)

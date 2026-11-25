@@ -13,6 +13,7 @@ const message=(cause:unknown)=>cause instanceof Error?cause.message:"Unable to i
 
 export function AssistantEditLibrary(props:EditEditorState&{onClose:()=>void;preferredId?:string|null}) {
   const dialog=useRef<HTMLDialogElement>(null),lifetime=useRef<AbortController|null>(null);
+  const commitInFlight=useRef(false);
   const [owner,setOwner]=useState(""),[selected,setSelected]=useState(props.preferredId??"");
   const [cursors,setCursors]=useState<string[]>([]),[refresh,setRefresh]=useState(0);
   const [snapshot,setSnapshot]=useState<{scope:string;page:EditPage}|null>(null);
@@ -59,6 +60,17 @@ export function AssistantEditLibrary(props:EditEditorState&{onClose:()=>void;pre
   }
   function clearAttempt(){sessionStorage.removeItem(key);setRecovery(null);setRecoveryError("");}
   function changed(receipt?:EditReceipt){if(receipt){setSelected(receipt.proposal_id);setHistorySelection(null);}setCursors([]);setHistoryCursors([]);setRefresh(value=>value+1);}
+  async function commitAttempt(identity:EditCommitIdentity,token:string) {
+    const signal=lifetime.current?.signal;if(!signal||commitInFlight.current)return;
+    commitInFlight.current=true;setError("");
+    try {
+      saveAttempt(identity);
+      const result=await editApi.commit(identity,token,signal);
+      signal.throwIfAborted();assertEditCommitResult(result,identity);
+      clearAttempt();changed();await props.onRefresh();
+    } catch(cause){if(!signal.aborted)setError(message(cause));}
+    finally{commitInFlight.current=false;}
+  }
   async function recovered(result:EditTransaction) {
     if(!recovery)throw new Error("No commit recovery identity is selected.");
     assertEditCommitResult(result,recovery);
@@ -92,6 +104,6 @@ export function AssistantEditLibrary(props:EditEditorState&{onClose:()=>void;pre
         <div className="pcb-edit-actions"><button type="button" className="pcb-tool" disabled={!historyCursors.length} onClick={()=>setHistoryCursors(value=>value.slice(0,-1))}>Newer transactions</button><button type="button" className="pcb-tool" disabled={!historyPage.next_cursor} onClick={()=>setHistoryCursors(value=>[...value,historyPage.next_cursor!])}>Older transactions</button></div>
       </>}
     </section>
-    {historySelection&&owner?<EditTransactionView key={`${historySelection}:${props.revisionId}:${props.dirty}:${props.saving}:${props.disabled}:${refresh}`} {...props} id={historySelection} ownerId={owner} onPreview={changed}/>:selected&&owner?<EditProposalDetail key={`${selected}:${props.revisionId}:${props.dirty}:${props.saving}:${props.disabled}:${refresh}`} {...props} id={selected} ownerId={owner} recovery={recovery} recoveryBlocked={Boolean(recoveryError)} saveAttempt={saveAttempt} clearAttempt={clearAttempt} onChanged={changed}/>:null}
+    {historySelection&&owner?<EditTransactionView key={`${historySelection}:${props.revisionId}:${props.dirty}:${props.saving}:${props.disabled}:${refresh}`} {...props} id={historySelection} ownerId={owner} onPreview={changed}/>:selected&&owner?<EditProposalDetail key={`${selected}:${props.revisionId}:${props.dirty}:${props.saving}:${props.disabled}:${refresh}`} {...props} id={selected} ownerId={owner} recovery={recovery} recoveryBlocked={Boolean(recoveryError)} commitAttempt={commitAttempt} onChanged={changed}/>:null}
   </dialog>;
 }

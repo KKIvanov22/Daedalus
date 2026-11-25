@@ -1,6 +1,68 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://daedalus.local/schemas/edit_proposal_receipt/1",
+  "$defs": {
+    "ModelDraftSource": {
+      "additionalProperties": false,
+      "properties": {
+        "session_id": {
+          "format": "uuid",
+          "title": "Session Id",
+          "type": "string"
+        },
+        "message_id": {
+          "format": "uuid",
+          "title": "Message Id",
+          "type": "string"
+        },
+        "call_id": {
+          "maxLength": 255,
+          "minLength": 1,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+          "title": "Call Id",
+          "type": "string"
+        },
+        "arguments_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Arguments Sha256",
+          "type": "string"
+        },
+        "request_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Request Sha256",
+          "type": "string"
+        },
+        "model": {
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "Model",
+          "type": "string"
+        },
+        "provider_binding": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Provider Binding",
+          "type": "string"
+        },
+        "consent_generation": {
+          "minimum": 1,
+          "title": "Consent Generation",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "session_id",
+        "message_id",
+        "call_id",
+        "arguments_sha256",
+        "request_sha256",
+        "model",
+        "provider_binding",
+        "consent_generation"
+      ],
+      "title": "ModelDraftSource",
+      "type": "object"
+    }
+  },
   "additionalProperties": false,
   "allOf": [
     {
@@ -125,6 +187,8 @@
     "status": {
       "enum": [
         "draft",
+        "pending_source",
+        "source_unavailable",
         "expired",
         "dismissed",
         "logout",
@@ -132,6 +196,17 @@
       ],
       "title": "Status",
       "type": "string"
+    },
+    "source": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ModelDraftSource"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "transaction_id": {
       "anyOf": [

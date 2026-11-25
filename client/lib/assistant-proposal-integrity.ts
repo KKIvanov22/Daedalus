@@ -1,4 +1,4 @@
-import type { EditArtifact, EditCommitIdentity, EditReceipt, EditTransaction } from "./assistant-proposal-contracts";
+import type { EditArtifact, EditCommitIdentity, EditModelSource, EditReceipt, EditTransaction } from "./assistant-proposal-contracts";
 import type { CanonicalBoard } from "./contracts";
 
 export async function editDigest(bytes:Uint8Array<ArrayBuffer>) {
@@ -20,6 +20,21 @@ export function assertEditBoard(value:CanonicalBoard,boardId:string,revision:num
     throw new Error("The preview board does not match its saved identity and revision.");
 }
 
+export function assertEditSource(expected:EditModelSource|null|undefined,actual:EditModelSource|null|undefined) {
+  if(expected==null&&actual==null)return;
+  const keys=["session_id","message_id","call_id","arguments_sha256","request_sha256","model","provider_binding","consent_generation"] as const;
+  const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,sha=/^[0-9a-f]{64}$/;
+  for(const value of [expected,actual]) {
+    if(!value||typeof value!=="object"||Array.isArray(value)||Object.keys(value).length!==keys.length||!keys.every(key=>Object.hasOwn(value,key))||
+      ![value.session_id,value.message_id].every(id=>typeof id==="string"&&uuid.test(id))||
+      ![value.arguments_sha256,value.request_sha256,value.provider_binding].every(digest=>typeof digest==="string"&&sha.test(digest))||
+      typeof value.call_id!=="string"||!value.call_id.trim()||value.call_id.length>255||/[\x00-\x1f\x7f]/.test(value.call_id)||
+      typeof value.model!=="string"||!value.model.length||value.model.length>255||!Number.isSafeInteger(value.consent_generation)||value.consent_generation<1)
+      throw new Error("The model source does not match this immutable preview.");
+  }
+  if(!keys.every(key=>expected![key]===actual![key]))throw new Error("The model source does not match this immutable preview.");
+}
+
 export async function verifyEditArtifact(bytes:Uint8Array<ArrayBuffer>,receipt:EditReceipt,ownerId:string):Promise<EditArtifact> {
   if(bytes.length!==receipt.payload_bytes || bytes.length>16*1024**2 || await editDigest(bytes)!==receipt.payload_sha256)
     throw new Error("The preview failed its saved size or SHA-256 check.");
@@ -30,6 +45,7 @@ export async function verifyEditArtifact(bytes:Uint8Array<ArrayBuffer>,receipt:E
     (value.source_transaction_id??null)!==receipt.source_transaction_id || !/^[a-f0-9]{64}$/.test(value.checks_sha256))
     throw new Error("The preview does not match this owned proposal receipt.");
   assertEditBoard(value.preview,receipt.board_id,receipt.base_revision);
+  assertEditSource(receipt.source,value.source);
   if(!value.intent || typeof value.intent.rationale!=="string" || typeof value.intent.expected_benefit!=="string" || !Array.isArray(value.intent.risks) || !value.intent.risks.every(item=>typeof item==="string") ||
     !Array.isArray(value.changes) || value.changes.length!==receipt.change_count || !value.changes.every(item=>Array.isArray(item.path)&&item.path.every(part=>typeof part==="string")&&Array.isArray(item.fields)) ||
     !Array.isArray(value.prepared_operations) || value.prepared_operations.length!==receipt.operation_count || value.checks?.phase!=="preview" || value.checks.post_commit!=="not_run" ||

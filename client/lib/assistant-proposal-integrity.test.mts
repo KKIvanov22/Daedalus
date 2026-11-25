@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
-import { decodeEditRecovery, assertEditCommitResult, parseEditJson, editDigest, verifyEditArtifact } from "./assistant-proposal-integrity.ts";
+import { decodeEditRecovery, assertEditCommitResult, assertEditSource, parseEditJson, editDigest, verifyEditArtifact } from "./assistant-proposal-integrity.ts";
 import type { EditArtifact, EditReceipt, EditTransaction } from "./assistant-proposal-contracts";
 
 test("commit recovery contains only exact identity fields and stays account/board scoped",()=>{
@@ -27,6 +27,12 @@ test("preview verification rejects corrupt bytes, tenant/revision substitution a
   const receipt={proposal_id:proposal,project_id:project,board_id:board,base_revision_id:base,base_revision:1,request_sha256:value.request_sha256,base_sha256:value.base_sha256,
     preview_sha256:value.preview_sha256,payload_sha256:await editDigest(bytes),payload_bytes:bytes.length,change_count:1,operation_count:1,transaction_kind:"edit",source_transaction_id:null} as EditReceipt;
   assert.deepEqual(await verifyEditArtifact(bytes,receipt,owner),value);
+  const source={session_id:randomUUID(),message_id:randomUUID(),call_id:"actual-source-call",arguments_sha256:"6".repeat(64),request_sha256:"7".repeat(64),model:"verification/no_inference",provider_binding:"8".repeat(64),consent_generation:1};
+  const sourced={...value,source},sourcedBytes=new TextEncoder().encode(JSON.stringify(sourced));
+  const sourcedReceipt={...receipt,source,payload_sha256:await editDigest(sourcedBytes),payload_bytes:sourcedBytes.length};
+  assert.deepEqual(await verifyEditArtifact(sourcedBytes,sourcedReceipt,owner),sourced);
+  await assert.rejects(verifyEditArtifact(sourcedBytes,{...sourcedReceipt,source:{...source,message_id:randomUUID()}},owner));
+  await assert.rejects(verifyEditArtifact(bytes,{...receipt,source},owner));
   await assert.rejects(verifyEditArtifact(bytes,{...receipt,payload_sha256:"0".repeat(64)},owner));
   await assert.rejects(verifyEditArtifact(bytes,{...receipt,payload_bytes:bytes.length+1},owner));
   await assert.rejects(verifyEditArtifact(bytes,receipt,randomUUID()));
@@ -35,6 +41,13 @@ test("preview verification rejects corrupt bytes, tenant/revision substitution a
     const raw=new TextEncoder().encode(JSON.stringify(malformed));
     await assert.rejects(verifyEditArtifact(raw,{...receipt,payload_sha256:await editDigest(raw),payload_bytes:raw.length},owner));
   }
+});
+
+test("model provenance refuses epoch substitution, authority fields and malformed source metadata",()=>{
+  const source={session_id:randomUUID(),message_id:randomUUID(),call_id:"source-call",arguments_sha256:"1".repeat(64),request_sha256:"2".repeat(64),model:"verification/no_inference",provider_binding:"3".repeat(64),consent_generation:1};
+  assertEditSource(source,{...source});assertEditSource(undefined,null);
+  for(const changed of [{...source,consent_generation:2},{...source,consent_generation:0},{...source,call_id:"bad\ncall"},{...source,approval_token:"forbidden"},{...source,provider_binding:"unknown"},{...source,model:"other"}])assert.throws(()=>assertEditSource(source,changed));
+  assert.throws(()=>assertEditSource(source,null));assert.throws(()=>assertEditSource(null,source));
 });
 
 test("exact preview decoding refuses unsafe numeric snapshots without treating quoted text as a number",()=>{
