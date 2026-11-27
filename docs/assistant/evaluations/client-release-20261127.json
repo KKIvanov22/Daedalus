@@ -1,0 +1,87 @@
+{
+  "schema": "client_release_verification/1",
+  "observed_at": "2026-11-27 21:03:32 UTC",
+  "framework": "16.4.6",
+  "eslint_config_next": "16.4.6",
+  "typescript_eslint": "8.74.0",
+  "parser_minimatch": "11.0.9",
+  "npm": "11.6.4",
+  "image_sha256": "c477b7346fa29b892ecda677adcd38b6633907676a89cdfa3df4ecdf4ee9cb88",
+  "container_started_at": "2026-11-27T20:54:03.30653131Z",
+  "package_json_sha256": "7b6dca868e29d317ca039ba9fd01394e7ab2a8bf94309d5e7aa36b7109101100",
+  "package_lock_sha256": "0119111aa70cfeec6f21181b13995dd9b6ea8ab2492cb90bf4f5f0d92fa7947e",
+  "audits": {
+    "production": {
+      "report_sha256": "9ad1feb3931115927af4a64a3329ea17a880ff164181a2f38387c747adfe475e",
+      "vulnerabilities": {
+        "info": 0,
+        "low": 0,
+        "moderate": 0,
+        "high": 0,
+        "critical": 0,
+        "total": 0
+      }
+    },
+    "full": {
+      "report_sha256": "9ad1feb3931115927af4a64a3329ea17a880ff164181a2f38387c747adfe475e",
+      "vulnerabilities": {
+        "info": 0,
+        "low": 0,
+        "moderate": 0,
+        "high": 0,
+        "critical": 0,
+        "total": 0
+      }
+    }
+  },
+  "browser_verifications": [
+    {
+      "report": "edit-review-report.json",
+      "report_sha256": "d0758170784d7000c0203a549f6858e3265bdb347c8cddb0a80ea52ad39a8418",
+      "startTime": "2026-11-27T20:54:11.653Z",
+      "duration": 124467.374,
+      "expected": 5,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0
+    },
+    {
+      "report": "model-sources-report.json",
+      "report_sha256": "61b44abab9fa24286dfeaa3d6e8ddf575fc4083b42a75198941951c723a9d886",
+      "startTime": "2026-11-27T20:56:55.760Z",
+      "duration": 57727.909,
+      "expected": 3,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0
+    },
+    {
+      "report": "proposal-analyses-report.json",
+      "report_sha256": "d98dee5e458684a876db2fa2f17974ae3ee3164ca23538720e7c813764a16a00",
+      "startTime": "2026-11-27T20:57:52.060Z",
+      "duration": 54953.742999999995,
+      "expected": 1,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0
+    },
+    {
+      "report": "document-gateway-report.json",
+      "report_sha256": "e2a9d5647e38684fd473611f0381e90b617540ae7a99406cc068546edc506356",
+      "startTime": "2026-11-27T20:55:25.445Z",
+      "duration": 6994.35,
+      "expected": 1,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0
+    }
+  ],
+  "full_lint_passed": true,
+  "typescript_passed": true,
+  "client_unit_tests": 165,
+  "inference_used": false,
+  "dependency_overrides_used": false,
+  "forced_resolution_used": false,
+  "deployed_manifest_matches": true,
+  "deployed_lockfile_matches": true
+}
