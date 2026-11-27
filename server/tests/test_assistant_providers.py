@@ -60,6 +60,35 @@ class ProviderConfigurationTests(unittest.TestCase):
 
 
 class ProviderTransportTests(unittest.IsolatedAsyncioTestCase):
+    async def test_token_counter_uses_configured_model_and_exact_unicode_content_without_inference(self):
+        def handler(request):
+            self.assertEqual(request.url.path,"/v1beta/models/configured-model:countTokens")
+            self.assertEqual(request.headers["x-goog-api-key"],"test-key")
+            self.assertEqual(request.headers["api-revision"],"2026-05-20")
+            self.assertNotIn("test-key",str(request.url))
+            self.assertEqual(json.loads(request.content),{"contents":[{"role":"user","parts":[{"text":"Ω · 0 · exact 30000001 nm"}]}]})
+            return httpx.Response(200,json={"totalTokens":17})
+        adapter=GeminiAdapter(ProviderConfig("gemini","test-key","configured-model","https://example.com/v1beta"),transport=httpx.MockTransport(handler))
+        self.assertEqual(await adapter.count_text_tokens("Ω · 0 · exact 30000001 nm"),17)
+
+    async def test_unavailable_and_malformed_counts_never_fall_back_to_byte_estimates(self):
+        config=ProviderConfig("gemini","test-key","configured-model","https://example.com/v1beta")
+        for body in [{},{"totalTokens":True},{"totalTokens":-1},{"totalTokens":1.5},{"totalTokens":0}]:
+            with self.subTest(body=body):
+                adapter=GeminiAdapter(config,transport=httpx.MockTransport(lambda request:httpx.Response(200,json=body)))
+                with self.assertRaises(ProviderError) as error:await adapter.count_text_tokens("nonempty")
+                self.assertEqual(error.exception.code,"provider_invalid_token_count")
+        adapter=GeminiAdapter(config,transport=httpx.MockTransport(lambda request:httpx.Response(503,json={"error":"private provider body"})))
+        with self.assertRaises(ProviderError) as error:await adapter.count_text_tokens("content")
+        self.assertEqual(error.exception.code,"provider_http_503")
+        self.assertNotIn("private",str(error.exception))
+
+    async def test_unsupported_provider_count_is_explicit_and_does_not_send_a_request(self):
+        def forbidden(request):raise AssertionError("An unsupported tokenizer must not invoke generation")
+        adapter=OpenAIAdapter(ProviderConfig("openai","test-key","configured-model","https://example.com/v1"),transport=httpx.MockTransport(forbidden))
+        with self.assertRaises(ProviderError) as error:await adapter.count_text_tokens("content")
+        self.assertEqual(error.exception.code,"provider_token_count_unsupported")
+
     async def test_gemini_preserves_thought_signatures_and_function_call_ids(self):
         requests = []
         native = {"role": "model", "parts": [{"thoughtSignature": "opaque-signature", "functionCall": {"id": "fc1", "name": "get_board_overview", "args": {}}}]}

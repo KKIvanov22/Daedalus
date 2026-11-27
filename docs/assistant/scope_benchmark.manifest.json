@@ -1,0 +1,19 @@
+{
+  "schema": "assistant_scope_study/1",
+  "components": 10000,
+  "development_seeds": [103, 211, 509],
+  "audit_seeds": [809, 1013, 1601],
+  "topologies": ["local_islands", "shared_return"],
+  "cold_repeats": 3,
+  "warm_repeats": 30,
+  "graph_nodes": 100,
+  "membership_page_size": 100,
+  "gates": {
+    "cold_projection_p95_ms": 5000,
+    "warm_context_p95_ms": 250,
+    "membership_page_p95_ms": 250,
+    "l0_max_bytes": 8000,
+    "l1_max_bytes": 100000,
+    "membership_page_max_bytes": 32000
+  }
+}

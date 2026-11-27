@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daedalus.local/schemas/assistant_scope_study/1",
+  "$defs": {
+    "ScopeGates": {
+      "additionalProperties": false,
+      "properties": {
+        "cold_projection_p95_ms": {
+          "exclusiveMinimum": 0,
+          "title": "Cold Projection P95 Ms",
+          "type": "integer"
+        },
+        "warm_context_p95_ms": {
+          "exclusiveMinimum": 0,
+          "title": "Warm Context P95 Ms",
+          "type": "integer"
+        },
+        "membership_page_p95_ms": {
+          "exclusiveMinimum": 0,
+          "title": "Membership Page P95 Ms",
+          "type": "integer"
+        },
+        "l0_max_bytes": {
+          "exclusiveMinimum": 0,
+          "title": "L0 Max Bytes",
+          "type": "integer"
+        },
+        "l1_max_bytes": {
+          "exclusiveMinimum": 0,
+          "title": "L1 Max Bytes",
+          "type": "integer"
+        },
+        "membership_page_max_bytes": {
+          "exclusiveMinimum": 0,
+          "title": "Membership Page Max Bytes",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cold_projection_p95_ms",
+        "warm_context_p95_ms",
+        "membership_page_p95_ms",
+        "l0_max_bytes",
+        "l1_max_bytes",
+        "membership_page_max_bytes"
+      ],
+      "title": "ScopeGates",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "assistant_scope_study/1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "components": {
+      "maximum": 20000,
+      "minimum": 4,
+      "title": "Components",
+      "type": "integer"
+    },
+    "development_seeds": {
+      "items": {
+        "maximum": 4294967295,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "maxItems": 10,
+      "minItems": 1,
+      "title": "Development Seeds",
+      "type": "array"
+    },
+    "audit_seeds": {
+      "items": {
+        "maximum": 4294967295,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "maxItems": 10,
+      "minItems": 1,
+      "title": "Audit Seeds",
+      "type": "array"
+    },
+    "topologies": {
+      "items": {
+        "enum": [
+          "local_islands",
+          "shared_return"
+        ],
+        "type": "string"
+      },
+      "maxItems": 2,
+      "minItems": 1,
+      "title": "Topologies",
+      "type": "array"
+    },
+    "cold_repeats": {
+      "maximum": 10,
+      "minimum": 1,
+      "title": "Cold Repeats",
+      "type": "integer"
+    },
+    "warm_repeats": {
+      "maximum": 100,
+      "minimum": 2,
+      "title": "Warm Repeats",
+      "type": "integer"
+    },
+    "graph_nodes": {
+      "maximum": 1000,
+      "minimum": 10,
+      "title": "Graph Nodes",
+      "type": "integer"
+    },
+    "membership_page_size": {
+      "maximum": 1000,
+      "minimum": 1,
+      "title": "Membership Page Size",
+      "type": "integer"
+    },
+    "gates": {
+      "$ref": "#/$defs/ScopeGates"
+    }
+  },
+  "required": [
+    "schema",
+    "components",
+    "development_seeds",
+    "audit_seeds",
+    "topologies",
+    "cold_repeats",
+    "warm_repeats",
+    "graph_nodes",
+    "membership_page_size",
+    "gates"
+  ],
+  "title": "ScopeStudy",
+  "type": "object"
+}

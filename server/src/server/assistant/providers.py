@@ -77,6 +77,10 @@ class HttpAdapter:
         self.config = config
         self.transport = transport
 
+    async def count_text_tokens(self,text: str) -> int:
+        """Optional evaluation capability; never estimates another tokenizer."""
+        raise ProviderError("provider_token_count_unsupported")
+
     async def post(self, path, body, headers):
         try:
             async with httpx.AsyncClient(timeout=self.config.timeout_seconds, transport=self.transport, follow_redirects=False) as client:
@@ -151,6 +155,15 @@ def gemini_schema(schema):
 
 
 class GeminiAdapter(HttpAdapter):
+    async def count_text_tokens(self,text: str) -> int:
+        if not isinstance(text,str) or len(text.encode("utf-8"))>64*1024*1024:
+            raise ProviderError("provider_token_count_input_limit")
+        data=await self.post(f"/models/{quote(self.config.model,safe='')}:countTokens",
+            {"contents":[{"role":"user","parts":[{"text":text}]}]}, {"x-goog-api-key":self.config.api_key,"Api-Revision":"2026-05-20"})
+        value=data.get("totalTokens")
+        if type(value) is not int or value<0 or text and value==0:raise ProviderError("provider_invalid_token_count")
+        return value
+
     async def complete(self, *, instructions, conversation, tools, max_output_tokens):
         contents = []
         for message in conversation:
