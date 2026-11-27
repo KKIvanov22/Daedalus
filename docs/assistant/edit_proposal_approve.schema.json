@@ -22,6 +22,16 @@
       "const": true,
       "title": "Acknowledge Risks",
       "type": "boolean"
+    },
+    "analysis_acknowledgements": {
+      "items": {
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Analysis Acknowledgements",
+      "type": "array",
+      "uniqueItems": true
     }
   },
   "required": [

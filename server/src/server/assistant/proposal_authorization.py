@@ -43,6 +43,7 @@ class ApprovePreviewRequest(DcpModel):
     payload_sha256: Sha256
     checks_sha256: Sha256
     acknowledge_risks: Annotated[StrictBool,Field(json_schema_extra={"const":True})]
+    analysis_acknowledgements: Annotated[list[Sha256],Field(max_length=16,json_schema_extra={"uniqueItems":True})] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def explicit_acknowledgement(self):
@@ -61,6 +62,7 @@ class ApprovalGrant(DcpModel):
     payload_sha256: Sha256
     checks_sha256: Sha256
     inverse_sha256: Sha256
+    analysis_acknowledgements: Annotated[list[Sha256],Field(max_length=16)] = Field(default_factory=list)
     expires_at: AwareDatetime
     approval_token: Annotated[str,Field(strict=True,min_length=43,max_length=43,pattern=r"^[A-Za-z0-9_-]{43}$",repr=False)]
 
@@ -219,7 +221,11 @@ class ApprovalStore:
         else:
             operations=validate_prepared(artifact["prepared_operations"])
             preview,report,_=self.previews.service.preview(board,row.base_revision_id,operations)
-        checks=preview_checks(baseline,report)
+        from .proposal_analysis_contracts import validate_analysis_requests
+        from .proposal_analysis_store import preview_analyses
+        requests=validate_analysis_requests(artifact["intent"].get("analysis_requests",[]))
+        analyses=preview_analyses(self.db,row.board_id,row.owner_user_id,row.base_revision_id,base,preview,requests)
+        checks=preview_checks(baseline,report,analyses)
         if content_hash(to_payload(base))!=row.base_sha256 or content_hash(to_payload(preview))!=row.preview_sha256 or content_hash(checks)!=content_hash(artifact["checks"]):
             raise HTTPException(409,{"code":"preview_changed","message":"Create and inspect a fresh proposal before approving"})
         committed=replace(preview,revision=base.revision+1)
@@ -279,6 +285,9 @@ class ApprovalStore:
         artifact,operations,committed,inverse,checks=self.checked(row,board)
         checks_hash=content_hash(checks)
         if body.checks_sha256!=checks_hash:raise HTTPException(409,"Approval must acknowledge these exact preview checks")
+        expected_analyses=[value["evidence_sha256"] for value in checks.get("bound_analyses",[])]
+        if body.analysis_acknowledgements!=expected_analyses:
+            raise HTTPException(409,{"code":"analysis_acknowledgement_required","message":"Review and explicitly acknowledge every requested analysis and its unverified assumption applicability before approving"})
         now=self.previews.clock()
         if row.expires_at<=now:raise HTTPException(410,"Proposal preview expired")
         today=now.replace(hour=0,minute=0,second=0,microsecond=0)
@@ -293,12 +302,14 @@ class ApprovalStore:
         approval=table(approval_id=uuid.uuid4(),owner_user_id=user,project_id=row.project_id,board_id=row.board_id,proposal_id=identifier,
             base_revision_id=row.base_revision_id,payload_sha256=row.payload_sha256,checks_sha256=checks_hash,inverse_sha256=content_hash(inverse.model_dump(mode="json")),
             token_digest=hashlib.sha256(token.encode("ascii")).hexdigest(),created_at=now,expires_at=min(row.expires_at,now+timedelta(minutes=self.policy.minutes)),
+            analysis_acknowledgements=expected_analyses,
             receipt_expires_at=row.receipt_expires_at)
         self.db.add(approval);self.db.flush()
         event(self.db,approval,"approved",now)
         grant={"schema":"edit_approval/1","approval_id":str(approval.approval_id),"proposal_id":str(identifier),"board_id":str(row.board_id),
             "project_id":str(row.project_id),"base_revision_id":str(row.base_revision_id),"payload_sha256":row.payload_sha256,"checks_sha256":checks_hash,
             "inverse_sha256":approval.inverse_sha256,"expires_at":approval.expires_at.isoformat(),"approval_token":token}
+        grant["analysis_acknowledgements"]=approval.analysis_acknowledgements
         self.db.commit()
         return grant
 
@@ -337,6 +348,8 @@ class ApprovalStore:
         artifact,operations,committed,inverse,checks=self.checked(row,board)
         if content_hash(checks)!=approval.checks_sha256 or content_hash(inverse.model_dump(mode="json"))!=approval.inverse_sha256:
             raise HTTPException(409,"Approval checks or inverse no longer match")
+        if approval.analysis_acknowledgements!=[value["evidence_sha256"] for value in checks.get("bound_analyses",[])]:
+            raise HTTPException(409,"Approval does not acknowledge the exact requested analyses")
         if row.transaction_kind=="undo":
             from server.domain.inverse_transactions import InverseTransaction
             revision,run,_=self.previews.service.stage_inverse_commit(board,row.base_revision_id,body.client_request_id,
@@ -350,6 +363,7 @@ class ApprovalStore:
         inverse_json=canonical_json(inverse.model_dump(mode="json"))
         audit_json=canonical_json({"schema":"edit_transaction_audit/1","proposal_id":str(identifier),"approval_id":str(approval.approval_id),
             "source":artifact.get("source"),
+            "analysis_acknowledgements":approval.analysis_acknowledgements,
             "transaction_kind":row.transaction_kind,"source_transaction_id":str(row.source_transaction_id) if row.source_transaction_id else None,
             "payload_sha256":row.payload_sha256,"base_sha256":row.base_sha256,"preview_sha256":row.preview_sha256,"checks_sha256":approval.checks_sha256,
             "intent":artifact["intent"],"prepared_operations":operations,"changes":artifact["changes"],"preview_checks":checks,

@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daedalus.local/schemas/edit_analysis_source/1",
+  "additionalProperties": false,
+  "properties": {
+    "scenario_id": {
+      "format": "uuid",
+      "title": "Scenario Id",
+      "type": "string"
+    },
+    "board_id": {
+      "format": "uuid",
+      "title": "Board Id",
+      "type": "string"
+    },
+    "source_revision_id": {
+      "format": "uuid",
+      "title": "Source Revision Id",
+      "type": "string"
+    },
+    "source_revision": {
+      "minimum": 1,
+      "title": "Source Revision",
+      "type": "integer"
+    },
+    "author_user_id": {
+      "format": "uuid",
+      "title": "Author User Id",
+      "type": "string"
+    },
+    "input_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Input Sha256",
+      "type": "string"
+    },
+    "name": {
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "input_provenance": {
+      "const": "user_supplied_unverified",
+      "default": "user_supplied_unverified",
+      "title": "Input Provenance",
+      "type": "string"
+    }
+  },
+  "required": [
+    "scenario_id",
+    "board_id",
+    "source_revision_id",
+    "source_revision",
+    "author_user_id",
+    "input_sha256",
+    "name"
+  ],
+  "title": "ScenarioReference",
+  "type": "object"
+}

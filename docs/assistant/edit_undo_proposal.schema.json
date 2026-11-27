@@ -1,6 +1,45 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://daedalus.local/schemas/edit_undo_proposal/1",
+  "$defs": {
+    "ProposalAnalysisRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "analysis": {
+          "enum": [
+            "power",
+            "thermal",
+            "trace"
+          ],
+          "title": "Analysis",
+          "type": "string"
+        },
+        "scenario_id": {
+          "format": "uuid",
+          "title": "Scenario Id",
+          "type": "string"
+        },
+        "target_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "title": "Target Ids",
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "analysis",
+        "scenario_id",
+        "target_ids"
+      ],
+      "title": "ProposalAnalysisRequest",
+      "type": "object"
+    }
+  },
   "additionalProperties": false,
   "properties": {
     "client_request_id": {
@@ -41,6 +80,14 @@
       },
       "maxItems": 16,
       "title": "Risks",
+      "type": "array"
+    },
+    "analysis_requests": {
+      "items": {
+        "$ref": "#/$defs/ProposalAnalysisRequest"
+      },
+      "maxItems": 16,
+      "title": "Analysis Requests",
       "type": "array"
     }
   },

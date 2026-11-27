@@ -84,6 +84,21 @@ class ProposalToolTests(unittest.IsolatedAsyncioTestCase):
             {"evidence_ids":[],"certainty":"insufficient_evidence"}]:
             with self.subTest(changes=changes),self.assertRaises(TurnError):await self.run_calls(self.calls(self.finish(**changes)))
 
+    async def test_actual_scoped_analysis_read_is_recorded_and_citable_after_draft_creation(self):
+        read=ToolResult(call_id="calculation",tool="get_proposal_analysis",board_id=self.projection.board_id,rev=1,status="partial",
+            data={"proposal_id":self.identifier,"analysis_complete":False,"page_complete":True,"results":[]},evidence=["saved-calculation"],warnings=[])
+        self.bridge.analysis=AsyncMock(return_value=read)
+        calls=self.calls(self.finish(evidence_ids=["draft","calculation"]))
+        calls.insert(-1,[ToolCall("calculation","get_proposal_analysis",{"proposal_id":self.identifier,"analysis_index":0,"phase":"proposed","limit":1})])
+        (response,_),adapter=await self.run_calls(calls)
+        self.assertEqual(response.evidence_ids,["draft","calculation"])
+        args=self.bridge.analysis.call_args.args[0]
+        self.assertEqual(str(args.proposal_id),self.identifier)
+        self.assertEqual(args.phase,"proposed")
+        self.assertEqual(self.bridge.analysis.call_args.kwargs["call_id"],"calculation")
+        self.assertTrue(any(row["tool"]=="get_proposal_analysis" and row["status"]=="partial" for row in self.records))
+        self.assertIn("get_proposal_analysis",{item["name"] for item in adapter.inputs[3]["tools"]})
+
     async def test_scope_or_failed_receipts_cannot_be_referenced(self):
         self.receipt["source"]["message_id"]=str(uuid.uuid4())
         with self.assertRaises(TurnError) as error:await self.run_calls(self.calls())

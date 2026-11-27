@@ -13,6 +13,7 @@ from pydantic.json_schema import SkipJsonSchema
 from server.domain.commands import MAX_COMMIT_OPERATIONS
 from server.domain.design_rules import DESIGN_RULE_MINIMUMS, valid_rule_value
 from .dcp import DcpModel
+from .proposal_analysis_contracts import AnalysisRequests, validate_analysis_requests
 
 
 JSON_SAFE_INTEGER = 2**53-1
@@ -331,6 +332,9 @@ class ProposalIntent(DcpModel):
     expected_benefit: Note
     risks: Annotated[list[Note], Field(max_length=16)]
     operations: Annotated[list[ProposalOperation], Field(min_length=1, max_length=MAX_COMMIT_OPERATIONS)]
+    analysis_requests: AnalysisRequests = Field(default_factory=list,description="Optional requested power/thermal/trace estimates using existing saved scenarios from this exact base revision and explicit canonical target UUIDs. Inputs remain user assertions; no engineering or approval authority is granted.")
+
+    _analysis_requests=field_validator("analysis_requests")(validate_analysis_requests)
 
     @model_validator(mode="after")
     def byte_budget(self):

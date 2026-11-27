@@ -49,6 +49,15 @@
       "title": "Inverse Sha256",
       "type": "string"
     },
+    "analysis_acknowledgements": {
+      "items": {
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Analysis Acknowledgements",
+      "type": "array"
+    },
     "expires_at": {
       "format": "date-time",
       "title": "Expires At",

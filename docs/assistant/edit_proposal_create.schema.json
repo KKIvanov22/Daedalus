@@ -1110,6 +1110,43 @@
       "title": "PointNm",
       "type": "object"
     },
+    "ProposalAnalysisRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "analysis": {
+          "enum": [
+            "power",
+            "thermal",
+            "trace"
+          ],
+          "title": "Analysis",
+          "type": "string"
+        },
+        "scenario_id": {
+          "format": "uuid",
+          "title": "Scenario Id",
+          "type": "string"
+        },
+        "target_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "title": "Target Ids",
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "analysis",
+        "scenario_id",
+        "target_ids"
+      ],
+      "title": "ProposalAnalysisRequest",
+      "type": "object"
+    },
     "RemoveBoardLibraryEntryOperation": {
       "additionalProperties": false,
       "properties": {
@@ -1797,6 +1834,15 @@
       "maxItems": 1000,
       "minItems": 1,
       "title": "Operations",
+      "type": "array"
+    },
+    "analysis_requests": {
+      "description": "Optional requested power/thermal/trace estimates using existing saved scenarios from this exact base revision and explicit canonical target UUIDs. Inputs remain user assertions; no engineering or approval authority is granted.",
+      "items": {
+        "$ref": "#/$defs/ProposalAnalysisRequest"
+      },
+      "maxItems": 16,
+      "title": "Analysis Requests",
       "type": "array"
     },
     "client_request_id": {

@@ -1,0 +1,991 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daedalus.local/schemas/edit_analysis_preview/1",
+  "$defs": {
+    "AnalysisEvaluation": {
+      "additionalProperties": false,
+      "properties": {
+        "phase": {
+          "enum": [
+            "baseline",
+            "proposed",
+            "post_commit"
+          ],
+          "title": "Phase",
+          "type": "string"
+        },
+        "board_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Board Sha256",
+          "type": "string"
+        },
+        "engine_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Engine Sha256",
+          "type": "string"
+        },
+        "results": {
+          "items": {
+            "$ref": "#/$defs/CalculationOutcome"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "title": "Results",
+          "type": "array"
+        },
+        "complete": {
+          "title": "Complete",
+          "type": "boolean"
+        },
+        "limitations": {
+          "items": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 64,
+          "title": "Limitations",
+          "type": "array"
+        }
+      },
+      "required": [
+        "phase",
+        "board_sha256",
+        "engine_sha256",
+        "results",
+        "complete",
+        "limitations"
+      ],
+      "title": "AnalysisEvaluation",
+      "type": "object"
+    },
+    "ApplicabilityChange": {
+      "additionalProperties": false,
+      "properties": {
+        "entity_type": {
+          "enum": [
+            "component",
+            "trace",
+            "net",
+            "layer",
+            "net_class",
+            "board"
+          ],
+          "title": "Entity Type",
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "field": {
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Field",
+          "type": "string"
+        }
+      },
+      "required": [
+        "entity_type",
+        "id",
+        "label",
+        "field"
+      ],
+      "title": "ApplicabilityChange",
+      "type": "object"
+    },
+    "CalculationOutcome": {
+      "additionalProperties": false,
+      "properties": {
+        "target_id": {
+          "format": "uuid",
+          "title": "Target Id",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "estimated",
+            "insufficient_inputs",
+            "not_applicable"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "component": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ComponentCalculation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "trace": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TraceCalculation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "issues": {
+          "items": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 64,
+          "title": "Issues",
+          "type": "array"
+        }
+      },
+      "required": [
+        "target_id",
+        "status"
+      ],
+      "title": "CalculationOutcome",
+      "type": "object"
+    },
+    "ComponentCalculation": {
+      "additionalProperties": false,
+      "properties": {
+        "component_id": {
+          "format": "uuid",
+          "title": "Component Id",
+          "type": "string"
+        },
+        "reference": {
+          "title": "Reference",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "estimated",
+            "insufficient_inputs"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "missing_inputs": {
+          "items": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 64,
+          "title": "Missing Inputs",
+          "type": "array"
+        },
+        "dissipation_w": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dissipation W"
+        },
+        "load_loss_w": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Load Loss W"
+        },
+        "ground_loss_w": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ground Loss W"
+        },
+        "delivered_output_w": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Delivered Output W"
+        },
+        "formula": {
+          "anyOf": [
+            {
+              "maxLength": 4000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Formula"
+        },
+        "limitations": {
+          "items": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 64,
+          "title": "Limitations",
+          "type": "array"
+        },
+        "inputs": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ComponentOperatingPoint"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "junction_estimate_c": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Junction Estimate C"
+        },
+        "temperature_rise_c": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Temperature Rise C"
+        },
+        "thermal_formula": {
+          "anyOf": [
+            {
+              "maxLength": 4000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Thermal Formula"
+        },
+        "thermal_limit_status": {
+          "anyOf": [
+            {
+              "const": "not_evaluated",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Thermal Limit Status"
+        },
+        "scenario_threshold_status": {
+          "anyOf": [
+            {
+              "enum": [
+                "not_evaluated",
+                "within",
+                "exceeded"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scenario Threshold Status"
+        },
+        "scenario_threshold_margin_c": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scenario Threshold Margin C"
+        },
+        "method_reference": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Method Reference"
+        }
+      },
+      "required": [
+        "component_id",
+        "reference",
+        "status",
+        "missing_inputs"
+      ],
+      "title": "ComponentCalculation",
+      "type": "object"
+    },
+    "ComponentOperatingPoint": {
+      "additionalProperties": false,
+      "properties": {
+        "component_id": {
+          "format": "uuid",
+          "title": "Component Id",
+          "type": "string"
+        },
+        "power": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "linear_regulator": "#/$defs/LinearRegulatorInput",
+                  "resistor": "#/$defs/ResistorInput",
+                  "specified_dissipation": "#/$defs/DissipationInput"
+                },
+                "propertyName": "model"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/LinearRegulatorInput"
+                },
+                {
+                  "$ref": "#/$defs/ResistorInput"
+                },
+                {
+                  "$ref": "#/$defs/DissipationInput"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Power"
+        },
+        "thermal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ThermalInput"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "source_note": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Source Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "component_id",
+        "source_note"
+      ],
+      "title": "ComponentOperatingPoint",
+      "type": "object"
+    },
+    "DissipationInput": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "const": "specified_dissipation",
+          "title": "Model",
+          "type": "string"
+        },
+        "power_w": {
+          "maximum": 1000000000000.0,
+          "minimum": 0,
+          "title": "Power W",
+          "type": "number"
+        }
+      },
+      "required": [
+        "model",
+        "power_w"
+      ],
+      "title": "DissipationInput",
+      "type": "object"
+    },
+    "LinearRegulatorInput": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "const": "linear_regulator",
+          "title": "Model",
+          "type": "string"
+        },
+        "input_v": {
+          "maximum": 1000000000.0,
+          "minimum": -1000000000.0,
+          "title": "Input V",
+          "type": "number"
+        },
+        "output_v": {
+          "maximum": 1000000000.0,
+          "minimum": -1000000000.0,
+          "title": "Output V",
+          "type": "number"
+        },
+        "output_current_a": {
+          "maximum": 1000000000000.0,
+          "minimum": 0,
+          "title": "Output Current A",
+          "type": "number"
+        },
+        "ground_current_a": {
+          "maximum": 1000000000000.0,
+          "minimum": 0,
+          "title": "Ground Current A",
+          "type": "number"
+        }
+      },
+      "required": [
+        "model",
+        "input_v",
+        "output_v",
+        "output_current_a",
+        "ground_current_a"
+      ],
+      "title": "LinearRegulatorInput",
+      "type": "object"
+    },
+    "ProposalAnalysisRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "analysis": {
+          "enum": [
+            "power",
+            "thermal",
+            "trace"
+          ],
+          "title": "Analysis",
+          "type": "string"
+        },
+        "scenario_id": {
+          "format": "uuid",
+          "title": "Scenario Id",
+          "type": "string"
+        },
+        "target_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "title": "Target Ids",
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "analysis",
+        "scenario_id",
+        "target_ids"
+      ],
+      "title": "ProposalAnalysisRequest",
+      "type": "object"
+    },
+    "ResistorInput": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "const": "resistor",
+          "title": "Model",
+          "type": "string"
+        },
+        "resistance_ohm": {
+          "exclusiveMinimum": 0,
+          "maximum": 1000000000000.0,
+          "title": "Resistance Ohm",
+          "type": "number"
+        },
+        "current_a": {
+          "maximum": 1000000000.0,
+          "minimum": -1000000000.0,
+          "title": "Current A",
+          "type": "number"
+        }
+      },
+      "required": [
+        "model",
+        "resistance_ohm",
+        "current_a"
+      ],
+      "title": "ResistorInput",
+      "type": "object"
+    },
+    "ScenarioReference": {
+      "additionalProperties": false,
+      "properties": {
+        "scenario_id": {
+          "format": "uuid",
+          "title": "Scenario Id",
+          "type": "string"
+        },
+        "board_id": {
+          "format": "uuid",
+          "title": "Board Id",
+          "type": "string"
+        },
+        "source_revision_id": {
+          "format": "uuid",
+          "title": "Source Revision Id",
+          "type": "string"
+        },
+        "source_revision": {
+          "minimum": 1,
+          "title": "Source Revision",
+          "type": "integer"
+        },
+        "author_user_id": {
+          "format": "uuid",
+          "title": "Author User Id",
+          "type": "string"
+        },
+        "input_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Input Sha256",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "input_provenance": {
+          "const": "user_supplied_unverified",
+          "default": "user_supplied_unverified",
+          "title": "Input Provenance",
+          "type": "string"
+        }
+      },
+      "required": [
+        "scenario_id",
+        "board_id",
+        "source_revision_id",
+        "source_revision",
+        "author_user_id",
+        "input_sha256",
+        "name"
+      ],
+      "title": "ScenarioReference",
+      "type": "object"
+    },
+    "ThermalInput": {
+      "additionalProperties": false,
+      "properties": {
+        "ambient_c": {
+          "maximum": 100000.0,
+          "minimum": -273.15,
+          "title": "Ambient C",
+          "type": "number"
+        },
+        "theta_ja_c_per_w": {
+          "exclusiveMinimum": 0,
+          "maximum": 1000000000000.0,
+          "title": "Theta Ja C Per W",
+          "type": "number"
+        },
+        "junction_threshold_c": {
+          "anyOf": [
+            {
+              "maximum": 100000.0,
+              "minimum": -273.15,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Junction Threshold C"
+        },
+        "conditions": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Conditions",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ambient_c",
+        "theta_ja_c_per_w",
+        "conditions"
+      ],
+      "title": "ThermalInput",
+      "type": "object"
+    },
+    "TraceCalculation": {
+      "additionalProperties": false,
+      "properties": {
+        "trace_id": {
+          "format": "uuid",
+          "title": "Trace Id",
+          "type": "string"
+        },
+        "net_id": {
+          "format": "uuid",
+          "title": "Net Id",
+          "type": "string"
+        },
+        "layer_id": {
+          "format": "uuid",
+          "title": "Layer Id",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "estimated",
+            "insufficient_inputs"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "engine_version": {
+          "const": "scenario-calculators/1",
+          "title": "Engine Version",
+          "type": "string"
+        },
+        "scenario_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Scenario Sha256",
+          "type": "string"
+        },
+        "missing_inputs": {
+          "items": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 64,
+          "title": "Missing Inputs",
+          "type": "array"
+        },
+        "length_m": {
+          "minimum": 0,
+          "title": "Length M",
+          "type": "number"
+        },
+        "width_m": {
+          "title": "Width M",
+          "type": "number"
+        },
+        "copper_thickness_nm": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Copper Thickness Nm"
+        },
+        "thickness_source": {
+          "anyOf": [
+            {
+              "enum": [
+                "scenario",
+                "saved_stackup"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Thickness Source"
+        },
+        "current_capacity_status": {
+          "const": "not_evaluated",
+          "title": "Current Capacity Status",
+          "type": "string"
+        },
+        "impedance_status": {
+          "const": "not_evaluated",
+          "title": "Impedance Status",
+          "type": "string"
+        },
+        "limitations": {
+          "items": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 64,
+          "title": "Limitations",
+          "type": "array"
+        },
+        "inputs": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TraceOperatingPoint"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "input_provenance": {
+          "anyOf": [
+            {
+              "const": "user_supplied_unverified",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Input Provenance"
+        },
+        "resistance_ohm": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resistance Ohm"
+        },
+        "voltage_drop_v": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Voltage Drop V"
+        },
+        "dissipation_w": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dissipation W"
+        },
+        "formula": {
+          "anyOf": [
+            {
+              "maxLength": 4000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Formula"
+        }
+      },
+      "required": [
+        "trace_id",
+        "net_id",
+        "layer_id",
+        "status",
+        "engine_version",
+        "scenario_sha256",
+        "missing_inputs",
+        "length_m",
+        "width_m",
+        "copper_thickness_nm",
+        "thickness_source",
+        "current_capacity_status",
+        "impedance_status",
+        "limitations"
+      ],
+      "title": "TraceCalculation",
+      "type": "object"
+    },
+    "TraceOperatingPoint": {
+      "additionalProperties": false,
+      "properties": {
+        "trace_id": {
+          "format": "uuid",
+          "title": "Trace Id",
+          "type": "string"
+        },
+        "current_a": {
+          "maximum": 1000000000.0,
+          "minimum": -1000000000.0,
+          "title": "Current A",
+          "type": "number"
+        },
+        "resistivity_ohm_m": {
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Resistivity Ohm M",
+          "type": "number"
+        },
+        "conductor_temperature_c": {
+          "maximum": 100000.0,
+          "minimum": -273.15,
+          "title": "Conductor Temperature C",
+          "type": "number"
+        },
+        "copper_thickness_nm": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 100000000,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Copper Thickness Nm"
+        },
+        "source_note": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Source Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "trace_id",
+        "current_a",
+        "resistivity_ohm_m",
+        "conductor_temperature_c",
+        "source_note"
+      ],
+      "title": "TraceOperatingPoint",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "request": {
+      "$ref": "#/$defs/ProposalAnalysisRequest"
+    },
+    "source": {
+      "$ref": "#/$defs/ScenarioReference"
+    },
+    "baseline": {
+      "$ref": "#/$defs/AnalysisEvaluation"
+    },
+    "proposed": {
+      "$ref": "#/$defs/AnalysisEvaluation"
+    },
+    "applicability_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Applicability Sha256",
+      "type": "string"
+    },
+    "changed_fields": {
+      "items": {
+        "$ref": "#/$defs/ApplicabilityChange"
+      },
+      "maxItems": 10000,
+      "title": "Changed Fields",
+      "type": "array"
+    },
+    "applicability_issues": {
+      "items": {
+        "maxLength": 4000,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 64,
+      "title": "Applicability Issues",
+      "type": "array"
+    },
+    "applicability": {
+      "const": "unverified_user_assumptions",
+      "default": "unverified_user_assumptions",
+      "title": "Applicability",
+      "type": "string"
+    },
+    "evidence_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Evidence Sha256",
+      "type": "string"
+    }
+  },
+  "required": [
+    "request",
+    "source",
+    "baseline",
+    "proposed",
+    "applicability_sha256",
+    "changed_fields",
+    "applicability_issues",
+    "evidence_sha256"
+  ],
+  "title": "PreviewAnalysis",
+  "type": "object"
+}

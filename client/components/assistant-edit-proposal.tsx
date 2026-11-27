@@ -1,12 +1,13 @@
 "use client";
 
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import type { CanonicalBoard } from "@/lib/contracts";
 import { editApi } from "@/lib/assistant-proposal-api";
 import { assertEditSource } from "@/lib/assistant-proposal-integrity";
 import type { EditApproval, EditArtifact, EditChange, EditCommitIdentity, EditReceipt } from "@/lib/assistant-proposal-contracts";
 import { EditComparison } from "./assistant-edit-comparison";
 import { EditChecks } from "./assistant-edit-checks";
+import { EditPreviewAnalyses } from "./assistant-edit-analyses";
 import { EditTransactionView } from "./assistant-edit-transaction";
 import type { EditEditorState } from "./assistant-edit-library";
 
@@ -17,6 +18,8 @@ export function EditProposalDetail(props:Props) {
   const [receipt,setReceipt]=useState<EditReceipt|null>(null),[snapshot,setSnapshot]=useState<{artifact:EditArtifact;before:CanonicalBoard}|null>(null);
   const [error,setError]=useState(""),[readError,setReadError]=useState(""),[busy,setBusy]=useState(false),[ack,setAck]=useState(false);
   const [grant,setGrant]=useState<EditApproval|null>(null),[now,setNow]=useState(Date.now);
+  const [analysisAcks,setAnalysisAcks]=useState<string[]>([]);
+  const acknowledgeAnalysis=useCallback((hash:string,checked:boolean)=>setAnalysisAcks(value=>checked?[...value.filter(item=>item!==hash),hash]:value.filter(item=>item!==hash)),[]);
   const [page,setPage]=useState(0),[selected,setSelected]=useState<number|null>(null);
   const [detail,setDetail]=useState<{index:number;before:unknown;after:unknown}|null>(null),[changeError,setChangeError]=useState("");
   const lifetime=useRef<AbortController|null>(null);
@@ -46,10 +49,10 @@ export function EditProposalDetail(props:Props) {
         if(value.board_id!==props.boardId||value.proposal_id!==receipt!.proposal_id||value.payload_sha256!==receipt!.payload_sha256)throw new Error("Source recheck belongs to another preview.");
         assertEditSource(receipt!.source,value.source);
         if(value.status!==receipt!.status){
-          setGrant(null);setAck(false);setReceipt(value);
+          setGrant(null);setAck(false);setAnalysisAcks([]);setReceipt(value);
           if(!["draft","pending_source","committed"].includes(value.status)){authority.current+=1;setSnapshot(null);setDetail(null);setSelected(null);}
         }
-      } catch(cause){if(!controller.signal.aborted){authority.current+=1;setGrant(null);setAck(false);setSnapshot(null);setReadError(message(cause));}}
+      } catch(cause){if(!controller.signal.aborted){authority.current+=1;setGrant(null);setAck(false);setAnalysisAcks([]);setSnapshot(null);setReadError(message(cause));}}
       finally{pending=false;}
     }
     void recheck();const timer=window.setInterval(()=>void recheck(),2000);
@@ -69,6 +72,8 @@ export function EditProposalDetail(props:Props) {
   const stale=Boolean(receipt&&receipt.base_revision_id!==props.revisionId);
   const canWrite=Boolean(snapshot&&receipt?.status==="draft"&&!expired&&!stale&&!props.dirty&&!props.saving&&!props.disabled&&!props.recoveryBlocked);
   const activeGrant=grant&&Date.parse(grant.expires_at)>now?grant:null;
+  const expectedAnalyses=snapshot?.artifact.checks.bound_analyses?.map(value=>value.evidence_sha256)??[];
+  const analysesAcknowledged=expectedAnalyses.length===analysisAcks.length&&expectedAnalyses.every(value=>analysisAcks.includes(value));
   const selectedChange=selected===null?null:snapshot?.artifact.changes[selected]??null;
   async function action(kind:"approve"|"commit"|"revoke"|"dismiss") {
     const signal=lifetime.current?.signal;
@@ -77,21 +82,22 @@ export function EditProposalDetail(props:Props) {
     setBusy(true);setError("");
     try {
       if(kind==="approve") {
-        if(!ack||!snapshot||props.recovery)return;
-        const issued=await editApi.approve(receipt,snapshot.artifact.checks_sha256,signal);
+        if(!ack||!snapshot||props.recovery||!analysesAcknowledged)return;
+        const issued=await editApi.approve(receipt,snapshot.artifact.checks_sha256,signal,expectedAnalyses);
         if(signal.aborted)return;
         if(issued.proposal_id!==receipt.proposal_id||issued.board_id!==receipt.board_id||issued.project_id!==receipt.project_id||issued.base_revision_id!==receipt.base_revision_id||issued.payload_sha256!==receipt.payload_sha256||issued.checks_sha256!==snapshot.artifact.checks_sha256)throw new Error("Approval did not match the exact inspected preview.");
+        if(JSON.stringify(issued.analysis_acknowledgements??[])!==JSON.stringify(expectedAnalyses))throw new Error("Approval did not acknowledge the exact requested analyses.");
         setGrant(issued);
       } else if(kind==="commit") {
-        if(!activeGrant||!ack)return;
+        if(!activeGrant||!ack||!analysesAcknowledged)return;
         const identity=props.recovery??{proposal_id:receipt.proposal_id,board_id:receipt.board_id,owner_user_id:props.ownerId,client_request_id:crypto.randomUUID(),
           approval_id:activeGrant.approval_id,expected_revision_id:receipt.base_revision_id,payload_sha256:receipt.payload_sha256};
         if(identity.proposal_id!==receipt.proposal_id||identity.approval_id!==activeGrant.approval_id)throw new Error("Resolve the earlier commit request first.");
         // The dialog owns delivery after explicit authorization. A board-head
         // event may replace this authority-sensitive view during the request.
         await props.commitAttempt(identity,activeGrant.approval_token);
-      } else if(kind==="revoke") {await editApi.revoke(receipt,signal);if(!signal.aborted){setGrant(null);setAck(false);}}
-      else {const result=await editApi.dismiss(receipt,signal);if(!signal.aborted){setGrant(null);setAck(false);setReceipt(result);setSnapshot(null);props.onChanged();}}
+      } else if(kind==="revoke") {await editApi.revoke(receipt,signal);if(!signal.aborted){setGrant(null);setAck(false);setAnalysisAcks([]);}}
+      else {const result=await editApi.dismiss(receipt,signal);if(!signal.aborted){setGrant(null);setAck(false);setAnalysisAcks([]);setReceipt(result);setSnapshot(null);props.onChanged();}}
     } catch(cause){if(!signal.aborted)setError(message(cause));}
     finally{if(!signal.aborted)setBusy(false);}
   }
@@ -119,12 +125,14 @@ export function EditProposalDetail(props:Props) {
         </section>
         <details open><summary>Preview checks and limitations</summary><p>Executed rules: {snapshot.artifact.checks.rules.map(rule=>rule.rule_id).join(", ")}</p><p>Engine SHA-256: <code>{snapshot.artifact.checks.engine_sha256}</code></p>
           <EditChecks report={snapshot.artifact.checks.baseline} label="Baseline checks"/><EditChecks report={snapshot.artifact.checks.proposed} label="Proposed checks"/>
+          {snapshot.artifact.checks.bound_analyses?.length?<EditPreviewAnalyses analyses={snapshot.artifact.checks.bound_analyses} acknowledged={analysisAcks} disabled={busy||!canWrite||Boolean(activeGrant)} onAcknowledge={acknowledgeAnalysis}/>:null}
           <h4>Not run</h4><ul>{snapshot.artifact.checks.not_run.map(item=><li key={item.analysis}>{item.analysis}: {item.reason}</li>)}</ul><p>Post-commit checks have not run for this preview.</p>
         </details>
         <details><summary>Immutable preview fingerprints</summary><dl className="pcb-document-facts"><dt>Payload SHA-256</dt><dd>{receipt.payload_sha256}</dd><dt>Base SHA-256</dt><dd>{receipt.base_sha256}</dd><dt>Proposed SHA-256</dt><dd>{receipt.preview_sha256}</dd><dt>Checks SHA-256</dt><dd>{snapshot.artifact.checks_sha256}</dd></dl></details>
         {["draft","pending_source"].includes(receipt.status)?<fieldset disabled={busy} aria-label="Explicit edit authorization"><legend>Authorize this exact {receipt.transaction_kind==="undo"?"undo":"edit"}</legend>
+          {!analysesAcknowledged?<p>Review and acknowledge each requested calculation above before approving this preview.</p>:null}
           <label className="pcb-assistant-consent"><input type="checkbox" checked={ack} disabled={!canWrite||Boolean(activeGrant)} onChange={event=>setAck(event.target.checked)}/>I have reviewed the exact changes, checks, missing analyses and risks for this preview.</label>
-          {activeGrant?<><p role="status">Approved until {new Date(activeGrant.expires_at).toLocaleTimeString()}. Commit applies only to this preview and base revision.</p><button type="button" className="pcb-tool" disabled={!canWrite||!ack} onClick={()=>void action("commit")}>{busy?"Committing…":props.recovery?"Retry approved commit":`Commit approved ${receipt.transaction_kind==="undo"?"undo":"edit"}`}</button></>:<button type="button" className="pcb-tool" disabled={!canWrite||!ack||Boolean(props.recovery)} onClick={()=>void action("approve")}>Approve this preview</button>}
+          {activeGrant?<><p role="status">Approved until {new Date(activeGrant.expires_at).toLocaleTimeString()}. Commit applies only to this preview and base revision.</p><button type="button" className="pcb-tool" disabled={!canWrite||!ack||!analysesAcknowledged} onClick={()=>void action("commit")}>{busy?"Committing…":props.recovery?"Retry approved commit":`Commit approved ${receipt.transaction_kind==="undo"?"undo":"edit"}`}</button></>:<button type="button" className="pcb-tool" disabled={!canWrite||!ack||!analysesAcknowledged||Boolean(props.recovery)} onClick={()=>void action("approve")}>Approve this preview</button>}
           {grant&&!activeGrant?<p>The approval expired. Review and approve again.</p>:null}
           <button type="button" className="pcb-tool" onClick={()=>void action("revoke")}>Revoke approval</button><button type="button" className="pcb-tool" onClick={()=>void action("dismiss")}>Dismiss proposal</button>
           <p>Approval credentials stay in memory and are cleared when this review closes or the editor state changes. Closing during a commit does not cancel a saved transaction; use commit recovery to check its outcome.</p>

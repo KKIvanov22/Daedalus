@@ -1577,6 +1577,68 @@
       "title": "PointNmModelWire",
       "type": "object"
     },
+    "ProposalAnalysisRequestModelWire": {
+      "additionalProperties": false,
+      "properties": {
+        "analysis": {
+          "enum": [
+            "power",
+            "thermal",
+            "trace"
+          ],
+          "title": "Analysis",
+          "type": "string"
+        },
+        "scenario_id": {
+          "format": "uuid",
+          "title": "Scenario Id",
+          "type": "string"
+        },
+        "target_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "title": "Target Ids",
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "analysis",
+        "scenario_id",
+        "target_ids"
+      ],
+      "title": "ProposalAnalysisRequestModelWire",
+      "type": "object"
+    },
+    "ProposalIntent_analysis_requests_Present": {
+      "additionalProperties": false,
+      "properties": {
+        "present": {
+          "const": true,
+          "title": "Present",
+          "type": "boolean"
+        },
+        "value": {
+          "description": "Optional requested power/thermal/trace estimates using existing saved scenarios from this exact base revision and explicit canonical target UUIDs. Inputs remain user assertions; no engineering or approval authority is granted.",
+          "items": {
+            "$ref": "#/$defs/ProposalAnalysisRequestModelWire"
+          },
+          "maxItems": 16,
+          "title": "Value",
+          "type": "array"
+        }
+      },
+      "required": [
+        "present",
+        "value"
+      ],
+      "title": "ProposalIntent_analysis_requests_Present",
+      "type": "object"
+    },
     "RemoveBoardLibraryEntryModelWireOperation": {
       "additionalProperties": false,
       "properties": {
@@ -2309,6 +2371,21 @@
       "minItems": 1,
       "title": "Operations",
       "type": "array"
+    },
+    "analysis_requests": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AbsentValue"
+        },
+        {
+          "$ref": "#/$defs/ProposalIntent_analysis_requests_Present"
+        }
+      ],
+      "default": {
+        "present": false
+      },
+      "description": "Optional requested power/thermal/trace estimates using existing saved scenarios from this exact base revision and explicit canonical target UUIDs. Inputs remain user assertions; no engineering or approval authority is granted.",
+      "title": "Analysis Requests"
     }
   },
   "required": [

@@ -1,5 +1,6 @@
 import type { EditArtifact, EditCommitIdentity, EditModelSource, EditReceipt, EditTransaction } from "./assistant-proposal-contracts";
 import type { CanonicalBoard } from "./contracts";
+import { assertPreviewAnalyses } from "./assistant-proposal-analysis-integrity.ts";
 
 export async function editDigest(bytes:Uint8Array<ArrayBuffer>) {
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),item=>item.toString(16).padStart(2,"0")).join("");
@@ -53,6 +54,7 @@ export async function verifyEditArtifact(bytes:Uint8Array<ArrayBuffer>,receipt:E
   for(const report of [value.checks.baseline,value.checks.proposed]) {
     if(report?.board_id!==receipt.board_id || report.revision!==receipt.base_revision || !Array.isArray(report.violations)) throw new Error("Preview checks belong to a different board revision.");
   }
+  assertPreviewAnalyses(value.checks.bound_analyses,value.intent.analysis_requests,{boardId:receipt.board_id,revisionId:receipt.base_revision_id,revision:receipt.base_revision,baseHash:receipt.base_sha256,previewHash:receipt.preview_sha256});
   return value;
 }
 

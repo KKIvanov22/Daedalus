@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daedalus.local/schemas/edit_analysis_read/1",
+  "additionalProperties": false,
+  "properties": {
+    "proposal_id": {
+      "format": "uuid",
+      "title": "Proposal Id",
+      "type": "string"
+    },
+    "analysis_index": {
+      "maximum": 15,
+      "minimum": 0,
+      "title": "Analysis Index",
+      "type": "integer"
+    },
+    "phase": {
+      "enum": [
+        "baseline",
+        "proposed"
+      ],
+      "title": "Phase",
+      "type": "string"
+    },
+    "cursor": {
+      "anyOf": [
+        {
+          "maxLength": 2048,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Cursor"
+    },
+    "limit": {
+      "default": 5,
+      "maximum": 20,
+      "minimum": 1,
+      "title": "Limit",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "proposal_id",
+    "analysis_index",
+    "phase"
+  ],
+  "title": "GetProposalAnalysisArgs",
+  "type": "object"
+}

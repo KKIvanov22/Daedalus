@@ -5,7 +5,7 @@ from typing import Annotated
 import uuid
 
 from fastapi import HTTPException
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 from sqlalchemy.orm import undefer
 
 from server.domain.board_changes import content_hash, exact_changes
@@ -17,6 +17,7 @@ from .dcp import DcpModel
 from .proposal_artifacts import preview_checks, seal_preview, validate_undo_operation
 from .proposal_operations import Note, MAX_INTENT_BYTES
 from .spec_models import Sha256
+from .proposal_analysis_contracts import AnalysisRequests, validate_analysis_requests
 
 
 class UndoProposalRequest(DcpModel):
@@ -26,10 +27,13 @@ class UndoProposalRequest(DcpModel):
     rationale: Note
     expected_benefit: Note
     risks: Annotated[list[Note],Field(max_length=16)]
+    analysis_requests: AnalysisRequests = Field(default_factory=list)
+
+    _analysis_requests=field_validator("analysis_requests")(validate_analysis_requests)
 
     @model_validator(mode="after")
     def byte_budget(self):
-        if len(self.model_dump_json().encode("utf-8"))>MAX_INTENT_BYTES:
+        if len(self.model_dump_json(exclude_unset=True).encode("utf-8"))>MAX_INTENT_BYTES:
             raise ValueError("Undo intent exceeds 128 KiB")
         return self
 
@@ -60,14 +64,14 @@ def checked_undo(store,row,artifact,base):
 
 
 def create_undo(store,identifier,user,request):
-    request=UndoProposalRequest.model_validate(request.model_dump(mode="python",warnings=False))
+    request=UndoProposalRequest.model_validate(request.model_dump(mode="python",exclude_unset=True,warnings=False))
     source=store.owned_transaction(identifier,user)
     previews=store.previews
     board=previews.board(source.board_id,user,lock=True)
     # Re-read scope after the same owner/project/board locks used by admission.
     source,journal=source_journal(store,identifier,user)
     digest=content_hash({"kind":"undo","source_transaction_id":str(identifier),"project_id":str(board.project_id),
-        "board_id":str(board.board_id),"request":request.model_dump(mode="json")})
+        "board_id":str(board.board_id),"request":request.model_dump(mode="json",exclude_unset=True)})
 
     def build(proposal_id):
         if source.project_id!=board.project_id or request.expected_revision_id!=source.committed_revision_id or request.inverse_sha256!=source.inverse_sha256:
@@ -77,13 +81,15 @@ def create_undo(store,identifier,user,request):
         preview=replace(restored,revision=base.revision)
         report,_=evaluate_editor_board(preview)
         before,after=to_payload(base),to_payload(preview)
-        checks=preview_checks(baseline,report)
+        from .proposal_analysis_store import preview_analyses
+        analyses=preview_analyses(store.db,board.board_id,user,request.expected_revision_id,base,preview,request.analysis_requests)
+        checks=preview_checks(baseline,report,analyses)
         operations=[{"operation_id":str(uuid.uuid4()),"operation_version":1,"type":"apply_inverse","payload":journal.model_dump(mode="json")}]
         payload={"schema":"edit_proposal/1","transaction_kind":"undo","source_transaction_id":str(identifier),"source_inverse_sha256":source.inverse_sha256,
             "proposal_id":str(proposal_id),"owner_user_id":str(user),"project_id":str(board.project_id),"board_id":str(board.board_id),
             "base_revision_id":str(request.expected_revision_id),"base_revision":base.revision,"request_sha256":digest,
             "base_sha256":content_hash(before),"preview_sha256":content_hash(after),
-            "intent":request.model_dump(mode="json",include={"rationale","expected_benefit","risks"}),"prepared_operations":operations,
+            "intent":request.model_dump(mode="json",exclude_unset=True,include={"rationale","expected_benefit","risks","analysis_requests"}),"prepared_operations":operations,
             "preview":after,"changes":exact_changes(before,after),"checks":checks,"checks_sha256":content_hash(checks)}
         return seal_preview(payload,1)
 

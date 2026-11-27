@@ -23,7 +23,7 @@ TOOLSETS = {
     "checks": ("run_erc", "run_drc"),
     "catalog": ("get_component_specs", "search_component_catalog", "get_component_spec_detail"),
     "catalog_compare": ("compare_component_specs", "get_component_spec_detail"),
-    "edits": ("list_edit_targets","get_edit_target","select_edit_operations"),
+    "edits": ("list_edit_targets","get_edit_target","select_edit_operations","get_proposal_analysis"),
 }
 SELECTOR_DESCRIPTION = (
     "Switch the tool schemas for the next step; call this alone. Replaces the current set, keeping earlier evidence. "

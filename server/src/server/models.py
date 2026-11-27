@@ -666,6 +666,7 @@ class AssistantEditApproval(Base):
         Index("uq_edit_approval_live_proposal", "proposal_id", unique=True, postgresql_where=text("closed_at IS NULL")),
         CheckConstraint("expires_at > created_at AND expires_at <= created_at + interval '1 hour' AND receipt_expires_at >= expires_at", name="ck_edit_approval_expiry"),
         CheckConstraint("(closed_at IS NULL AND closed_reason IS NULL AND token_digest IS NOT NULL AND token_digest ~ '^[0-9a-f]{64}$') OR (closed_at IS NOT NULL AND closed_reason IS NOT NULL AND token_digest IS NULL AND closed_reason IN ('consumed','replaced','revoked','dismissed','expired','logout'))", name="ck_edit_approval_state"),
+        CheckConstraint("jsonb_typeof(analysis_acknowledgements)='array' AND jsonb_array_length(analysis_acknowledgements)<=16",name="ck_edit_approval_analysis_acknowledgements"),
     )
     approval_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     owner_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False)
@@ -677,6 +678,7 @@ class AssistantEditApproval(Base):
     payload_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     checks_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     inverse_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    analysis_acknowledgements: Mapped[list] = mapped_column(JSONB,nullable=False,default=list,server_default=text("'[]'::jsonb"))
     token_digest: Mapped[str | None] = mapped_column(String(64), nullable=True, deferred=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

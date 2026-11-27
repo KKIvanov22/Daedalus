@@ -63,12 +63,16 @@ class PreviewArtifact:
     change_count: int
 
 
-def preview_checks(base_report, preview_report):
-    return {"phase":"preview", "engine":"canonical_editor/1", "engine_sha256":validation_engine_fingerprint(),
+def preview_checks(base_report, preview_report,analyses=None):
+    value={"phase":"preview", "engine":"canonical_editor/1", "engine_sha256":validation_engine_fingerprint(),
             "rules":[{"rule_id":rule.rule_id,"category":rule.category.value} for rule in DEFAULT_RULES],
             "baseline":to_payload(base_report), "proposed":to_payload(preview_report),
             "not_run":[{"analysis":name,"reason":"No bound analysis scenario was executed"} for name in ("spice","thermal")],
             "post_commit":"not_run"}
+    if analyses:
+        value["bound_analyses"]=[item.model_dump(mode="json") for item in analyses]
+        value["not_run"][1]["reason"]="No spatial/transient thermal solve; requested scenario estimates are recorded separately"
+    return value
 
 
 def request_hash(request: CreateProposalRequest, *, project_id: uuid.UUID, board_id: uuid.UUID) -> str:
@@ -97,7 +101,11 @@ def build_preview(service, board, owner_user_id: uuid.UUID, proposal_id: uuid.UU
     intent = ProposalIntent.model_validate(request.model_dump(mode="python", exclude_unset=True, exclude={"client_request_id", "expected_revision_id"}))
     base_hash, preview_hash = content_hash(before), content_hash(after)
     request_digest = request_hash(request, project_id=board.project_id, board_id=board.board_id)
-    checks=preview_checks(base_report,preview_report)
+    analyses=[]
+    if request.analysis_requests:
+        from .proposal_analysis_store import preview_analyses
+        analyses=preview_analyses(service.db,board.board_id,owner_user_id,request.expected_revision_id,base,preview,request.analysis_requests)
+    checks=preview_checks(base_report,preview_report,analyses)
     payload = {"schema": "edit_proposal/1", "proposal_id": str(proposal_id),
                "owner_user_id": str(owner_user_id), "project_id": str(board.project_id), "board_id": str(board.board_id),
                "base_revision_id": str(request.expected_revision_id), "base_revision": before["revision"],

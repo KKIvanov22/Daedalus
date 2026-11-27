@@ -13,6 +13,8 @@ from server.assistant.proposal_wire import proposal_wire_contract
 from server.assistant.proposal_operations import OPERATION_PAYLOADS
 from server.assistant.proposal_sources import ModelDraftSource
 from server.assistant.proposal_tools import SelectEditOperationsArgs
+from server.assistant.proposal_tools import GetProposalAnalysisArgs
+from server.assistant.proposal_analysis_contracts import ProposalAnalysisRequest, PreviewAnalysis, PostCommitAnalysis, ScenarioReference
 
 
 def main():
@@ -22,6 +24,7 @@ def main():
     schemas.append(("edit_proposal_model_intent",proposal_wire_contract(list(OPERATION_PAYLOADS)).model.model_json_schema()))
     schemas.append(("edit_model_source",ModelDraftSource.model_json_schema()))
     schemas.append(("edit_operation_selection",SelectEditOperationsArgs.model_json_schema()))
+    schemas.extend((name,model.model_json_schema()) for name,model in [("edit_analysis_request",ProposalAnalysisRequest),("edit_analysis_preview",PreviewAnalysis),("edit_analysis_post_commit",PostCommitAnalysis),("edit_analysis_source",ScenarioReference),("edit_analysis_read",GetProposalAnalysisArgs)])
     for name,schema in schemas:
         value={"$schema":"https://json-schema.org/draft/2020-12/schema","$id":f"https://daedalus.local/schemas/{name}/1",**schema}
         (root/(name+".schema.json")).write_text(json.dumps(value,ensure_ascii=True,indent=2)+"\n",encoding="utf-8")

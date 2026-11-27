@@ -72,16 +72,21 @@ def _required_field(info,annotation=None):
 
 @lru_cache(maxsize=128)
 def _model(source):
-    fields={}
-    for name,info in source.model_fields.items():
-        if info.is_required():fields[name]=_required_field(info)
-        else:
-            present=create_model(source.__name__+"_"+name+"_Present",__base__=DcpModel,
-                present=(Annotated[Literal[True],BeforeValidator(_presence_boolean)],...),value=_required_field(info))
-            fields[name]=(Union[AbsentValue,present],Field(description=info.description))
+    fields={name:_wire_field(source,name,info) for name,info in source.model_fields.items()}
     # Source model-level validators run after decoding. Applying their JSON
     # Schema conditions to presence wrappers would change their meaning.
     return create_model(source.__name__+"ModelWire",__base__=DcpModel,**fields)
+
+
+def _wire_field(source,name,info,*,root=False):
+    if info.is_required():return _required_field(info)
+    present=create_model(source.__name__+"_"+name+"_Present",__base__=DcpModel,
+        present=(Annotated[Literal[True],BeforeValidator(_presence_boolean)],...),value=_required_field(info))
+    # Optional top-level intent extensions remain readable when older stored
+    # calls omit them. Provider declarations still require every property via
+    # strict_schema; newly encoded calls always carry explicit presence.
+    default=AbsentValue(present=False) if root else PydanticUndefined
+    return Union[AbsentValue,present],Field(default=default,description=info.description)
 
 
 def _convert_value(annotation,value,*,encode):
@@ -141,7 +146,10 @@ class ProposalWireContract:
         wire=self.model.model_validate(raw)
         decoded={}
         for name,info in ProposalIntent.model_fields.items():
-            if name=="operations":
+            if not info.is_required():
+                item=getattr(wire,name)
+                if item.present:decoded[name]=_convert_value(info.annotation,item.value,encode=False)
+            elif name=="operations":
                 decoded[name]=[{"type":item.type,"payload":_convert_model(OPERATION_PAYLOADS[item.type],item.payload,encode=False)} for item in wire.operations]
             else:decoded[name]=_convert_value(info.annotation,getattr(wire,name),encode=False)
         return ProposalIntent.model_validate(decoded)
@@ -151,7 +159,9 @@ class ProposalWireContract:
         raw=intent.model_dump(mode="python",exclude_unset=True)
         wire={}
         for name,info in ProposalIntent.model_fields.items():
-            if name=="operations":
+            if not info.is_required():
+                wire[name]={"present":True,"value":_convert_value(info.annotation,raw[name],encode=True)} if name in raw else {"present":False}
+            elif name=="operations":
                 if any(item["type"] not in self.operations for item in raw[name]):raise ValueError("Operation is outside the selected contract")
                 wire[name]=[{"type":item["type"],"payload":_convert_model(OPERATION_PAYLOADS[item["type"]],item["payload"],encode=True)} for item in raw[name]]
             else:wire[name]=_convert_value(info.annotation,raw[name],encode=True)
@@ -167,7 +177,7 @@ def _contract(names):
         operations.append(create_model("".join(word.title() for word in name.split("_"))+"ModelWireOperation",__base__=DcpModel,
             type=(Literal[name],...),payload=(_model(OPERATION_PAYLOADS[name]),...)))
     item=operations[0] if len(operations)==1 else Annotated[Union[tuple(operations)],Field(discriminator="type")]
-    fields={name:_required_field(info,list[item] if name=="operations" else None) for name,info in ProposalIntent.model_fields.items()}
+    fields={name:_required_field(info,list[item]) if name=="operations" else _wire_field(ProposalIntent,name,info,root=True) for name,info in ProposalIntent.model_fields.items()}
     suffix=hashlib.sha256("\n".join(names).encode()).hexdigest()[:16]
     return ProposalWireContract(names,create_model("ProposalModelWire"+suffix,__base__=DcpModel,**fields))
 

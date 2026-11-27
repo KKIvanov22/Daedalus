@@ -131,6 +131,7 @@
 .pcb-analysis-table th,.pcb-analysis-table td { border:1px solid #49685b; padding:.65rem; text-align:left; vertical-align:top; }
 .pcb-analysis-table th { background:#1a3025; font-weight:600; }
 .pcb-analysis-table td { max-width:30rem; overflow-wrap:anywhere; }
+.pcb-edit-calculation-table td { white-space:nowrap; overflow-wrap:normal; font-variant-numeric:tabular-nums; }
 .pcb-analysis-table .pcb-tool { margin:.15rem; }
 .pcb-analysis-table dl,.pcb-analysis-statistics { margin:0; }
 .pcb-analysis-table dl>div { display:flex; flex-wrap:wrap; gap:.5rem; }

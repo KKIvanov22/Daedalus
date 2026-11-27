@@ -22,6 +22,8 @@ from server.domain.validation import ValidationCategory, ValidationReport
 from .dcp import DcpModel
 from .spec_models import Sha256
 from typing import Literal
+from .proposal_analysis_contracts import PostCommitAnalysis, PreviewAnalysis, validate_analysis_requests
+from .proposal_analysis_engine import analysis_engine_fingerprint
 
 
 class CheckedRule(DcpModel):
@@ -48,6 +50,7 @@ class PostCheckArtifact(DcpModel):
     report: ValidationReport
     is_valid: StrictBool
     not_run: Annotated[list[AnalysisNotRun],Field(min_length=2,max_length=2)]
+    bound_analyses: Annotated[list[PostCommitAnalysis],Field(max_length=16)] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def exact_report_binding(self):
@@ -55,6 +58,10 @@ class PostCheckArtifact(DcpModel):
             raise ValueError("Post-check report/result binding differs")
         if {item.analysis for item in self.not_run}!={"spice","thermal"}:
             raise ValueError("Missing explicit unexecuted analysis")
+        validate_analysis_requests([value.request for value in self.bound_analyses])
+        for value in self.bound_analyses:
+            if value.source.board_id!=self.board_id or value.source.source_revision+1!=self.revision or value.evaluation.board_sha256!=self.board_sha256:
+                raise ValueError("Bound analysis belongs to another committed snapshot")
         return self
 
 
@@ -103,7 +110,24 @@ def claim(db,policy,identifier=None):
         audit=transaction.audit_json.encode("utf-8")
         if len(audit)!=transaction.audit_bytes or hashlib.sha256(audit).hexdigest()!=transaction.audit_sha256:
             return {**task,"source_error":"audit_integrity"}
-        expected=json.loads(audit)["preview_checks"]["engine_sha256"]
+        evidence=json.loads(audit)
+        expected=evidence["preview_checks"]["engine_sha256"]
+        requests=validate_analysis_requests(evidence["intent"].get("analysis_requests",[]))
+        bound=[PreviewAnalysis.model_validate(value) for value in evidence["preview_checks"].get("bound_analyses",[])]
+        if [value.request for value in bound]!=requests:raise ValueError("Approved analysis requests differ")
+        if requests:
+            from .proposal_analysis_store import load_analysis_sources
+            sources=load_analysis_sources(db,transaction.board_id,transaction.owner_user_id,transaction.base_revision_id,requests)
+            indexed={value.reference.scenario_id:value for value in sources}
+            engines=set()
+            for value in bound:
+                if (value.source!=indexed[value.request.scenario_id].reference or value.baseline.board_sha256!=evidence["base_sha256"]
+                    or value.proposed.board_sha256!=evidence["preview_sha256"] or value.source.source_revision+1!=transaction.committed_revision):
+                    raise ValueError("Approved scenario/snapshot binding differs")
+                engines.update((value.baseline.engine_sha256,value.proposed.engine_sha256))
+            if len(engines)!=1:raise ValueError("Approved analysis engines differ")
+            task.update(analysis_requests=[value.model_dump(mode="json") for value in requests],analysis_sources=[value.model_dump(mode="json") for value in sources],expected_analysis_engine_sha256=next(iter(engines)))
+    except HTTPException:return {**task,"source_error":"analysis_source_unavailable"}
     except (ValueError,KeyError,TypeError):return {**task,"source_error":"audit_integrity"}
     task.update(committed_sha256=transaction.committed_sha256,expected_engine_sha256=expected,board=revision.canonical_payload)
     return task
@@ -112,6 +136,7 @@ def claim(db,policy,identifier=None):
 def run_child(task,policy):
     if task.get("source_error"):raise CheckFailure(task["source_error"],True)
     if task["expected_engine_sha256"]!=validation_engine_fingerprint():raise CheckFailure("engine_changed",True)
+    if task.get("analysis_requests") and task.get("expected_analysis_engine_sha256")!=analysis_engine_fingerprint():raise CheckFailure("analysis_engine_changed",True)
     payload={key:value for key,value in task.items() if key not in {"lease_token","attempts"}}
     raw=canonical_json(payload).encode("utf-8")
     if len(raw)>32*1024*1024:raise CheckFailure("input_limit",True)
@@ -132,7 +157,13 @@ def run_child(task,policy):
         if not target.is_file() or target.stat().st_size>16*1024*1024:raise CheckFailure("output_limit")
         result=target.read_text(encoding="utf-8")
     try:
-        PostCheckArtifact.model_validate_json(result)
+        artifact=PostCheckArtifact.model_validate_json(result)
+        requests=validate_analysis_requests(task.get("analysis_requests",[]))
+        sources={value["reference"]["scenario_id"]:value["reference"] for value in task.get("analysis_sources",[])}
+        if [value.request for value in artifact.bound_analyses]!=requests:raise ValueError("Post-commit analysis requests differ")
+        for item in artifact.bound_analyses:
+            if item.source.model_dump(mode="json")!=sources[str(item.request.scenario_id)] or item.evaluation.engine_sha256!=task["expected_analysis_engine_sha256"]:
+                raise ValueError("Post-commit analysis source/engine differs")
         value=json.loads(result)
         if value["schema"]!="edit_post_checks/1" or value["phase"]!="post_commit" or value["transaction_id"]!=task["transaction_id"] or value["revision_id"]!=task["revision_id"] or value["board_sha256"]!=task["committed_sha256"] or value["engine_sha256"]!=task["expected_engine_sha256"] or value["report"]["revision"]!=task["board"]["revision"] or value["report"]["board_id"]!=task["board"]["id"]:
             raise ValueError()

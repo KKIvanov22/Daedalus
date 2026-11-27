@@ -17,14 +17,14 @@ from .reads import CursorCodec, ReadRequest, ReadTools
 from .analysis_tools import ANALYSIS_TOOLS
 from .catalog_tools import CATALOG_TOOLS
 from .edit_targets import ListEditTargetsArgs, GetEditTargetArgs
-from .proposal_tools import SelectEditOperationsArgs, SELECT_OPERATIONS_DESCRIPTION, PROPOSE_EDIT_DESCRIPTION
+from .proposal_tools import GetProposalAnalysisArgs, SelectEditOperationsArgs, SELECT_OPERATIONS_DESCRIPTION, PROPOSE_EDIT_DESCRIPTION
 from .proposal_wire import proposal_wire_contract
 from .proposal_store import ProposalReceipt
 from .scenario_details import ScenarioSection
 from .toolsets import SelectToolsetArgs, SELECTOR_DESCRIPTION, tool_names
 
 
-PROMPT_VERSION = "dcp-engineering-v11"
+PROMPT_VERSION = "dcp-engineering-v12"
 INSTRUCTIONS = """You are Daedalus, an engineering assistant in a PCB editor.
 Use only the pinned board and revision. Begin with the supplied scoped DCP context;
 fetch exact facts with tools. Never infer connectivity from proximity or labels.
@@ -107,6 +107,13 @@ returned proposal_id or a show_proposal action in finish_answer. Only drafts fro
 this actual turn may be referenced. Failed, abandoned or cancelled turns cannot
 authorize drafts. The owner must review and explicitly approve and commit in the
 editor. You have no approval, commit or undo tool. Do not claim those actions ran.
+When the user requests power/thermal/trace estimates for an edit, select existing
+saved scenarios from this exact base revision and explicit target UUIDs in
+analysis_requests. Never create operating assumptions through proposal arguments.
+Read actual paired results with get_proposal_analysis before claiming a numerical
+benefit. Follow all signed pages and distinguish hypothetical proposed values from
+saved results. Unchanged scenario inputs do not verify their applicability after
+a physical/electrical edit, and scenario thresholds are never verified ratings.
 """
 
 
@@ -173,6 +180,7 @@ class TraceAnalysisArgs(DcpModel):
 TOOL_MODELS = {
     "select_toolset": (SelectToolsetArgs, SELECTOR_DESCRIPTION),
     "select_edit_operations": (SelectEditOperationsArgs, SELECT_OPERATIONS_DESCRIPTION),
+    "get_proposal_analysis": (GetProposalAnalysisArgs,"Read byte-bounded actual power/thermal/trace calculation outcomes for one requested analysis index on an immutable draft created by this admitted turn. Select baseline or hypothetical proposed phase; follow signed next_cursor without skipping targets. The source scenario and snapshot/engine hashes are explicit. These estimates apply unchanged unverified user inputs, not verified ratings or a saved edit. Missing/inapplicable inputs are never a pass. No other turn's drafts or approval credentials are exposed."),
     "list_edit_targets": (ListEditTargetsArgs,"Discover exact saved canonical target IDs in a selected collection. Query is a case-insensitive literal substring over UUID/source labels. Label fragments explicitly report completeness and are not copied full values. Follow owned signed next_cursor; pages contain at most 50 identities and no geometry or engineering claims. This is read-only."),
     "get_edit_target": (GetEditTargetArgs,"Read exact canonical fields of one saved UUID in its actual collection. Empty fields discovers names without field values. Otherwise read a lossless canonical_fields_json/1 section; dimensions ending _nm and geometry coordinates are integer nanometres, angles are degrees, other fields retain named units and unverified source text. Follow signed cursors, concatenate content_fragment by offset and parse only the complete section. No wildcards, inferred defaults, whole-board collection dumps, mutations or approval. Board-field hash excludes collections."),
     "get_board_overview": (EmptyArgs, "Read inventory and geometry conventions for the pinned revision."),
@@ -260,6 +268,7 @@ class Orchestrator:
         self.analyses = analyses
         self.catalog = catalog
         self.drafts = drafts
+        self.cursors = cursors
 
     async def run(self, *, request_id, session_id, text, selected, viewport_um, history, check, record, progress):
         context = self.projection.context(request_id=request_id, session_id=session_id, text=text, selected=selected, viewport_um=viewport_um)
@@ -355,6 +364,9 @@ class Orchestrator:
                         elif call.name == "propose_edit":
                             if self.drafts is None:raise TurnError("proposal_tools_unavailable")
                             result=await self.drafts.execute(call,selected_operations,check=check)
+                        elif call.name == "get_proposal_analysis":
+                            if self.drafts is None:raise TurnError("proposal_tools_unavailable")
+                            result=await self.drafts.analysis(args,call_id=call.id,check=check,cursors=self.cursors,max_bytes=self.budget.max_tool_bytes)
                         elif call.name in CATALOG_TOOLS:
                             if self.catalog is None:
                                 raise TurnError("catalog_tools_unavailable")

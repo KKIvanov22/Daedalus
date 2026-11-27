@@ -140,6 +140,11 @@ def power_estimate(value: PowerInput) -> dict:
 
 def analyze_components(board: Board, scenario: ScenarioInput, targets: list[str], *, thermal=False) -> dict:
     validate_targets(board, scenario)
+    return _analyze_components_validated(board,scenario,targets,thermal=thermal)
+
+
+def _analyze_components_validated(board: Board, scenario: ScenarioInput, targets: list[str], *, thermal=False) -> dict:
+    """Internal batch path; the caller validates the whole scenario once."""
     components = {str(row.id): row for row in board.components}
     points = {str(row.component_id): row for row in scenario.components}
     if not targets or len(targets) > 200 or len(set(targets)) != len(targets):
@@ -180,6 +185,11 @@ def analyze_components(board: Board, scenario: ScenarioInput, targets: list[str]
 
 def analyze_trace(board: Board, scenario: ScenarioInput, target: str) -> dict:
     validate_targets(board, scenario)
+    return _analyze_trace_validated(board,scenario,target)
+
+
+def _analyze_trace_validated(board: Board, scenario: ScenarioInput, target: str) -> dict:
+    """Internal batch path; the caller validates the whole scenario once."""
     trace = next((row for row in board.traces if str(row.id) == target), None)
     if trace is None:
         raise ValueError("Trace does not belong to the pinned board")

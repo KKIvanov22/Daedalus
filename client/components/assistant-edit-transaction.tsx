@@ -5,6 +5,9 @@ import { editApi } from "@/lib/assistant-proposal-api";
 import { editDigest } from "@/lib/assistant-proposal-integrity";
 import type { EditPostChecks, EditReceipt, EditTransaction } from "@/lib/assistant-proposal-contracts";
 import { EditChecks } from "./assistant-edit-checks";
+import { EditPostCommitAnalyses } from "./assistant-edit-analyses";
+import { EditAnalysisPicker } from "./assistant-edit-analysis-picker";
+import type { EditAnalysisRequest } from "@/lib/assistant-proposal-analysis-contracts";
 import type { EditEditorState } from "./assistant-edit-library";
 
 const message=(cause:unknown)=>cause instanceof Error?cause.message:"Unable to inspect the saved transaction.";
@@ -17,6 +20,7 @@ export const EditTransactionView=memo(function EditTransactionView(props:EditEdi
   const [tx,setTx]=useState<EditTransaction|null>(null),[checks,setChecks]=useState<EditPostChecks|null>(null);
   const [refresh,setRefresh]=useState(0),[error,setError]=useState(""),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false);
   const [rationale,setRationale]=useState(""),[benefit,setBenefit]=useState(""),[risks,setRisks]=useState(""),[fresh,setFresh]=useState(false);
+  const [analysisRequests,setAnalysisRequests]=useState<EditAnalysisRequest[]>([]);
   const lifetime=useRef<AbortController|null>(null);
   useEffect(()=>{
     const controller=new AbortController();lifetime.current=controller;
@@ -49,7 +53,7 @@ export const EditTransactionView=memo(function EditTransactionView(props:EditEdi
     if(!tx||!signal||busy||!tx.is_current||props.revisionId!==tx.committed_revision_id||props.dirty||props.saving||props.disabled)return;
     setBusy(true);setError("");setNotice("");
     try {
-      const input={rationale:rationale.trim().normalize("NFC"),expected_benefit:benefit.trim().normalize("NFC"),risks:risks.split(/\r?\n/).map(value=>value.trim().normalize("NFC")).filter(Boolean)};
+      const input={rationale:rationale.trim().normalize("NFC"),expected_benefit:benefit.trim().normalize("NFC"),risks:risks.split(/\r?\n/).map(value=>value.trim().normalize("NFC")).filter(Boolean),...(analysisRequests.length?{analysis_requests:analysisRequests}:{})};
       if(!input.rationale||!input.expected_benefit||input.risks.length>16)throw new Error("Supply a rationale, expected benefit and at most 16 risk lines.");
       const digest=await editDigest(new TextEncoder().encode(JSON.stringify(input)));
       signal.throwIfAborted();
@@ -71,7 +75,7 @@ export const EditTransactionView=memo(function EditTransactionView(props:EditEdi
     {!tx?<p role="status">Loading transaction…</p>:<>
       <dl className="pcb-document-facts"><dt>Transaction</dt><dd>{tx.transaction_id}</dd><dt>Saved revision</dt><dd>{tx.committed_revision} · {tx.committed_revision_id}</dd><dt>Type</dt><dd>{tx.transaction_kind}</dd>{tx.source_transaction_id?<><dt>Reverses transaction</dt><dd>{tx.source_transaction_id}</dd></>:null}<dt>Current board head</dt><dd>{tx.is_current?"Yes":"No — a later revision exists"}</dd><dt>Post-commit checks</dt><dd>{tx.post_checks.status} · {tx.post_checks.attempts} attempts{tx.post_checks.error_code?` · ${tx.post_checks.error_code}`:""}</dd></dl>
       {tx.post_checks.status==="failed"?<p className="pcb-assistant-error">Post-commit checks failed to complete. This transaction has no completed post-check result. The committed revision remains in history.</p>:null}
-      {checks?<details open><summary>Actual checks on committed revision {tx.committed_revision}</summary><EditChecks report={checks.report} label="Post-commit checks"/><p>Validation engine SHA-256: {checks.engine_sha256}</p><ul>{checks.not_run.map(item=><li key={item.analysis}>{item.analysis} not run: {item.reason}</li>)}</ul></details>:null}
+      {checks?<details open><summary>Actual checks on committed revision {tx.committed_revision}</summary><EditChecks report={checks.report} label="Post-commit checks"/>{checks.bound_analyses?.length?<EditPostCommitAnalyses analyses={checks.bound_analyses}/>:null}<p>Validation engine SHA-256: {checks.engine_sha256}</p><ul>{checks.not_run.map(item=><li key={item.analysis}>{item.analysis} not run: {item.reason}</li>)}</ul></details>:null}
       <button type="button" className="pcb-tool" disabled={busy} onClick={()=>void audit()}>Download transaction audit</button>
       <details><summary>Review an undo</summary><p>Undo restores this transaction’s exact preimage in a new revision. It requires its own inspected preview and explicit approval. Any later saved edit prevents this undo.</p>
         {!canUndo?<p className="pcb-assistant-notice">Undo is available only at this exact committed revision with a clean editor. Refresh or resolve local edits first. A later revision cannot be silently rebased.</p>:null}
@@ -79,6 +83,7 @@ export const EditTransactionView=memo(function EditTransactionView(props:EditEdi
           <label className="field">Undo rationale<textarea value={rationale} maxLength={4000} required onChange={event=>setRationale(event.target.value)}/></label>
           <label className="field">Expected benefit of undo<textarea value={benefit} maxLength={4000} required onChange={event=>setBenefit(event.target.value)}/></label>
           <label className="field">Undo risks, one per line<textarea value={risks} maxLength={64016} onChange={event=>setRisks(event.target.value)}/></label>
+          <EditAnalysisPicker boardId={props.boardId} revision={props.revision} disabled={busy||!canUndo} value={analysisRequests} onChange={setAnalysisRequests}/>
           <button type="submit" className="pcb-tool">Create undo preview</button>{fresh?<button type="button" className="pcb-tool" onClick={()=>void undo(undefined,true)}>Create fresh undo preview</button>:null}
         </fieldset></form>
       </details>

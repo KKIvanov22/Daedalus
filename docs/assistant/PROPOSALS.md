@@ -52,7 +52,7 @@ In `edits`, the model calls `select_edit_operations` alone with registered opera
 
 The orchestrator verifies successful receipt/source scope before recording it as evidence. Final proposal IDs and show-proposal actions must refer to actual successful drafts from this turn and cite their exact call IDs. Historical, invented, failed, uncited and foreign-scope proposals are refused. Malformed provider call IDs are rejected before trace insertion. No model declaration exposes approval, commit or undo. The editor accepts primary proposal IDs and show-proposal references, deduplicates them and opens the exact saved review.
 
-The transport remains provider-independent. Gemini receives JSON Schema through its [documented function parameter contract](https://aistudio.google.com/api-reference/caching#FunctionDeclaration); the canonical closed server validation remains authoritative. Prompt version `dcp-engineering-v11` describes draft-only authority and exact preimage/presence semantics.
+The transport remains provider-independent. Gemini receives JSON Schema through its [documented function parameter contract](https://aistudio.google.com/api-reference/caching#FunctionDeclaration); the canonical closed server validation remains authoritative. Prompt version `dcp-engineering-v12` describes draft-only authority and exact preimage/presence semantics.
 
 Run `tools/verify_assistant_proposals.py --browser` from the server environment for real configured-provider single and mixed drafts, exact requested materialized previews, unchanged saved board state, persisted source/call binding and the actual answer-to-review/commit/undo browser gate. It never injects a model answer, changes provider/model configuration or raises budgets. A provider error leaves this acceptance gate failed/open, with message IDs and sanitized error codes for diagnosis.
 
@@ -70,7 +70,7 @@ Unavailable unpublished bodies are denied immediately by effective source checks
 
 The editor shows source provenance, permits pending-source inspection while disabling authorization, and rechecks active source receipts without overlapping requests. Loss of authority drops preview geometry, exact values and in-memory grants. A delivery generation prevents a genuine delayed artifact response from restoring revoked content. Artifact verification checks the exact immutable origin against its receipt. No source data or credential is added to local recovery storage.
 
-From `server`, `.venv/Scripts/python.exe tools/verify_model_drafts.py --browser` exercises actual PostgreSQL rollback/deferred guards, once-only concurrency, consent fencing, cleanup, audit recovery and production editor review/commit/undo. Explicit controlled running records are labeled `verification/no_inference`; the CLI-only runtime fixture helper builds browser artifacts with the deployed validation engine and accepts only those QA records. It exposes no HTTP route or model authority. These tests do not substitute for the remaining configured-provider tool-loop gate or requested scenario bindings.
+From `server`, `.venv/Scripts/python.exe tools/verify_model_drafts.py --browser` exercises actual PostgreSQL rollback/deferred guards, once-only concurrency, consent fencing, cleanup, audit recovery and production editor review/commit/undo. Explicit controlled running records are labeled `verification/no_inference`; the CLI-only runtime fixture helper builds browser artifacts with the deployed validation engine and accepts only those QA records. It exposes no HTTP route or model authority. These tests do not substitute for the remaining configured-provider tool-loop gate or the separate requested-calculation workflow.
 
 
 ## Durable owned previews
@@ -141,11 +141,25 @@ Committed inspection polls actual saved-revision post-check work and distinguish
 
 ## Remaining implementation
 
-- Bind requested analysis/scenario evidence to previews and results; preserve explicit missing prerequisites.
+- Complete proposal-bound SPICE jobs and their preview/post-commit evidence, preserving explicit missing prerequisites and independent execution.
 - Pass configured-provider single and mixed proposal creation, citation/navigation, cancellation and explicit review/commit/undo gates under unchanged budgets.
 - Complete adversarial lifecycle/resource gates and the A10–A12 completion audit.
 
-Owned API drafts, admitted-worker model draft integration, source lifecycle enforcement and editor approval/commit/undo are implemented. Successful real-provider proposal acceptance, requested solver/scenario bindings and broader resource/security/deployment gates remain open.
+Owned API drafts, admitted-worker model draft integration, source lifecycle enforcement and editor approval/commit/undo are implemented. Exact saved-scenario power, thermal point and trace conductor bindings are implemented below. Successful real-provider proposal acceptance, proposal-bound SPICE evaluations and broader resource/security/deployment gates remain open.
+
+## Requested scenario calculations
+
+An intent may include up to sixteen `analysis_requests`. Each selects power, thermal point or trace conductor calculation, one immutable scenario saved for the exact owned base revision, and up to twenty distinct canonical target UUIDs. Duplicate cases are refused. Scenario inputs remain user supplied and unverified. Earlier inputs require the existing explicit scenario comparison and reuse workflow before they can bind a new preview or protected undo. No operating values, applicability, device ratings, copper properties or thermal improvements are inferred.
+
+The retained preview contains paired baseline/proposed calculations with exact snapshot, source-input and engine hashes. Each case carries its own evidence hash, applicability-change metadata, limitations, missing inputs and explicit inapplicable outcomes. Moving a component with unchanged power and theta-JA assumptions leaves its calculated temperature unchanged. A scenario temperature threshold remains distinct from a verified device rating. Trace resistance uses the actual saved conductor geometry; signed current produces signed voltage drop. Safe-current capacity, impedance and spatial/transient thermal solutions remain explicitly unevaluated.
+
+Approval recomputes all requested cases and requires an ordered acknowledgement of every exact case hash, in addition to the existing global risk acknowledgement. The editor requires a separate review checkbox for each case. Migration `20261126_0034` binds these acknowledgements into immutable grants and committed audits, including database triggers that reject missing acknowledgements or a rewritten audit. Legacy requests without calculations retain empty acknowledgements. New optional wire extensions accept omission in retained older calls; newly published provider grammars still require their explicit closed presence wrappers.
+
+The post-check worker reads the approved immutable sources, verifies their source and engine bindings, and calculates again in its credential-free bounded child from the actual committed snapshot. It never copies hypothetical preview results into saved-revision evidence. Selected source inputs have an aggregate 8 MiB bound within the existing child input/resource limits. Child failures, unavailable sources and engine changes remain explicit failures. Calculations and their source assumptions remain in the independent committed audit after the source conversation is erased.
+
+The admitted model may read only its own turn's retained requested calculations through `get_proposal_analysis`: bounded whole-target pages, signed owner/board/revision/message/proposal/payload/phase cursors and explicit incompleteness. A calculation read does not approve, commit or undo. The normal durable tool trace preserves the actual read. Prompt version 12 explains these distinctions. Protected undo offers optional selection from exact-current saved scenario inputs and repeats the same case review, approval and fresh post-commit evaluation.
+
+Run `.venv/Scripts/python.exe tools/verify_proposal_analyses.py --browser` from `server` for the actual API/PostgreSQL/worker/editor workflow. It checks paired values, missing inputs, signed conductor results, foreign-owner and cross-turn refusal, byte/cursor limits, database acknowledgement/immutability guards, coherent engine substitution refusal, rollback of an otherwise-valid audit fault, fresh child results, explicit scenario reuse and independently approved exact undo. Controlled source fixtures are labelled `verification/no_inference`; this gate makes no claim of successful provider generation or proposal-bound SPICE execution.
 
 ## Verification
 
