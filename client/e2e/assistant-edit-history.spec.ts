@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { EDIT_PROPOSAL_RISK_ACKNOWLEDGEMENT as ack } from "../lib/assistant-proposal-contracts";
 
 const configured=process.env.PCB_E2E_EDIT_HISTORY;
 const fixture=configured?JSON.parse(configured) as {email:string;password:string;project_id:string;board_id:string;transaction_id:string;original_width_nm:number;recovery:{owner_user_id:string;board_id:string;[key:string]:string}}:null;
@@ -24,7 +25,6 @@ test("retained transaction history supports inspection and explicitly approved u
   await transaction.getByLabel("Undo rationale",{exact:true}).fill("Reverse this retained historical transaction");
   await transaction.getByLabel("Expected benefit of undo",{exact:true}).fill("Restore the prior exact trace rule");
   await transaction.getByRole("button",{name:"Create undo preview",exact:true}).click();
-  const ack="I have reviewed the exact changes, checks, missing analyses and risks for this preview.";
   await dialog.getByRole("checkbox",{name:ack,exact:true}).check();await dialog.getByRole("button",{name:"Approve this preview",exact:true}).click();
   await dialog.getByRole("button",{name:"Commit approved undo",exact:true}).click();
   await expect(dialog.getByText("Actual checks on committed revision 4",{exact:true})).toBeVisible({timeout:90_000});

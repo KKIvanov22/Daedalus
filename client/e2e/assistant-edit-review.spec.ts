@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { createHash, randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
+import { EDIT_PROPOSAL_RISK_ACKNOWLEDGEMENT as acknowledgement } from "../lib/assistant-proposal-contracts";
 import { setup, preview, request } from "./support/assistant-edit";
 
 async function openEdits(page:Page) {
@@ -10,7 +11,6 @@ async function openEdits(page:Page) {
   await expect(dialog.getByRole("img",{name:"Proposed board geometry"})).toBeVisible();
   return dialog;
 }
-const acknowledgement="I have reviewed the exact changes, checks, missing analyses and risks for this preview.";
 
 test("editor review shows exact geometry/checks and explicitly commits and undoes a saved proposal",async({page})=>{
   test.setTimeout(240_000);

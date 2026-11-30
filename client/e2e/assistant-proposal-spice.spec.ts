@@ -1,9 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { EDIT_PROPOSAL_RISK_ACKNOWLEDGEMENT as risk } from "../lib/assistant-proposal-contracts";
 
 const configured=process.env.PCB_E2E_PROPOSAL_SPICE;
 const fixture=configured?JSON.parse(configured) as {email:string;password:string;project_id:string;board_id:string;proposal_id:string;scenario_id:string;base_revision:number;revision_id:string;payload_sha256:string;preview:Record<string,unknown>}:null;
-const risk="I have reviewed the exact changes, checks, missing analyses, solver outcomes and risks for this preview.";
 
 test("actual paired SPICE jobs are reviewed, acknowledged and rerun on the saved revision",async({page})=>{
   test.skip(!fixture,"Use server/tools/verify_proposal_spice.py --browser; no inference is substituted.");

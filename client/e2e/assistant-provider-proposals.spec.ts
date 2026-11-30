@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
 import type { CanonicalBoard } from "../lib/contracts";
+import { EDIT_PROPOSAL_RISK_ACKNOWLEDGEMENT as acknowledgement } from "../lib/assistant-proposal-contracts";
 
 type ProviderCase={case:string;board_id:string;session_id:string;message_id:string;proposal_id:string;model_origin:string};
 const configured=process.env.PCB_E2E_PROVIDER_PROPOSALS;
 const fixture=configured?JSON.parse(configured) as {email:string;password:string;project_id:string;cases:ProviderCase[]}:null;
-const acknowledgement="I have reviewed the exact changes, checks, missing analyses and risks for this preview.";
 
 for(const kind of fixture?.cases.map(value=>value.case)??["single","mixed"]){
   test(`real configured provider ${kind} draft opens from its answer and supports explicit commit and undo`,async({page})=>{

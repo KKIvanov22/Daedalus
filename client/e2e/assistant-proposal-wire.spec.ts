@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
 import type { CanonicalBoard } from "../lib/contracts";
+import { EDIT_PROPOSAL_RISK_ACKNOWLEDGEMENT as acknowledgement } from "../lib/assistant-proposal-contracts";
 
 const configured=process.env.PCB_E2E_PROPOSAL_WIRE;
 const fixture=configured?JSON.parse(configured) as {email:string;password:string;project_id:string;board_id:string;proposal_id:string;base:CanonicalBoard;preview:CanonicalBoard}:null;
-const acknowledgement="I have reviewed the exact changes, checks, missing analyses and risks for this preview.";
 
 test("typed wire intent preserves canonical meaning through actual editor approval and exact undo",async({page})=>{
   test.skip(!fixture,"Run server/tools/verify_proposal_wire.py --browser with a fresh isolated fixture.");test.setTimeout(240_000);

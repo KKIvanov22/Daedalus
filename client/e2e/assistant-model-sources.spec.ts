@@ -1,10 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { CanonicalBoard } from "../lib/contracts";
+import { EDIT_PROPOSAL_RISK_ACKNOWLEDGEMENT as acknowledgement } from "../lib/assistant-proposal-contracts";
 
 type SourceFixture={board_id:string;session_id:string;message_id:string;proposal_id:string;base_revision_id:string;base?:CanonicalBoard};
 const configured=process.env.PCB_E2E_MODEL_SOURCES;
 const fixture=configured?JSON.parse(configured) as {email:string;password:string;project_id:string;pending:SourceFixture;delayed:SourceFixture;ready:SourceFixture}:null;
-const acknowledgement="I have reviewed the exact changes, checks, missing analyses and risks for this preview.";
 
 async function open(page:Page,value:SourceFixture,fromAnswer=false){
   const f=fixture!,origin=new URL(test.info().project.use.baseURL as string).origin;

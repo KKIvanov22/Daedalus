@@ -1,9 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { EDIT_PROPOSAL_RISK_ACKNOWLEDGEMENT as risk } from "../lib/assistant-proposal-contracts";
 
 const configured=process.env.PCB_E2E_PROPOSAL_ANALYSES;
 const fixture=configured?JSON.parse(configured) as {email:string;password:string;project_id:string;board_id:string;session_id:string;message_id:string;proposal_id:string;scenario_id:string;base_revision:number;r_id:string;trace_id:string}:null;
-const risk="I have reviewed the exact changes, checks, missing analyses and risks for this preview.";
 
 test("actual requested estimates require per-case review and survive explicit commit, scenario reuse and approved undo",async({page})=>{
   test.skip(!fixture,"Use server/tools/verify_proposal_analyses.py --browser; no inference is substituted.");test.setTimeout(420_000);

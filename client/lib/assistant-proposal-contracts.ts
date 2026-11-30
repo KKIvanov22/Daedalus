@@ -2,6 +2,8 @@ import type { CanonicalBoard } from "./contracts";
 import type { EditAnalysisRequest, EditPostCommitAnalysis, EditPreviewAnalysis } from "./assistant-proposal-analysis-contracts";
 import type { AnalysisRun, AnalysisSummary } from "./assistant-analysis-contracts";
 
+export const EDIT_PROPOSAL_RISK_ACKNOWLEDGEMENT = "I have reviewed the exact changes, checks, missing analyses, solver outcomes and risks for this preview.";
+
 export type EditModelSource = {session_id:string;message_id:string;call_id:string;arguments_sha256:string;request_sha256:string;model:string;provider_binding:string;consent_generation:number};
 
 export type EditReceipt = {

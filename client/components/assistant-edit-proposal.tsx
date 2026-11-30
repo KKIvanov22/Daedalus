@@ -4,6 +4,7 @@ import { memo, useCallback, useEffect, useRef, useState } from "react";
 import type { CanonicalBoard } from "@/lib/contracts";
 import { editApi } from "@/lib/assistant-proposal-api";
 import { assertEditSource } from "@/lib/assistant-proposal-integrity";
+import { EDIT_PROPOSAL_RISK_ACKNOWLEDGEMENT } from "@/lib/assistant-proposal-contracts";
 import type { EditApproval, EditArtifact, EditChange, EditCommitIdentity, EditReceipt } from "@/lib/assistant-proposal-contracts";
 import { EditComparison } from "./assistant-edit-comparison";
 import { EditChecks } from "./assistant-edit-checks";
@@ -142,7 +143,7 @@ export function EditProposalDetail(props:Props) {
         <details><summary>Immutable preview fingerprints</summary><dl className="pcb-document-facts"><dt>Payload SHA-256</dt><dd>{receipt.payload_sha256}</dd><dt>Base SHA-256</dt><dd>{receipt.base_sha256}</dd><dt>Proposed SHA-256</dt><dd>{receipt.preview_sha256}</dd><dt>Checks SHA-256</dt><dd>{snapshot.artifact.checks_sha256}</dd></dl></details>
         {["draft","pending_source"].includes(receipt.status)?<fieldset disabled={busy} aria-label="Explicit edit authorization"><legend>Authorize this exact {receipt.transaction_kind==="undo"?"undo":"edit"}</legend>
           {!analysesAcknowledged?<p>Review and acknowledge each requested scenario calculation and completed baseline/proposed SPICE comparison. Wait for running solver jobs to finish.</p>:null}
-          <label className="pcb-assistant-consent"><input type="checkbox" checked={ack} disabled={!canWrite||Boolean(activeGrant)||spiceReadiness.pending} onChange={event=>setAck(event.target.checked)}/>I have reviewed the exact changes, checks, missing analyses, solver outcomes and risks for this preview.</label>
+          <label className="pcb-assistant-consent"><input type="checkbox" checked={ack} disabled={!canWrite||Boolean(activeGrant)||spiceReadiness.pending} onChange={event=>setAck(event.target.checked)}/>{EDIT_PROPOSAL_RISK_ACKNOWLEDGEMENT}</label>
           {activeGrant?<><p role="status">Approved until {new Date(activeGrant.expires_at).toLocaleTimeString()}. Commit applies only to this preview and base revision.</p><button type="button" className="pcb-tool" disabled={!canWrite||!ack||!analysesAcknowledged} onClick={()=>void action("commit")}>{busy?"Committing…":props.recovery?"Retry approved commit":`Commit approved ${receipt.transaction_kind==="undo"?"undo":"edit"}`}</button></>:<button type="button" className="pcb-tool" disabled={!canWrite||!ack||!analysesAcknowledged||Boolean(props.recovery)} onClick={()=>void action("approve")}>Approve this preview</button>}
           {grant&&!activeGrant?<p>The approval expired. Review and approve again.</p>:null}
           <button type="button" className="pcb-tool" onClick={()=>void action("revoke")}>Revoke approval</button><button type="button" className="pcb-tool" onClick={()=>void action("dismiss")}>Dismiss proposal</button>
