@@ -9,6 +9,7 @@ import { EditComparison } from "./assistant-edit-comparison";
 import { EditChecks } from "./assistant-edit-checks";
 import { EditPreviewAnalyses } from "./assistant-edit-analyses";
 import { EditTransactionView } from "./assistant-edit-transaction";
+import { EditProposalSpice } from "./assistant-edit-spice";
 import type { EditEditorState } from "./assistant-edit-library";
 
 const message=(cause:unknown)=>cause instanceof Error?cause.message:"Unable to inspect this proposal.";
@@ -19,7 +20,13 @@ export function EditProposalDetail(props:Props) {
   const [error,setError]=useState(""),[readError,setReadError]=useState(""),[busy,setBusy]=useState(false),[ack,setAck]=useState(false);
   const [grant,setGrant]=useState<EditApproval|null>(null),[now,setNow]=useState(Date.now);
   const [analysisAcks,setAnalysisAcks]=useState<string[]>([]);
+  const [spiceState,setSpiceState]=useState<{scope:string;acks:string[];readiness:{hashes:string[];pending:boolean}}>({scope:props.id,acks:[],readiness:{hashes:[],pending:false}});
+  const spiceAcks=spiceState.scope===props.id?spiceState.acks:[],spiceReadiness=spiceState.scope===props.id?spiceState.readiness:{hashes:[],pending:false};
+  const setSpiceAcks=useCallback((update:string[]|((value:string[])=>string[]))=>setSpiceState(current=>({scope:props.id,acks:typeof update==="function"?update(current.scope===props.id?current.acks:[]):update,readiness:current.scope===props.id?current.readiness:{hashes:[],pending:false}})),[props.id]);
   const acknowledgeAnalysis=useCallback((hash:string,checked:boolean)=>setAnalysisAcks(value=>checked?[...value.filter(item=>item!==hash),hash]:value.filter(item=>item!==hash)),[]);
+  const acknowledgeSpice=useCallback((hash:string,checked:boolean)=>setSpiceAcks(value=>checked?[...value.filter(item=>item!==hash),hash]:value.filter(item=>item!==hash)),[setSpiceAcks]);
+  const updateSpiceReadiness=useCallback((value:{hashes:string[];pending:boolean})=>setSpiceState(current=>({scope:props.id,acks:current.scope===props.id?current.acks:[],readiness:value})),[props.id]);
+  const invalidateLocalGrant=useCallback(()=>{setGrant(null);setAck(false);setSpiceAcks([]);},[setSpiceAcks]);
   const [page,setPage]=useState(0),[selected,setSelected]=useState<number|null>(null);
   const [detail,setDetail]=useState<{index:number;before:unknown;after:unknown}|null>(null),[changeError,setChangeError]=useState("");
   const lifetime=useRef<AbortController|null>(null);
@@ -49,15 +56,15 @@ export function EditProposalDetail(props:Props) {
         if(value.board_id!==props.boardId||value.proposal_id!==receipt!.proposal_id||value.payload_sha256!==receipt!.payload_sha256)throw new Error("Source recheck belongs to another preview.");
         assertEditSource(receipt!.source,value.source);
         if(value.status!==receipt!.status){
-          setGrant(null);setAck(false);setAnalysisAcks([]);setReceipt(value);
+          setGrant(null);setAck(false);setAnalysisAcks([]);setSpiceAcks([]);setReceipt(value);
           if(!["draft","pending_source","committed"].includes(value.status)){authority.current+=1;setSnapshot(null);setDetail(null);setSelected(null);}
         }
-      } catch(cause){if(!controller.signal.aborted){authority.current+=1;setGrant(null);setAck(false);setAnalysisAcks([]);setSnapshot(null);setReadError(message(cause));}}
+      } catch(cause){if(!controller.signal.aborted){authority.current+=1;setGrant(null);setAck(false);setAnalysisAcks([]);setSpiceAcks([]);setSnapshot(null);setReadError(message(cause));}}
       finally{pending=false;}
     }
     void recheck();const timer=window.setInterval(()=>void recheck(),2000);
     return()=>{controller.abort();window.clearInterval(timer);};
-  },[receipt,props.boardId]);
+  },[receipt,props.boardId,setSpiceAcks]);
   useEffect(()=>{
     if(selected===null||!snapshot||!receipt)return;
     const controller=new AbortController();
@@ -73,7 +80,9 @@ export function EditProposalDetail(props:Props) {
   const canWrite=Boolean(snapshot&&receipt?.status==="draft"&&!expired&&!stale&&!props.dirty&&!props.saving&&!props.disabled&&!props.recoveryBlocked);
   const activeGrant=grant&&Date.parse(grant.expires_at)>now?grant:null;
   const expectedAnalyses=snapshot?.artifact.checks.bound_analyses?.map(value=>value.evidence_sha256)??[];
-  const analysesAcknowledged=expectedAnalyses.length===analysisAcks.length&&expectedAnalyses.every(value=>analysisAcks.includes(value));
+  const expectedSpice=spiceReadiness.hashes;
+  const analysesAcknowledged=expectedAnalyses.length===analysisAcks.length&&expectedAnalyses.every(value=>analysisAcks.includes(value))&&
+    !spiceReadiness.pending&&expectedSpice.length===spiceAcks.length&&expectedSpice.every(value=>spiceAcks.includes(value));
   const selectedChange=selected===null?null:snapshot?.artifact.changes[selected]??null;
   async function action(kind:"approve"|"commit"|"revoke"|"dismiss") {
     const signal=lifetime.current?.signal;
@@ -83,10 +92,11 @@ export function EditProposalDetail(props:Props) {
     try {
       if(kind==="approve") {
         if(!ack||!snapshot||props.recovery||!analysesAcknowledged)return;
-        const issued=await editApi.approve(receipt,snapshot.artifact.checks_sha256,signal,expectedAnalyses);
+        const issued=await editApi.approve(receipt,snapshot.artifact.checks_sha256,signal,expectedAnalyses,expectedSpice);
         if(signal.aborted)return;
         if(issued.proposal_id!==receipt.proposal_id||issued.board_id!==receipt.board_id||issued.project_id!==receipt.project_id||issued.base_revision_id!==receipt.base_revision_id||issued.payload_sha256!==receipt.payload_sha256||issued.checks_sha256!==snapshot.artifact.checks_sha256)throw new Error("Approval did not match the exact inspected preview.");
         if(JSON.stringify(issued.analysis_acknowledgements??[])!==JSON.stringify(expectedAnalyses))throw new Error("Approval did not acknowledge the exact requested analyses.");
+        if(JSON.stringify(issued.spice_acknowledgements??[])!==JSON.stringify(expectedSpice))throw new Error("Approval did not acknowledge the exact completed SPICE comparisons.");
         setGrant(issued);
       } else if(kind==="commit") {
         if(!activeGrant||!ack||!analysesAcknowledged)return;
@@ -96,8 +106,8 @@ export function EditProposalDetail(props:Props) {
         // The dialog owns delivery after explicit authorization. A board-head
         // event may replace this authority-sensitive view during the request.
         await props.commitAttempt(identity,activeGrant.approval_token);
-      } else if(kind==="revoke") {await editApi.revoke(receipt,signal);if(!signal.aborted){setGrant(null);setAck(false);setAnalysisAcks([]);}}
-      else {const result=await editApi.dismiss(receipt,signal);if(!signal.aborted){setGrant(null);setAck(false);setAnalysisAcks([]);setReceipt(result);setSnapshot(null);props.onChanged();}}
+      } else if(kind==="revoke") {await editApi.revoke(receipt,signal);if(!signal.aborted){setGrant(null);setAck(false);setAnalysisAcks([]);setSpiceAcks([]);}}
+      else {const result=await editApi.dismiss(receipt,signal);if(!signal.aborted){setGrant(null);setAck(false);setAnalysisAcks([]);setSpiceAcks([]);setReceipt(result);setSnapshot(null);props.onChanged();}}
     } catch(cause){if(!signal.aborted)setError(message(cause));}
     finally{if(!signal.aborted)setBusy(false);}
   }
@@ -128,10 +138,11 @@ export function EditProposalDetail(props:Props) {
           {snapshot.artifact.checks.bound_analyses?.length?<EditPreviewAnalyses analyses={snapshot.artifact.checks.bound_analyses} acknowledged={analysisAcks} disabled={busy||!canWrite||Boolean(activeGrant)} onAcknowledge={acknowledgeAnalysis}/>:null}
           <h4>Not run</h4><ul>{snapshot.artifact.checks.not_run.map(item=><li key={item.analysis}>{item.analysis}: {item.reason}</li>)}</ul><p>Post-commit checks have not run for this preview.</p>
         </details>
+        <EditProposalSpice key={receipt.proposal_id} receipt={receipt} disabled={!canWrite||Boolean(activeGrant)||busy} acknowledged={spiceAcks} onAcknowledge={acknowledgeSpice} onReadiness={updateSpiceReadiness} onStarted={invalidateLocalGrant}/>
         <details><summary>Immutable preview fingerprints</summary><dl className="pcb-document-facts"><dt>Payload SHA-256</dt><dd>{receipt.payload_sha256}</dd><dt>Base SHA-256</dt><dd>{receipt.base_sha256}</dd><dt>Proposed SHA-256</dt><dd>{receipt.preview_sha256}</dd><dt>Checks SHA-256</dt><dd>{snapshot.artifact.checks_sha256}</dd></dl></details>
         {["draft","pending_source"].includes(receipt.status)?<fieldset disabled={busy} aria-label="Explicit edit authorization"><legend>Authorize this exact {receipt.transaction_kind==="undo"?"undo":"edit"}</legend>
-          {!analysesAcknowledged?<p>Review and acknowledge each requested calculation above before approving this preview.</p>:null}
-          <label className="pcb-assistant-consent"><input type="checkbox" checked={ack} disabled={!canWrite||Boolean(activeGrant)} onChange={event=>setAck(event.target.checked)}/>I have reviewed the exact changes, checks, missing analyses and risks for this preview.</label>
+          {!analysesAcknowledged?<p>Review and acknowledge each requested scenario calculation and completed baseline/proposed SPICE comparison. Wait for running solver jobs to finish.</p>:null}
+          <label className="pcb-assistant-consent"><input type="checkbox" checked={ack} disabled={!canWrite||Boolean(activeGrant)||spiceReadiness.pending} onChange={event=>setAck(event.target.checked)}/>I have reviewed the exact changes, checks, missing analyses, solver outcomes and risks for this preview.</label>
           {activeGrant?<><p role="status">Approved until {new Date(activeGrant.expires_at).toLocaleTimeString()}. Commit applies only to this preview and base revision.</p><button type="button" className="pcb-tool" disabled={!canWrite||!ack||!analysesAcknowledged} onClick={()=>void action("commit")}>{busy?"Committing…":props.recovery?"Retry approved commit":`Commit approved ${receipt.transaction_kind==="undo"?"undo":"edit"}`}</button></>:<button type="button" className="pcb-tool" disabled={!canWrite||!ack||!analysesAcknowledged||Boolean(props.recovery)} onClick={()=>void action("approve")}>Approve this preview</button>}
           {grant&&!activeGrant?<p>The approval expired. Review and approve again.</p>:null}
           <button type="button" className="pcb-tool" onClick={()=>void action("revoke")}>Revoke approval</button><button type="button" className="pcb-tool" onClick={()=>void action("dismiss")}>Dismiss proposal</button>

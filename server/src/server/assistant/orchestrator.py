@@ -17,14 +17,14 @@ from .reads import CursorCodec, ReadRequest, ReadTools
 from .analysis_tools import ANALYSIS_TOOLS
 from .catalog_tools import CATALOG_TOOLS
 from .edit_targets import ListEditTargetsArgs, GetEditTargetArgs
-from .proposal_tools import GetProposalAnalysisArgs, SelectEditOperationsArgs, SELECT_OPERATIONS_DESCRIPTION, PROPOSE_EDIT_DESCRIPTION
+from .proposal_tools import GetProposalAnalysisArgs, GetProposalSpiceArgs, SelectEditOperationsArgs, SELECT_OPERATIONS_DESCRIPTION, PROPOSE_EDIT_DESCRIPTION
 from .proposal_wire import proposal_wire_contract
 from .proposal_store import ProposalReceipt
 from .scenario_details import ScenarioSection
 from .toolsets import SelectToolsetArgs, SELECTOR_DESCRIPTION, tool_names
 
 
-PROMPT_VERSION = "dcp-engineering-v12"
+PROMPT_VERSION = "dcp-engineering-v13"
 INSTRUCTIONS = """You are Daedalus, an engineering assistant in a PCB editor.
 Use only the pinned board and revision. Begin with the supplied scoped DCP context;
 fetch exact facts with tools. Never infer connectivity from proximity or labels.
@@ -114,6 +114,13 @@ Read actual paired results with get_proposal_analysis before claiming a numerica
 benefit. Follow all signed pages and distinguish hypothetical proposed values from
 saved results. Unchanged scenario inputs do not verify their applicability after
 a physical/electrical edit, and scenario thresholds are never verified ratings.
+Read proposal-bound SPICE only through get_proposal_spice for an immutable draft
+from this assistant session. Select baseline/proposed or post_commit and follow each
+signed signal-summary page. Baseline/proposed target the exact saved and hypothetical
+snapshots; post_commit alone targets the exact published revision. Pending, failed,
+cancelled or incomplete signals are not successful simulated evidence. Explicit user
+models remain unverified assumptions; never infer missing models or replace a solve
+with estimates.
 """
 
 
@@ -181,6 +188,7 @@ TOOL_MODELS = {
     "select_toolset": (SelectToolsetArgs, SELECTOR_DESCRIPTION),
     "select_edit_operations": (SelectEditOperationsArgs, SELECT_OPERATIONS_DESCRIPTION),
     "get_proposal_analysis": (GetProposalAnalysisArgs,"Read byte-bounded actual power/thermal/trace calculation outcomes for one requested analysis index on an immutable draft created by this admitted turn. Select baseline or hypothetical proposed phase; follow signed next_cursor without skipping targets. The source scenario and snapshot/engine hashes are explicit. These estimates apply unchanged unverified user inputs, not verified ratings or a saved edit. Missing/inapplicable inputs are never a pass. No other turn's drafts or approval credentials are exposed."),
+    "get_proposal_spice": (GetProposalSpiceArgs,"Read one actual proposal-bound SPICE phase for an immutable draft from this assistant session. Select baseline, proposed or post_commit; preview phases require the exact uncommitted base revision and post_commit requires the exact published revision. Follow the signed signal-summary cursor. The response includes scenario, input, snapshot, result, artifact and solver provenance with actual status. Pending/failed/cancelled or incomplete signals are not successful evidence. User-supplied models remain unverified. No other session, board, proposal or transaction is exposed."),
     "list_edit_targets": (ListEditTargetsArgs,"Discover exact saved canonical target IDs in a selected collection. Query is a case-insensitive literal substring over UUID/source labels. Label fragments explicitly report completeness and are not copied full values. Follow owned signed next_cursor; pages contain at most 50 identities and no geometry or engineering claims. This is read-only."),
     "get_edit_target": (GetEditTargetArgs,"Read exact canonical fields of one saved UUID in its actual collection. Empty fields discovers names without field values. Otherwise read a lossless canonical_fields_json/1 section; dimensions ending _nm and geometry coordinates are integer nanometres, angles are degrees, other fields retain named units and unverified source text. Follow signed cursors, concatenate content_fragment by offset and parse only the complete section. No wildcards, inferred defaults, whole-board collection dumps, mutations or approval. Board-field hash excludes collections."),
     "get_board_overview": (EmptyArgs, "Read inventory and geometry conventions for the pinned revision."),
@@ -367,6 +375,9 @@ class Orchestrator:
                         elif call.name == "get_proposal_analysis":
                             if self.drafts is None:raise TurnError("proposal_tools_unavailable")
                             result=await self.drafts.analysis(args,call_id=call.id,check=check,cursors=self.cursors,max_bytes=self.budget.max_tool_bytes)
+                        elif call.name == "get_proposal_spice":
+                            if self.drafts is None:raise TurnError("proposal_tools_unavailable")
+                            result=await self.drafts.spice(args,call_id=call.id,check=check,cursors=self.cursors,max_bytes=self.budget.max_tool_bytes)
                         elif call.name in CATALOG_TOOLS:
                             if self.catalog is None:
                                 raise TurnError("catalog_tools_unavailable")

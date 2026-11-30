@@ -13,6 +13,8 @@ from .proposal_operations import OPERATION_PAYLOADS
 from .proposal_analysis_contracts import PreviewAnalysis
 from .proposal_sources import source_from_row
 from .proposal_store import ProposalStore
+from .sessions import digest
+from .retention_policy import unavailable
 
 
 class SelectEditOperationsArgs(DcpModel):
@@ -31,6 +33,14 @@ class GetProposalAnalysisArgs(DcpModel):
     phase: Literal["baseline","proposed"]
     cursor: Annotated[str,Field(strict=True,max_length=2048)] | None=None
     limit: Annotated[int,Field(strict=True,ge=1,le=20)]=5
+
+
+class GetProposalSpiceArgs(DcpModel):
+    proposal_id: uuid.UUID
+    pair_id: uuid.UUID
+    phase: Literal["baseline","proposed","post_commit"]
+    cursor: Annotated[str,Field(strict=True,max_length=2048)] | None=None
+    limit: Annotated[int,Field(strict=True,ge=1,le=20)]=8
 
 
 SELECT_OPERATIONS_DESCRIPTION=(
@@ -131,5 +141,105 @@ class ModelDraftTools:
             result=ToolResult(**base,status="invalid_request" if error.status_code<500 else "failed",data={"http_status":error.status_code,"error":error.detail if error.status_code<500 else "Proposal analysis is unavailable"})
         except (ValueError,KeyError,TypeError):
             result=ToolResult(**base,status="failed",data={"error":"Saved proposal analysis failed its integrity checks"})
+        await check()
+        return result
+
+    def _spice(self,args,call_id,cursors,max_bytes):
+        from sqlalchemy import select
+        from server.models import AssistantEditTransaction, AssistantMessage, AssistantSession, AssistantProposalSpicePair
+        from .proposal_sources import source_from_row, source_states
+        from .proposal_spice import ProposalSpiceRead, ProposalSpiceStore, _lock_pair_evidence, pair_view
+
+        scope=self.scope
+        with self.session_factory() as db:
+            current=db.get(AssistantMessage,scope.message_id)
+            session=db.get(AssistantSession,current.session_id) if current else None
+            store=ProposalStore(db);checked_at=store.clock()
+            if (current is None or session is None or current.board_revision_id!=scope.revision_id
+                or session.owner_user_id!=scope.user_id or session.board_id!=scope.board_id
+                or current.status!="running" or current.cancel_requested or current.lease_expires_at is None or current.lease_expires_at<=checked_at
+                or current.request_hash!=scope.request_sha256 or digest(current.request)!=scope.request_sha256 or current.model!=scope.model
+                or unavailable(session,checked_at) or not session.provider_consent or session.provider_binding!=scope.provider_binding):
+                raise HTTPException(404,"Proposal SPICE result not found for this assistant session")
+            row=store.owned(args.proposal_id,scope.user_id,body=args.phase!="post_commit")
+            source=source_from_row(row)
+            if (row.board_id!=scope.board_id or source is None or source.session_id!=session.session_id
+                or source_states(db,[row.proposal_id],checked_at).get(row.proposal_id)!="draft"):
+                raise HTTPException(404,"Proposal SPICE result not found for this assistant session")
+            transaction=db.scalar(select(AssistantEditTransaction).where(
+                AssistantEditTransaction.proposal_id==row.proposal_id,AssistantEditTransaction.owner_user_id==scope.user_id,
+                AssistantEditTransaction.project_id==row.project_id,AssistantEditTransaction.board_id==row.board_id))
+            if args.phase=="post_commit":
+                if transaction is None or transaction.committed_revision_id!=scope.revision_id:
+                    raise HTTPException(404,"Saved SPICE result not found for this assistant session revision")
+                committed=ProposalSpiceStore(db).committed_list(transaction,transaction.audit_json)
+                pair=next((value for value in committed.pairs if value.pair_id==args.pair_id),None)
+                if pair is None:raise HTTPException(404,"Proposal SPICE result not found")
+                view=pair
+            else:
+                if (transaction is not None or row.base_revision_id!=scope.revision_id or row.payload_json is None
+                    or row.expires_at<=checked_at):
+                    raise HTTPException(404,"Proposal SPICE result not found for this assistant session revision")
+                pair_row=db.scalar(_lock_pair_evidence(select(AssistantProposalSpicePair).where(
+                    AssistantProposalSpicePair.pair_id==args.pair_id,AssistantProposalSpicePair.proposal_id==row.proposal_id,
+                    AssistantProposalSpicePair.owner_user_id==scope.user_id)))
+                if pair_row is None:raise HTTPException(404,"Proposal SPICE result not found")
+                store.artifact(row,checked_at)
+                view=pair_view(db,pair_row)
+            evidence=(view.preview_evidence if args.phase in {"baseline","proposed"} else view.post_commit_evidence)
+            result_hash=(view.preview_result_sha256 if args.phase in {"baseline","proposed"} else view.post_result_sha256)
+            selected=(view.baseline if args.phase=="baseline" else view.proposed if args.phase=="proposed" else view.post_commit)
+            if selected is None:raise HTTPException(404,"Requested proposal SPICE phase is unavailable")
+            if evidence is not None:
+                if args.phase=="baseline":selected=evidence.baseline
+                elif args.phase=="proposed":selected=evidence.proposed
+                else:selected=evidence.result
+            summary=selected.summary
+            raw_signals=summary.get("signals",[])
+            if not isinstance(raw_signals,list):raise HTTPException(500,"Saved SPICE summary failed its closed contract")
+            binding={"tool":"get_proposal_spice","owner":str(scope.user_id),"board":str(scope.board_id),
+                "revision":str(scope.revision_id),"message":str(scope.message_id),"session":str(session.session_id),
+                "proposal":str(row.proposal_id),"payload_sha256":row.payload_sha256,"pair":str(view.pair_id),
+                "phase":args.phase,"input_sha256":selected.input_sha256,"result_sha256":result_hash,"limit":args.limit}
+            try:offset=cursors.offset(args.cursor,binding)
+            except ValueError:raise HTTPException(422,"Invalid or expired proposal SPICE cursor") from None
+            if offset>len(raw_signals):raise HTTPException(422,"Cursor is outside the saved SPICE summary")
+            results=[];end=offset
+            def page(stop):
+                complete=stop==len(raw_signals)
+                tool_status="ok" if complete and selected.status=="completed" else "partial" if selected.status=="completed" else "queued" if selected.status in {"pending","running"} else "failed"
+                data=ProposalSpiceRead.model_validate({"schema":"proposal_spice_read/1","proposal_id":str(row.proposal_id),"payload_sha256":row.payload_sha256,
+                        "pair_id":str(view.pair_id),"phase":args.phase,"status":selected.status,"error_code":selected.error_code,
+                        "scenario_id":str(view.scenario_id),"scenario_sha256":view.scenario_sha256,"run":view.run.model_dump(mode="json"),
+                        "target_snapshot_sha256":selected.target_snapshot_sha256,
+                        "target_revision_id":str(selected.target_revision_id) if selected.target_revision_id else None,
+                        "input_sha256":selected.input_sha256,"result_sha256":result_hash,"artifact_sha256":selected.artifact_sha256,
+                        "cache_hit":selected.cache_hit,"compute_milliseconds":selected.compute_milliseconds,
+                        "usage_uncertain_seconds":selected.usage_uncertain_seconds,"summary":{**{key:value for key,value in summary.items() if key!="signals"},
+                            "signals":results},"offset":offset,"total_signals":len(raw_signals),"page_complete":complete,
+                        "next_cursor":None if complete else cursors.next(stop,binding)}).model_dump(mode="json",by_alias=True)
+                value=ToolResult(call_id=call_id,tool="get_proposal_spice",board_id=str(scope.board_id),rev=scope.revision,
+                    status=tool_status,data=data,
+                    evidence=[f"proposal:{row.proposal_id}:{row.payload_sha256}",f"proposal_spice:{view.pair_id}:{args.phase}:{result_hash or selected.input_sha256}"],
+                    warnings=["SPICE uses explicit user-supplied unverified models. A hypothetical preview phase is not the saved revision; only post_commit targets the committed revision."])
+                return value
+            def fits(stop):return len(json.dumps(packet(page(stop)),separators=(",",":"),ensure_ascii=True).encode())<=max_bytes
+            for item in raw_signals[offset:offset+args.limit]:
+                results.append(item)
+                if not fits(end+1):results.pop();break
+                end+=1
+            if (not results and end<len(raw_signals)) or not fits(end):raise HTTPException(413,"The tool byte budget cannot fit one SPICE signal summary")
+            return page(end)
+
+    async def spice(self,args,*,call_id,check,cursors,max_bytes):
+        args=GetProposalSpiceArgs.model_validate(args.model_dump(mode="python",warnings=False))
+        await check()
+        base=dict(call_id=call_id,tool="get_proposal_spice",board_id=str(self.scope.board_id),rev=self.scope.revision,evidence=[],warnings=[])
+        try:result=await asyncio.to_thread(self._spice,args,call_id,cursors,max_bytes)
+        except HTTPException as error:
+            result=ToolResult(**base,status="invalid_request" if error.status_code<500 else "failed",
+                data={"http_status":error.status_code,"error":error.detail if error.status_code<500 else "Proposal SPICE result is unavailable"})
+        except (ValueError,KeyError,TypeError):
+            result=ToolResult(**base,status="failed",data={"error":"Saved proposal SPICE result failed its integrity checks"})
         await check()
         return result

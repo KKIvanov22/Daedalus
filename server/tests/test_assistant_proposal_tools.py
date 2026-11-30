@@ -14,7 +14,7 @@ from server.assistant.context import BoardProjection
 from server.assistant.dcp import ToolResult
 from server.assistant.model_drafts import ModelDraftScope
 from server.assistant.orchestrator import Orchestrator, TurnBudget, TurnError
-from server.assistant.proposal_tools import ModelDraftTools, SelectEditOperationsArgs
+from server.assistant.proposal_tools import GetProposalSpiceArgs, ModelDraftTools, SelectEditOperationsArgs
 from server.assistant.proposal_wire import proposal_wire_contract
 from server.assistant.providers import ToolCall
 from server.assistant.reads import CursorCodec
@@ -98,6 +98,21 @@ class ProposalToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.bridge.analysis.call_args.kwargs["call_id"],"calculation")
         self.assertTrue(any(row["tool"]=="get_proposal_analysis" and row["status"]=="partial" for row in self.records))
         self.assertIn("get_proposal_analysis",{item["name"] for item in adapter.inputs[3]["tools"]})
+
+    async def test_actual_proposal_spice_read_is_scoped_recorded_and_citable(self):
+        read=ToolResult(call_id="spice",tool="get_proposal_spice",board_id=self.projection.board_id,rev=1,status="partial",
+            data={"schema":"proposal_spice_read/1","proposal_id":self.identifier,"phase":"proposed","page_complete":False},evidence=["proposal-spice"],warnings=[])
+        self.bridge.spice=AsyncMock(return_value=read)
+        calls=self.calls(self.finish(evidence_ids=["draft","spice"]))
+        calls.insert(-1,[ToolCall("spice","get_proposal_spice",{"proposal_id":self.identifier,"pair_id":str(uuid.uuid4()),"phase":"proposed","limit":2})])
+        (response,_),adapter=await self.run_calls(calls)
+        self.assertEqual(response.evidence_ids,["draft","spice"])
+        args=self.bridge.spice.call_args.args[0]
+        self.assertIsInstance(args,GetProposalSpiceArgs)
+        self.assertEqual(args.phase,"proposed")
+        self.assertEqual(self.bridge.spice.call_args.kwargs["call_id"],"spice")
+        self.assertTrue(any(row["tool"]=="get_proposal_spice" and row["status"]=="partial" for row in self.records))
+        self.assertIn("get_proposal_spice",{item["name"] for item in adapter.inputs[3]["tools"]})
 
     async def test_scope_or_failed_receipts_cannot_be_referenced(self):
         self.receipt["source"]["message_id"]=str(uuid.uuid4())

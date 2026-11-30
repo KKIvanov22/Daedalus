@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daedalus.local/schemas/proposal_spice_job_evidence/1",
+  "additionalProperties": false,
+  "properties": {
+    "phase": {
+      "enum": [
+        "baseline",
+        "proposed",
+        "post_commit"
+      ],
+      "title": "Phase",
+      "type": "string"
+    },
+    "job_id": {
+      "format": "uuid",
+      "title": "Job Id",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "pending",
+        "running",
+        "completed",
+        "failed",
+        "cancelled"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "error_code": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Error Code"
+    },
+    "input_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Input Sha256",
+      "type": "string"
+    },
+    "target_snapshot_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Target Snapshot Sha256",
+      "type": "string"
+    },
+    "target_revision_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Target Revision Id"
+    },
+    "cache_hit": {
+      "title": "Cache Hit",
+      "type": "boolean"
+    },
+    "compute_milliseconds": {
+      "minimum": 0,
+      "title": "Compute Milliseconds",
+      "type": "integer"
+    },
+    "usage_uncertain_seconds": {
+      "minimum": 0,
+      "title": "Usage Uncertain Seconds",
+      "type": "integer"
+    },
+    "artifact_sha256": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Artifact Sha256"
+    },
+    "summary": {
+      "additionalProperties": true,
+      "title": "Summary",
+      "type": "object"
+    }
+  },
+  "required": [
+    "phase",
+    "job_id",
+    "status",
+    "error_code",
+    "input_sha256",
+    "target_snapshot_sha256",
+    "target_revision_id",
+    "cache_hit",
+    "compute_milliseconds",
+    "usage_uncertain_seconds",
+    "artifact_sha256",
+    "summary"
+  ],
+  "title": "ProposalSpiceJobEvidence",
+  "type": "object"
+}

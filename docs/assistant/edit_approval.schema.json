@@ -58,6 +58,15 @@
       "title": "Analysis Acknowledgements",
       "type": "array"
     },
+    "spice_acknowledgements": {
+      "items": {
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "maxItems": 8,
+      "title": "Spice Acknowledgements",
+      "type": "array"
+    },
     "expires_at": {
       "format": "date-time",
       "title": "Expires At",

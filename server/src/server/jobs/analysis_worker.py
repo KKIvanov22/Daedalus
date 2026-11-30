@@ -80,7 +80,7 @@ async def serve():
         except ValueError:
             error = "analysis_invalid_input_or_output"
         except Exception as cause:
-            logger.error("Analysis failed job_id=%s exception=%s", job_id, type(cause).__name__)
+            logger.exception("Analysis failed job_id=%s exception=%s", job_id, type(cause).__name__)
             error = "analysis_internal_error"
         finally:
             if not task.done():
@@ -108,7 +108,7 @@ async def serve():
                     except TimeoutError:
                         pass
             except Exception as cause:
-                logger.error("Analysis worker poll failed exception=%s", type(cause).__name__)
+                logger.exception("Analysis worker poll failed exception=%s", type(cause).__name__)
                 try:
                     await asyncio.wait_for(stopped.wait(), 2)
                 except TimeoutError:

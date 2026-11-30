@@ -6,7 +6,6 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from server.core.config import settings
 from server.models import ProjectFile, StorageCleanupJob
 from server.services.object_storage import ObjectStorage, ObjectStorageError
 
@@ -51,6 +50,12 @@ class StorageCleanupService:
 
     def enqueue_expired_pending_uploads(self) -> int:
         """Turn abandoned upload intents into durable cleanup work before they accumulate."""
+        # Import settings only in the cleanup-worker path. PCB preview and
+        # commit services also depend on this module; importing them in a
+        # least-privilege solver must not initialize API authentication
+        # configuration or require the API JWT signing secret.
+        from server.core.config import settings
+
         cutoff = datetime.now(timezone.utc) - timedelta(seconds=settings.s3_presigned_url_seconds * 2)
         files = list(self.db.scalars(
             select(ProjectFile)

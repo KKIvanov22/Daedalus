@@ -24,6 +24,13 @@ def artifact_bytes(db, job):
         raise HTTPException(409, "Analysis artifact revision mismatch")
     metadata = {"sha256": artifact.sha256, "uncompressed_bytes": artifact.uncompressed_bytes, "max_bytes": config.artifact_max_bytes}
     expected_binding = {"board_revision_id": str(job.board_revision_id), "input_sha256": job.input_sha256, "scenario_id": str(job.scenario_id)}
+    if job.proposal_pair_id is not None:
+        expected_binding["target"]={"phase":job.proposal_phase,"snapshot_sha256":job.target_snapshot_sha256,
+            "revision_id":str(job.target_revision_id) if job.target_revision_id else None}
+        if artifact.proposal_phase!=job.proposal_phase or artifact.target_snapshot_sha256!=job.target_snapshot_sha256 or artifact.target_revision_id!=job.target_revision_id:
+            raise HTTPException(409,"Analysis artifact proposal target mismatch")
+    elif artifact.proposal_phase is not None or artifact.target_snapshot_sha256 is not None or artifact.target_revision_id is not None:
+        raise HTTPException(409,"Analysis artifact target scope mismatch")
     content, key, artifact_id, expected_size = artifact.pending_payload, artifact.object_key, artifact.artifact_id, artifact.size_bytes
     if max(expected_size, artifact.uncompressed_bytes) > config.artifact_max_bytes:
         raise HTTPException(413, "Historical artifact exceeds the configured read budget")

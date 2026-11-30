@@ -3,10 +3,11 @@
 import { memo, useEffect, useRef, useState, type FormEvent } from "react";
 import { editApi } from "@/lib/assistant-proposal-api";
 import { editDigest } from "@/lib/assistant-proposal-integrity";
-import type { EditPostChecks, EditReceipt, EditTransaction } from "@/lib/assistant-proposal-contracts";
+import type { EditPostChecks, EditReceipt, EditTransaction, ProposalSpicePairs } from "@/lib/assistant-proposal-contracts";
 import { EditChecks } from "./assistant-edit-checks";
 import { EditPostCommitAnalyses } from "./assistant-edit-analyses";
 import { EditAnalysisPicker } from "./assistant-edit-analysis-picker";
+import { EditCommittedSpice } from "./assistant-edit-spice";
 import type { EditAnalysisRequest } from "@/lib/assistant-proposal-analysis-contracts";
 import type { EditEditorState } from "./assistant-edit-library";
 
@@ -17,7 +18,7 @@ const pause=(signal:AbortSignal)=>new Promise<void>(resolve=>{
 });
 
 export const EditTransactionView=memo(function EditTransactionView(props:EditEditorState&{id:string;ownerId:string;onPreview:(receipt:EditReceipt)=>void}) {
-  const [tx,setTx]=useState<EditTransaction|null>(null),[checks,setChecks]=useState<EditPostChecks|null>(null);
+  const [tx,setTx]=useState<EditTransaction|null>(null),[checks,setChecks]=useState<EditPostChecks|null>(null),[spice,setSpice]=useState<ProposalSpicePairs|null>(null);
   const [refresh,setRefresh]=useState(0),[error,setError]=useState(""),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false);
   const [rationale,setRationale]=useState(""),[benefit,setBenefit]=useState(""),[risks,setRisks]=useState(""),[fresh,setFresh]=useState(false);
   const [analysisRequests,setAnalysisRequests]=useState<EditAnalysisRequest[]>([]);
@@ -31,8 +32,13 @@ export const EditTransactionView=memo(function EditTransactionView(props:EditEdi
           if(controller.signal.aborted)return;
           if(value.transaction_id!==props.id||value.board_id!==props.boardId)throw new Error("Transaction scope differs from this board.");
           setTx(value);setError("");
-          if(value.post_checks.status==="completed") {const result=await editApi.checks(value,controller.signal);if(!controller.signal.aborted)setChecks(result);return;}
-          if(value.post_checks.status==="failed")return;
+          if(value.post_checks.status==="completed") {const result=await editApi.checks(value,controller.signal);if(!controller.signal.aborted)setChecks(result);}
+          const comparisons=await editApi.transactionSpice(value.transaction_id,controller.signal);
+          if(controller.signal.aborted)return;
+          if(comparisons.schema!=="proposal_spice_pairs/1"||comparisons.proposal_id!==value.proposal_id||comparisons.payload_sha256!==value.payload_sha256||!Array.isArray(comparisons.pairs)||comparisons.pairs.length>8||comparisons.pairs.some(pair=>pair.proposal_id!==value.proposal_id||pair.payload_sha256!==value.payload_sha256||pair.post_commit_evidence&&pair.post_commit_evidence.transaction_id!==value.transaction_id))throw new Error("Saved SPICE evidence does not match this transaction and its approved audit.");
+          setSpice(comparisons);
+          const spicePending=comparisons.pairs.some(pair=>!pair.post_commit||pair.post_commit.status==="pending"||pair.post_commit.status==="running");
+          if((value.post_checks.status==="completed"||value.post_checks.status==="failed")&&!spicePending)return;
           await pause(controller.signal);
         } while(!controller.signal.aborted);
       } catch(cause){if(!controller.signal.aborted)setError(message(cause));}
@@ -76,6 +82,7 @@ export const EditTransactionView=memo(function EditTransactionView(props:EditEdi
       <dl className="pcb-document-facts"><dt>Transaction</dt><dd>{tx.transaction_id}</dd><dt>Saved revision</dt><dd>{tx.committed_revision} · {tx.committed_revision_id}</dd><dt>Type</dt><dd>{tx.transaction_kind}</dd>{tx.source_transaction_id?<><dt>Reverses transaction</dt><dd>{tx.source_transaction_id}</dd></>:null}<dt>Current board head</dt><dd>{tx.is_current?"Yes":"No — a later revision exists"}</dd><dt>Post-commit checks</dt><dd>{tx.post_checks.status} · {tx.post_checks.attempts} attempts{tx.post_checks.error_code?` · ${tx.post_checks.error_code}`:""}</dd></dl>
       {tx.post_checks.status==="failed"?<p className="pcb-assistant-error">Post-commit checks failed to complete. This transaction has no completed post-check result. The committed revision remains in history.</p>:null}
       {checks?<details open><summary>Actual checks on committed revision {tx.committed_revision}</summary><EditChecks report={checks.report} label="Post-commit checks"/>{checks.bound_analyses?.length?<EditPostCommitAnalyses analyses={checks.bound_analyses}/>:null}<p>Validation engine SHA-256: {checks.engine_sha256}</p><ul>{checks.not_run.map(item=><li key={item.analysis}>{item.analysis} not run: {item.reason}</li>)}</ul></details>:null}
+      {spice?<EditCommittedSpice pairs={spice.pairs}/>:null}
       <button type="button" className="pcb-tool" disabled={busy} onClick={()=>void audit()}>Download transaction audit</button>
       <details><summary>Review an undo</summary><p>Undo restores this transaction’s exact preimage in a new revision. It requires its own inspected preview and explicit approval. Any later saved edit prevents this undo.</p>
         {!canUndo?<p className="pcb-assistant-notice">Undo is available only at this exact committed revision with a clean editor. Refresh or resolve local edits first. A later revision cannot be silently rebased.</p>:null}

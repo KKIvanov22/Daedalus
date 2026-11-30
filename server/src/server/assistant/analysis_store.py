@@ -34,8 +34,12 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
 
 
-def analysis_input_digest(revision_id, scenario, run, generated):
-    return digest({"revision_id": str(revision_id), "scenario_sha256": scenario_digest(scenario), "run": run.model_dump(mode="json"), "compiler": NETLIST_VERSION, "netlist_sha256": hashlib.sha256(generated.text.encode()).hexdigest()})
+def analysis_input_digest(revision_id, scenario, run, generated, *, target_snapshot_sha256=None, target_revision_id=None, phase=None):
+    value={"revision_id": str(revision_id), "scenario_sha256": scenario_digest(scenario), "run": run.model_dump(mode="json"), "compiler": NETLIST_VERSION, "netlist_sha256": hashlib.sha256(generated.text.encode()).hexdigest()}
+    if phase is not None:
+        value["proposal_target"]={"phase":phase,"snapshot_sha256":target_snapshot_sha256,
+            "revision_id":str(target_revision_id) if target_revision_id else None}
+    return digest(value)
 
 
 def artifact_usable():
@@ -50,11 +54,16 @@ class CreateAnalysisRequest(DcpModel):
 
 
 def job_payload(job, revision):
-    return {"job_id": str(job.job_id), "rev": revision, "scenario_id": str(job.scenario_id), "status": job.status,
+    value={"job_id": str(job.job_id), "rev": revision, "scenario_id": str(job.scenario_id), "status": job.status,
             "cancel_requested": job.cancel_requested, "attempts": job.attempts, "cache_hit": job.cache_hit,
             "summary": job.summary, "error_code": job.error_code, "input_sha256": job.input_sha256,
             "artifact_available": job.artifact_id is not None, "event_sequence": job.event_sequence,
             "created_at": job.created_at.isoformat(), "compute_milliseconds": job.compute_milliseconds, "usage_uncertain_seconds": job.uncertain_seconds, "run": job.request["run"], "max_attempts": job.request["max_attempts"]}
+    if job.proposal_pair_id is not None:
+        value.update(proposal_pair_id=str(job.proposal_pair_id),proposal_phase=job.proposal_phase,
+            target_revision_id=str(job.target_revision_id) if job.target_revision_id else None,
+            target_snapshot_sha256=job.target_snapshot_sha256)
+    return value
 
 
 class AnalysisStore:
@@ -69,6 +78,20 @@ class AnalysisStore:
         job = self.db.scalar(query)
         if job is None:
             raise HTTPException(404, "Analysis job not found")
+        if job.proposal_pair_id is not None:
+            from server.models import AssistantEditProposal, AssistantEditTransaction, AssistantProposalSpicePair
+            pair=self.db.get(AssistantProposalSpicePair,job.proposal_pair_id)
+            if pair is None:raise HTTPException(404,"Analysis job not found")
+            transaction=self.db.scalar(select(AssistantEditTransaction.transaction_id).where(AssistantEditTransaction.proposal_id==pair.proposal_id))
+            if job.proposal_phase!="post_commit" and (pair.preview_result_sha256 is None or transaction is None):
+                proposal=self.db.scalar(select(AssistantEditProposal).where(AssistantEditProposal.proposal_id==pair.proposal_id))
+                if proposal is None or proposal.payload_json is None or proposal.expires_at<=now():
+                    raise HTTPException(410,{"code":"proposal_spice_unavailable"})
+                from .proposal_store import ProposalStore
+                try:ProposalStore(self.db).artifact(proposal,now())
+                except HTTPException:raise HTTPException(410,{"code":"proposal_spice_unavailable"}) from None
+            if job.proposal_phase=="post_commit" and transaction is None:
+                raise HTTPException(410,{"code":"proposal_spice_unavailable"})
         return job
 
     def publish(self, job, event_type, payload):
@@ -180,12 +203,23 @@ class AnalysisStore:
 
     def cancel(self, job_id, user_id):
         job = self.owned(job_id, user_id, lock=True)
-        if job.status in ACTIVE and not job.cancel_requested:
-            job.cancel_requested = True
-            self.publish(job, "cancel_requested", {})
-            if job.status == "pending":
-                job.status, job.finished_at = "cancelled", now()
-                self.settle(job)
-                self.publish(job, "cancelled", {})
+        jobs=[job]
+        if job.proposal_pair_id is not None and job.proposal_phase in {"baseline","proposed"}:
+            jobs=list(self.db.scalars(select(AnalysisJob).where(AnalysisJob.proposal_pair_id==job.proposal_pair_id,
+                AnalysisJob.proposal_phase.in_(("baseline","proposed"))).order_by(AnalysisJob.job_id).with_for_update()))
+        changed=False
+        for item in jobs:
+            if item.status in ACTIVE and not item.cancel_requested:
+                item.cancel_requested = True
+                self.publish(item, "cancel_requested", {"pair_id":str(item.proposal_pair_id)} if item.proposal_pair_id else {})
+                changed=True
+                if item.status == "pending":
+                    item.status, item.finished_at, item.error_code = "cancelled", now(), "cancelled"
+                    self.settle(item)
+                    self.publish(item, "cancelled", {})
+        if changed and job.proposal_pair_id is not None:
+            from .proposal_spice import refresh_result
+            refresh_result(self.db,job.proposal_pair_id)
+        if changed:
             self.db.commit()
         return job

@@ -68,7 +68,7 @@ def list_analyses(board_id: uuid.UUID, user: CurrentUser, db: DbSession, limiter
     if board is None:
         raise HTTPException(404, "Board not found")
     usable = select(AnalysisArtifact.artifact_id).where(AnalysisArtifact.artifact_id == AnalysisJob.artifact_id, artifact_usable()).exists()
-    query = select(AnalysisJob, PcbBoardRevision.revision, usable).join(PcbBoardRevision, PcbBoardRevision.revision_id == AnalysisJob.board_revision_id).where(PcbBoardRevision.board_id == board_id, AnalysisJob.owner_user_id == user.user_id)
+    query = select(AnalysisJob, PcbBoardRevision.revision, usable).join(PcbBoardRevision, PcbBoardRevision.revision_id == AnalysisJob.board_revision_id).where(PcbBoardRevision.board_id == board_id, AnalysisJob.owner_user_id == user.user_id,AnalysisJob.proposal_pair_id.is_(None))
     if rev is not None:
         query = query.where(PcbBoardRevision.revision == rev)
     if before:

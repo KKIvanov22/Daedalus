@@ -373,15 +373,55 @@ class AssistantScenarioRebinding(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
+class AssistantProposalSpicePair(Base):
+    """Exact asynchronous baseline/proposed SPICE comparison for one draft."""
+    __tablename__ = "assistant_proposal_spice_pairs"
+    __table_args__ = (
+        UniqueConstraint("owner_user_id", "client_request_id", name="uq_proposal_spice_request"),
+        CheckConstraint("preview_result_json IS NULL AND preview_result_sha256 IS NULL AND preview_result_bytes IS NULL OR preview_result_json IS NOT NULL AND preview_result_sha256 ~ '^[0-9a-f]{64}$' AND preview_result_bytes BETWEEN 1 AND 1048576 AND preview_result_bytes = octet_length(preview_result_json)", name="ck_proposal_spice_preview_result"),
+        CheckConstraint("post_result_json IS NULL AND post_result_sha256 IS NULL AND post_result_bytes IS NULL OR post_result_json IS NOT NULL AND post_result_sha256 ~ '^[0-9a-f]{64}$' AND post_result_bytes BETWEEN 1 AND 1048576 AND post_result_bytes = octet_length(post_result_json)", name="ck_proposal_spice_post_result"),
+        CheckConstraint("length(request_sha256)=64 AND request_sha256 ~ '^[0-9a-f]{64}$' AND payload_sha256 ~ '^[0-9a-f]{64}$' AND base_sha256 ~ '^[0-9a-f]{64}$' AND preview_sha256 ~ '^[0-9a-f]{64}$' AND scenario_sha256 ~ '^[0-9a-f]{64}$'", name="ck_proposal_spice_hashes"),
+        Index("ix_proposal_spice_proposal", "proposal_id", "created_at", "pair_id"),
+    )
+    pair_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    proposal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("assistant_edit_proposals.proposal_id", ondelete="CASCADE"), nullable=False)
+    owner_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False)
+    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("projects.project_id", ondelete="CASCADE"), nullable=False)
+    board_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("pcb_boards.board_id", ondelete="CASCADE"), nullable=False)
+    base_revision_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("pcb_board_revisions.revision_id", ondelete="CASCADE"), nullable=False)
+    scenario_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("assistant_scenarios.scenario_id", ondelete="CASCADE"), nullable=False)
+    client_request_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    request_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    base_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    preview_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    scenario_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    run: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    baseline_job_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False, unique=True)
+    proposed_job_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False, unique=True)
+    post_commit_job_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True, unique=True)
+    preview_result_json: Mapped[str | None] = mapped_column(Text, nullable=True, deferred=True)
+    preview_result_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    preview_result_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    post_result_json: Mapped[str | None] = mapped_column(Text, nullable=True, deferred=True)
+    post_result_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    post_result_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
 class AnalysisArtifact(Base):
     """Immutable compressed solver data, durably staged before private archival."""
     __tablename__ = "analysis_artifacts"
     __table_args__ = (
         CheckConstraint("storage_status IN ('pending','processing','uploaded','failed')", name="ck_analysis_artifact_storage"),
         CheckConstraint("size_bytes > 0 AND uncompressed_bytes > 0 AND attempts >= 0", name="ck_analysis_artifact_dimensions"),
+        CheckConstraint("(proposal_phase IS NULL AND target_snapshot_sha256 IS NULL AND target_revision_id IS NULL) OR (proposal_phase IN ('baseline','proposed','post_commit') AND target_snapshot_sha256 ~ '^[0-9a-f]{64}$' AND ((proposal_phase='baseline' AND target_revision_id=board_revision_id) OR (proposal_phase='proposed' AND target_revision_id IS NULL) OR (proposal_phase='post_commit' AND target_revision_id IS NOT NULL)))", name="ck_analysis_artifact_proposal_target"),
     )
     artifact_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     board_revision_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("pcb_board_revisions.revision_id", ondelete="CASCADE"), nullable=False, index=True)
+    target_revision_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("pcb_board_revisions.revision_id", ondelete="CASCADE"), nullable=True, index=True)
+    proposal_phase: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    target_snapshot_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("projects.project_id", ondelete="CASCADE"), nullable=False, index=True)
     object_key: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     sha256: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -402,9 +442,14 @@ class AnalysisJob(Base):
         UniqueConstraint("owner_user_id", "client_request_id", name="uq_analysis_job_request"),
         CheckConstraint("status IN ('pending','running','completed','failed','cancelled')", name="ck_analysis_job_status"),
         CheckConstraint("attempts >= 0 AND reserved_seconds >= 0 AND compute_milliseconds >= 0 AND uncertain_seconds >= 0", name="ck_analysis_job_nonnegative"),
+        CheckConstraint("(proposal_pair_id IS NULL AND proposal_phase IS NULL AND target_snapshot_sha256 IS NULL AND target_revision_id IS NULL) OR (proposal_pair_id IS NOT NULL AND proposal_phase IN ('baseline','proposed','post_commit') AND target_snapshot_sha256 ~ '^[0-9a-f]{64}$' AND ((proposal_phase='baseline' AND target_revision_id=board_revision_id) OR (proposal_phase='proposed' AND target_revision_id IS NULL) OR (proposal_phase='post_commit' AND target_revision_id IS NOT NULL)))", name="ck_analysis_job_proposal_target"),
     )
     job_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     board_revision_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("pcb_board_revisions.revision_id", ondelete="CASCADE"), nullable=False, index=True)
+    target_revision_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("pcb_board_revisions.revision_id", ondelete="CASCADE"), nullable=True, index=True)
+    proposal_pair_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("assistant_proposal_spice_pairs.pair_id", ondelete="CASCADE"), nullable=True, index=True)
+    proposal_phase: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    target_snapshot_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     scenario_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("assistant_scenarios.scenario_id", ondelete="CASCADE"), nullable=False)
     project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("projects.project_id", ondelete="CASCADE"), nullable=False, index=True)
     owner_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False, index=True)
@@ -667,6 +712,7 @@ class AssistantEditApproval(Base):
         CheckConstraint("expires_at > created_at AND expires_at <= created_at + interval '1 hour' AND receipt_expires_at >= expires_at", name="ck_edit_approval_expiry"),
         CheckConstraint("(closed_at IS NULL AND closed_reason IS NULL AND token_digest IS NOT NULL AND token_digest ~ '^[0-9a-f]{64}$') OR (closed_at IS NOT NULL AND closed_reason IS NOT NULL AND token_digest IS NULL AND closed_reason IN ('consumed','replaced','revoked','dismissed','expired','logout'))", name="ck_edit_approval_state"),
         CheckConstraint("jsonb_typeof(analysis_acknowledgements)='array' AND jsonb_array_length(analysis_acknowledgements)<=16",name="ck_edit_approval_analysis_acknowledgements"),
+        CheckConstraint("jsonb_typeof(spice_acknowledgements)='array' AND jsonb_array_length(spice_acknowledgements)<=8",name="ck_edit_approval_spice_acknowledgements"),
     )
     approval_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     owner_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False)
@@ -679,6 +725,7 @@ class AssistantEditApproval(Base):
     checks_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     inverse_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     analysis_acknowledgements: Mapped[list] = mapped_column(JSONB,nullable=False,default=list,server_default=text("'[]'::jsonb"))
+    spice_acknowledgements: Mapped[list] = mapped_column(JSONB,nullable=False,default=list,server_default=text("'[]'::jsonb"))
     token_digest: Mapped[str | None] = mapped_column(String(64), nullable=True, deferred=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

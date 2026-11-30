@@ -1,0 +1,599 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daedalus.local/schemas/proposal_spice_pair/1",
+  "$defs": {
+    "AcAnalysis": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "ac",
+          "title": "Kind",
+          "type": "string"
+        },
+        "start_hz": {
+          "exclusiveMinimum": 0,
+          "maximum": 1000000000000.0,
+          "title": "Start Hz",
+          "type": "number"
+        },
+        "stop_hz": {
+          "exclusiveMinimum": 0,
+          "maximum": 1000000000000.0,
+          "title": "Stop Hz",
+          "type": "number"
+        },
+        "points_per_decade": {
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "Points Per Decade",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "start_hz",
+        "stop_hz",
+        "points_per_decade"
+      ],
+      "title": "AcAnalysis",
+      "type": "object"
+    },
+    "DcSweep": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "dc",
+          "title": "Kind",
+          "type": "string"
+        },
+        "source_component_id": {
+          "format": "uuid",
+          "title": "Source Component Id",
+          "type": "string"
+        },
+        "start": {
+          "maximum": 1000000000000.0,
+          "minimum": -1000000000000.0,
+          "title": "Start",
+          "type": "number"
+        },
+        "stop": {
+          "maximum": 1000000000000.0,
+          "minimum": -1000000000000.0,
+          "title": "Stop",
+          "type": "number"
+        },
+        "step": {
+          "exclusiveMinimum": 0,
+          "maximum": 1000000000000.0,
+          "title": "Step",
+          "type": "number"
+        }
+      },
+      "required": [
+        "kind",
+        "source_component_id",
+        "start",
+        "stop",
+        "step"
+      ],
+      "title": "DcSweep",
+      "type": "object"
+    },
+    "OperatingPoint": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "op",
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "OperatingPoint",
+      "type": "object"
+    },
+    "ProposalSpiceComparison": {
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "const": "proposal_spice_comparison/1",
+          "default": "proposal_spice_comparison/1",
+          "title": "Schema",
+          "type": "string"
+        },
+        "phase": {
+          "const": "preview",
+          "title": "Phase",
+          "type": "string"
+        },
+        "pair_id": {
+          "format": "uuid",
+          "title": "Pair Id",
+          "type": "string"
+        },
+        "proposal_id": {
+          "format": "uuid",
+          "title": "Proposal Id",
+          "type": "string"
+        },
+        "payload_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Payload Sha256",
+          "type": "string"
+        },
+        "board_id": {
+          "format": "uuid",
+          "title": "Board Id",
+          "type": "string"
+        },
+        "base_revision_id": {
+          "format": "uuid",
+          "title": "Base Revision Id",
+          "type": "string"
+        },
+        "base_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Base Sha256",
+          "type": "string"
+        },
+        "preview_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Preview Sha256",
+          "type": "string"
+        },
+        "scenario_id": {
+          "format": "uuid",
+          "title": "Scenario Id",
+          "type": "string"
+        },
+        "scenario_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Scenario Sha256",
+          "type": "string"
+        },
+        "scenario_name": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Scenario Name",
+          "type": "string"
+        },
+        "input_provenance": {
+          "const": "user_supplied_unverified",
+          "default": "user_supplied_unverified",
+          "title": "Input Provenance",
+          "type": "string"
+        },
+        "run": {
+          "$ref": "#/$defs/SpiceRunInput"
+        },
+        "baseline": {
+          "$ref": "#/$defs/ProposalSpiceJobEvidence"
+        },
+        "proposed": {
+          "$ref": "#/$defs/ProposalSpiceJobEvidence"
+        }
+      },
+      "required": [
+        "phase",
+        "pair_id",
+        "proposal_id",
+        "payload_sha256",
+        "board_id",
+        "base_revision_id",
+        "base_sha256",
+        "preview_sha256",
+        "scenario_id",
+        "scenario_sha256",
+        "scenario_name",
+        "run",
+        "baseline",
+        "proposed"
+      ],
+      "title": "ProposalSpiceComparison",
+      "type": "object"
+    },
+    "ProposalSpiceJobEvidence": {
+      "additionalProperties": false,
+      "properties": {
+        "phase": {
+          "enum": [
+            "baseline",
+            "proposed",
+            "post_commit"
+          ],
+          "title": "Phase",
+          "type": "string"
+        },
+        "job_id": {
+          "format": "uuid",
+          "title": "Job Id",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "running",
+            "completed",
+            "failed",
+            "cancelled"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "error_code": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Error Code"
+        },
+        "input_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Input Sha256",
+          "type": "string"
+        },
+        "target_snapshot_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Target Snapshot Sha256",
+          "type": "string"
+        },
+        "target_revision_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Target Revision Id"
+        },
+        "cache_hit": {
+          "title": "Cache Hit",
+          "type": "boolean"
+        },
+        "compute_milliseconds": {
+          "minimum": 0,
+          "title": "Compute Milliseconds",
+          "type": "integer"
+        },
+        "usage_uncertain_seconds": {
+          "minimum": 0,
+          "title": "Usage Uncertain Seconds",
+          "type": "integer"
+        },
+        "artifact_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Artifact Sha256"
+        },
+        "summary": {
+          "additionalProperties": true,
+          "title": "Summary",
+          "type": "object"
+        }
+      },
+      "required": [
+        "phase",
+        "job_id",
+        "status",
+        "error_code",
+        "input_sha256",
+        "target_snapshot_sha256",
+        "target_revision_id",
+        "cache_hit",
+        "compute_milliseconds",
+        "usage_uncertain_seconds",
+        "artifact_sha256",
+        "summary"
+      ],
+      "title": "ProposalSpiceJobEvidence",
+      "type": "object"
+    },
+    "ProposalSpicePostCommit": {
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "const": "proposal_spice_post_commit/1",
+          "default": "proposal_spice_post_commit/1",
+          "title": "Schema",
+          "type": "string"
+        },
+        "phase": {
+          "const": "post_commit",
+          "title": "Phase",
+          "type": "string"
+        },
+        "pair_id": {
+          "format": "uuid",
+          "title": "Pair Id",
+          "type": "string"
+        },
+        "proposal_id": {
+          "format": "uuid",
+          "title": "Proposal Id",
+          "type": "string"
+        },
+        "transaction_id": {
+          "format": "uuid",
+          "title": "Transaction Id",
+          "type": "string"
+        },
+        "committed_revision_id": {
+          "format": "uuid",
+          "title": "Committed Revision Id",
+          "type": "string"
+        },
+        "committed_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Committed Sha256",
+          "type": "string"
+        },
+        "approved_comparison_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Approved Comparison Sha256",
+          "type": "string"
+        },
+        "source_scenario_id": {
+          "format": "uuid",
+          "title": "Source Scenario Id",
+          "type": "string"
+        },
+        "source_scenario_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Source Scenario Sha256",
+          "type": "string"
+        },
+        "result": {
+          "$ref": "#/$defs/ProposalSpiceJobEvidence"
+        }
+      },
+      "required": [
+        "phase",
+        "pair_id",
+        "proposal_id",
+        "transaction_id",
+        "committed_revision_id",
+        "committed_sha256",
+        "approved_comparison_sha256",
+        "source_scenario_id",
+        "source_scenario_sha256",
+        "result"
+      ],
+      "title": "ProposalSpicePostCommit",
+      "type": "object"
+    },
+    "SpiceRunInput": {
+      "additionalProperties": false,
+      "properties": {
+        "analysis": {
+          "discriminator": {
+            "mapping": {
+              "ac": "#/$defs/AcAnalysis",
+              "dc": "#/$defs/DcSweep",
+              "op": "#/$defs/OperatingPoint",
+              "tran": "#/$defs/Transient"
+            },
+            "propertyName": "kind"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/OperatingPoint"
+            },
+            {
+              "$ref": "#/$defs/Transient"
+            },
+            {
+              "$ref": "#/$defs/AcAnalysis"
+            },
+            {
+              "$ref": "#/$defs/DcSweep"
+            }
+          ],
+          "title": "Analysis"
+        }
+      },
+      "required": [
+        "analysis"
+      ],
+      "title": "SpiceRunInput",
+      "type": "object"
+    },
+    "Transient": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "tran",
+          "title": "Kind",
+          "type": "string"
+        },
+        "step_s": {
+          "exclusiveMinimum": 0,
+          "maximum": 1000000000000.0,
+          "title": "Step S",
+          "type": "number"
+        },
+        "stop_s": {
+          "exclusiveMinimum": 0,
+          "maximum": 1000000000000.0,
+          "title": "Stop S",
+          "type": "number"
+        },
+        "start_s": {
+          "default": 0,
+          "maximum": 1000000000000.0,
+          "minimum": 0,
+          "title": "Start S",
+          "type": "number"
+        }
+      },
+      "required": [
+        "kind",
+        "step_s",
+        "stop_s"
+      ],
+      "title": "Transient",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "proposal_spice_pair/1",
+      "default": "proposal_spice_pair/1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "pair_id": {
+      "format": "uuid",
+      "title": "Pair Id",
+      "type": "string"
+    },
+    "proposal_id": {
+      "format": "uuid",
+      "title": "Proposal Id",
+      "type": "string"
+    },
+    "client_request_id": {
+      "format": "uuid",
+      "title": "Client Request Id",
+      "type": "string"
+    },
+    "payload_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Payload Sha256",
+      "type": "string"
+    },
+    "request_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Request Sha256",
+      "type": "string"
+    },
+    "scenario_id": {
+      "format": "uuid",
+      "title": "Scenario Id",
+      "type": "string"
+    },
+    "scenario_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Scenario Sha256",
+      "type": "string"
+    },
+    "run": {
+      "$ref": "#/$defs/SpiceRunInput"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "preview_status": {
+      "enum": [
+        "pending",
+        "running",
+        "completed",
+        "failed",
+        "cancelled"
+      ],
+      "title": "Preview Status",
+      "type": "string"
+    },
+    "baseline": {
+      "$ref": "#/$defs/ProposalSpiceJobEvidence"
+    },
+    "proposed": {
+      "$ref": "#/$defs/ProposalSpiceJobEvidence"
+    },
+    "preview_evidence": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ProposalSpiceComparison"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "preview_result_sha256": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Preview Result Sha256"
+    },
+    "post_commit": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ProposalSpiceJobEvidence"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "post_commit_evidence": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ProposalSpicePostCommit"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "post_result_sha256": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Post Result Sha256"
+    }
+  },
+  "required": [
+    "pair_id",
+    "proposal_id",
+    "client_request_id",
+    "payload_sha256",
+    "request_sha256",
+    "scenario_id",
+    "scenario_sha256",
+    "run",
+    "created_at",
+    "preview_status",
+    "baseline",
+    "proposed",
+    "preview_evidence",
+    "preview_result_sha256",
+    "post_commit",
+    "post_commit_evidence",
+    "post_result_sha256"
+  ],
+  "title": "ProposalSpicePairView",
+  "type": "object"
+}

@@ -32,6 +32,16 @@
       "title": "Analysis Acknowledgements",
       "type": "array",
       "uniqueItems": true
+    },
+    "spice_acknowledgements": {
+      "items": {
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "maxItems": 8,
+      "title": "Spice Acknowledgements",
+      "type": "array",
+      "uniqueItems": true
     }
   },
   "required": [

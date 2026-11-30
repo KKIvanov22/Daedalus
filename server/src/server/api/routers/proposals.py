@@ -6,17 +6,22 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from starlette.responses import JSONResponse
+from sqlalchemy import select
 
 from server.api.dependencies import CurrentUser, DbSession, RateLimiterDependency
 from server.assistant.proposal_operations import CreateProposalRequest
 from server.assistant.proposal_artifacts import ArtifactTooLarge
 from server.assistant.proposal_store import DismissPreviewRequest, ProposalPage, ProposalReceipt, ProposalSettings, ProposalStore
 from server.assistant.proposal_authorization import ApprovalGrant, ApprovalStore, ApprovePreviewRequest, CommitPreviewRequest, TransactionResult, TransactionPage
+from server.assistant.proposal_spice import ProposalSpiceRequest, ProposalSpicePairView, ProposalSpicePairsPage, ProposalSpiceStore
 from server.assistant.proposal_postchecks import artifact as postcheck_artifact
 from server.assistant.proposal_undo import UndoProposalRequest, create_undo
 from server.domain.commands import CommandError
 from server.services.pcb_service import StaleRevisionError
 from server.services.rate_limit_service import RateLimitExceeded
+from server.assistant.analysis_store import WAKE_QUEUE
+from server.services.redis_client import get_redis_client
+from server.models import AnalysisJob, AssistantProposalSpicePair
 
 def no_cache(response:Response):
     response.headers["Cache-Control"]="no-store"
@@ -87,6 +92,33 @@ def dismiss_preview(proposal_id:uuid.UUID, body:DismissPreviewRequest, user:Curr
     return ProposalStore(db,config).dismiss(proposal_id,user.user_id,body.payload_sha256)
 
 
+@router.get("/proposals/{proposal_id}/spice",response_model=ProposalSpicePairsPage)
+def list_proposal_spice(proposal_id:uuid.UUID,user:CurrentUser,db:DbSession,limiter:RateLimiterDependency):
+    rate(limiter,user.user_id)
+    return ProposalSpiceStore(db).list(proposal_id,user.user_id)
+
+
+@router.post("/proposals/{proposal_id}/spice",status_code=202,response_model=ProposalSpicePairView)
+def create_proposal_spice(proposal_id:uuid.UUID,body:ProposalSpiceRequest,user:CurrentUser,db:DbSession,limiter:RateLimiterDependency):
+    rate(limiter,user.user_id,write=True)
+    try:
+        pair=ProposalSpiceStore(db).create(proposal_id,user.user_id,body)
+    except ValueError as error:
+        raise HTTPException(422,str(error)) from None
+    try:
+        redis=get_redis_client()
+        for identifier in (pair.baseline.job_id,pair.proposed.job_id):redis.lpush(WAKE_QUEUE,str(identifier))
+        redis.ltrim(WAKE_QUEUE,0,999)
+    except Exception:pass
+    return pair
+
+
+@router.post("/proposals/{proposal_id}/spice/{pair_id}/cancel",response_model=ProposalSpicePairView)
+def cancel_proposal_spice(proposal_id:uuid.UUID,pair_id:uuid.UUID,user:CurrentUser,db:DbSession,limiter:RateLimiterDependency):
+    rate(limiter,user.user_id,write=True)
+    return ProposalSpiceStore(db).cancel(pair_id,user.user_id,proposal_id)
+
+
 @router.get("/proposals/{proposal_id}/changes")
 def list_changes(proposal_id:uuid.UUID, user:CurrentUser, db:DbSession, limiter:RateLimiterDependency,
                  offset:Annotated[int,Query(ge=0,le=1000000)]=0, limit:Annotated[int,Query(ge=1,le=100)]=50):
@@ -119,7 +151,17 @@ def read_proposal_base(proposal_id:uuid.UUID,user:CurrentUser,db:DbSession,limit
 @router.post("/proposals/{proposal_id}/commit",status_code=201,response_model=TransactionResult)
 def commit_preview(proposal_id:uuid.UUID,body:CommitPreviewRequest,user:CurrentUser,db:DbSession,limiter:RateLimiterDependency):
     rate(limiter,user.user_id,write=True)
-    try:return ApprovalStore(db).commit(proposal_id,user.user_id,body)
+    try:
+        result=ApprovalStore(db).commit(proposal_id,user.user_id,body)
+        jobs=list(db.scalars(select(AnalysisJob.job_id).join(AssistantProposalSpicePair,AssistantProposalSpicePair.pair_id==AnalysisJob.proposal_pair_id).where(
+            AssistantProposalSpicePair.proposal_id==proposal_id,AnalysisJob.proposal_phase=="post_commit",AnalysisJob.status=="pending")))
+        if jobs:
+            try:
+                redis=get_redis_client()
+                for identifier in jobs:redis.lpush(WAKE_QUEUE,str(identifier))
+                redis.ltrim(WAKE_QUEUE,0,999)
+            except Exception:pass
+        return result
     except StaleRevisionError as error:raise HTTPException(409,{"code":"stale_revision","current_revision_id":str(error.current_revision_id)}) from None
     except (CommandError,ValueError) as error:raise HTTPException(422,str(error)) from None
 
@@ -135,6 +177,13 @@ def read_transaction(transaction_id:uuid.UUID,user:CurrentUser,db:DbSession,limi
     rate(limiter,user.user_id)
     store=ApprovalStore(db)
     return store.response(store.owned_transaction(transaction_id,user.user_id))
+
+
+@router.get("/transactions/{transaction_id}/spice",response_model=ProposalSpicePairsPage)
+def read_transaction_spice(transaction_id:uuid.UUID,user:CurrentUser,db:DbSession,limiter:RateLimiterDependency):
+    rate(limiter,user.user_id)
+    row,audit_json=ApprovalStore(db).audit(transaction_id,user.user_id)
+    return ProposalSpiceStore(db).committed_list(row,audit_json)
 
 
 @router.get("/boards/{board_id}/transactions",response_model=TransactionPage)

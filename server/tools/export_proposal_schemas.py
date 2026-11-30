@@ -13,8 +13,10 @@ from server.assistant.proposal_wire import proposal_wire_contract
 from server.assistant.proposal_operations import OPERATION_PAYLOADS
 from server.assistant.proposal_sources import ModelDraftSource
 from server.assistant.proposal_tools import SelectEditOperationsArgs
-from server.assistant.proposal_tools import GetProposalAnalysisArgs
+from server.assistant.proposal_tools import GetProposalAnalysisArgs, GetProposalSpiceArgs
 from server.assistant.proposal_analysis_contracts import ProposalAnalysisRequest, PreviewAnalysis, PostCommitAnalysis, ScenarioReference
+from server.assistant.proposal_spice import (ProposalSpiceRequest, ProposalSpiceJobEvidence,
+    ProposalSpiceComparison, ProposalSpicePostCommit, ProposalSpicePairView, ProposalSpicePairsPage, ProposalSpiceRead)
 
 
 def main():
@@ -25,6 +27,16 @@ def main():
     schemas.append(("edit_model_source",ModelDraftSource.model_json_schema()))
     schemas.append(("edit_operation_selection",SelectEditOperationsArgs.model_json_schema()))
     schemas.extend((name,model.model_json_schema()) for name,model in [("edit_analysis_request",ProposalAnalysisRequest),("edit_analysis_preview",PreviewAnalysis),("edit_analysis_post_commit",PostCommitAnalysis),("edit_analysis_source",ScenarioReference),("edit_analysis_read",GetProposalAnalysisArgs)])
+    schemas.extend((name,model.model_json_schema()) for name,model in [
+        ("proposal_spice_request",ProposalSpiceRequest),
+        ("proposal_spice_job_evidence",ProposalSpiceJobEvidence),
+        ("proposal_spice_comparison",ProposalSpiceComparison),
+        ("proposal_spice_post_commit",ProposalSpicePostCommit),
+        ("proposal_spice_pair",ProposalSpicePairView),
+        ("proposal_spice_pairs",ProposalSpicePairsPage),
+        ("proposal_spice_read",ProposalSpiceRead),
+    ])
+    schemas.append(("edit_proposal_spice_read",GetProposalSpiceArgs.model_json_schema()))
     for name,schema in schemas:
         value={"$schema":"https://json-schema.org/draft/2020-12/schema","$id":f"https://daedalus.local/schemas/{name}/1",**schema}
         (root/(name+".schema.json")).write_text(json.dumps(value,ensure_ascii=True,indent=2)+"\n",encoding="utf-8")

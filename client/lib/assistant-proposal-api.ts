@@ -2,10 +2,11 @@ import { assistantRequest as request } from "./assistant-request";
 import { browserSessionFetch } from "./session-coordinator";
 import { ClientApiError } from "./client-api";
 import type { CanonicalBoard } from "./contracts";
-import type { EditApproval, EditCommitIdentity, EditPage, EditPostChecks, EditReceipt, EditTransaction } from "./assistant-proposal-contracts";
+import type { EditApproval, EditCommitIdentity, EditPage, EditPostChecks, EditReceipt, EditTransaction, ProposalSpicePair, ProposalSpicePairs } from "./assistant-proposal-contracts";
 import { assertEditBoard, editDigest, verifyEditArtifact, parseEditJson } from "./assistant-proposal-integrity";
 import { assertPostCommitAnalyses } from "./assistant-proposal-analysis-integrity";
 import type { EditAnalysisRequest } from "./assistant-proposal-analysis-contracts";
+import type { AnalysisRun } from "./assistant-analysis-contracts";
 
 async function jsonArtifact(path:string,sha:string,signal:AbortSignal,size?:number,maxBytes=16*1024**2) {
   if(!/^[a-f0-9]{64}$/.test(sha)||size!==undefined&&(!Number.isSafeInteger(size)||size<1||size>maxBytes))throw new Error("Invalid saved artifact metadata.");
@@ -34,7 +35,11 @@ export const editApi={
     const artifact=await verifyEditArtifact(raw.bytes,receipt,ownerId),before=parseEditJson(base.text) as CanonicalBoard;
     assertEditBoard(before,receipt.board_id,receipt.base_revision);signal.throwIfAborted();return {artifact,before};
   },
-  approve:(receipt:EditReceipt,checks:string,signal:AbortSignal,analysisAcknowledgements:string[]=[])=>request<EditApproval>(`/proposals/${receipt.proposal_id}/approve`,{expected_revision_id:receipt.base_revision_id,payload_sha256:receipt.payload_sha256,checks_sha256:checks,acknowledge_risks:true,analysis_acknowledgements:analysisAcknowledgements},signal),
+  approve:(receipt:EditReceipt,checks:string,signal:AbortSignal,analysisAcknowledgements:string[]=[],spiceAcknowledgements:string[]=[])=>request<EditApproval>(`/proposals/${receipt.proposal_id}/approve`,{expected_revision_id:receipt.base_revision_id,payload_sha256:receipt.payload_sha256,checks_sha256:checks,acknowledge_risks:true,analysis_acknowledgements:analysisAcknowledgements,spice_acknowledgements:spiceAcknowledgements},signal),
+  spicePairs:(proposalId:string,signal:AbortSignal)=>request<ProposalSpicePairs>(`/proposals/${proposalId}/spice`,undefined,signal),
+  runSpice:(receipt:EditReceipt,scenarioId:string,run:AnalysisRun,requestId:string,signal:AbortSignal)=>request<ProposalSpicePair>(`/proposals/${receipt.proposal_id}/spice`,{client_request_id:requestId,expected_revision_id:receipt.base_revision_id,payload_sha256:receipt.payload_sha256,scenario_id:scenarioId,run},signal),
+  cancelSpice:(proposalId:string,pairId:string,signal:AbortSignal)=>request<ProposalSpicePair>(`/proposals/${proposalId}/spice/${pairId}/cancel`,{},signal),
+  transactionSpice:(transactionId:string,signal:AbortSignal)=>request<ProposalSpicePairs>(`/transactions/${transactionId}/spice`,undefined,signal),
   commit:(identity:EditCommitIdentity,token:string|null,signal:AbortSignal)=>request<EditTransaction>(`/proposals/${identity.proposal_id}/commit`,{client_request_id:identity.client_request_id,approval_id:identity.approval_id,expected_revision_id:identity.expected_revision_id,payload_sha256:identity.payload_sha256,approval_token:token},signal),
   revoke:(receipt:Pick<EditReceipt,"proposal_id"|"payload_sha256">,signal:AbortSignal)=>request<{revoked:number}>(`/proposals/${receipt.proposal_id}/revoke-approval`,{payload_sha256:receipt.payload_sha256},signal),
   dismiss:(receipt:EditReceipt,signal:AbortSignal)=>request<EditReceipt>(`/proposals/${receipt.proposal_id}/dismiss`,{payload_sha256:receipt.payload_sha256},signal),

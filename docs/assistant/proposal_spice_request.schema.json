@@ -1,0 +1,206 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://daedalus.local/schemas/proposal_spice_request/1",
+  "$defs": {
+    "AcAnalysis": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "ac",
+          "title": "Kind",
+          "type": "string"
+        },
+        "start_hz": {
+          "exclusiveMinimum": 0,
+          "maximum": 1000000000000.0,
+          "title": "Start Hz",
+          "type": "number"
+        },
+        "stop_hz": {
+          "exclusiveMinimum": 0,
+          "maximum": 1000000000000.0,
+          "title": "Stop Hz",
+          "type": "number"
+        },
+        "points_per_decade": {
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "Points Per Decade",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "start_hz",
+        "stop_hz",
+        "points_per_decade"
+      ],
+      "title": "AcAnalysis",
+      "type": "object"
+    },
+    "DcSweep": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "dc",
+          "title": "Kind",
+          "type": "string"
+        },
+        "source_component_id": {
+          "format": "uuid",
+          "title": "Source Component Id",
+          "type": "string"
+        },
+        "start": {
+          "maximum": 1000000000000.0,
+          "minimum": -1000000000000.0,
+          "title": "Start",
+          "type": "number"
+        },
+        "stop": {
+          "maximum": 1000000000000.0,
+          "minimum": -1000000000000.0,
+          "title": "Stop",
+          "type": "number"
+        },
+        "step": {
+          "exclusiveMinimum": 0,
+          "maximum": 1000000000000.0,
+          "title": "Step",
+          "type": "number"
+        }
+      },
+      "required": [
+        "kind",
+        "source_component_id",
+        "start",
+        "stop",
+        "step"
+      ],
+      "title": "DcSweep",
+      "type": "object"
+    },
+    "OperatingPoint": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "op",
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "OperatingPoint",
+      "type": "object"
+    },
+    "SpiceRunInput": {
+      "additionalProperties": false,
+      "properties": {
+        "analysis": {
+          "discriminator": {
+            "mapping": {
+              "ac": "#/$defs/AcAnalysis",
+              "dc": "#/$defs/DcSweep",
+              "op": "#/$defs/OperatingPoint",
+              "tran": "#/$defs/Transient"
+            },
+            "propertyName": "kind"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/OperatingPoint"
+            },
+            {
+              "$ref": "#/$defs/Transient"
+            },
+            {
+              "$ref": "#/$defs/AcAnalysis"
+            },
+            {
+              "$ref": "#/$defs/DcSweep"
+            }
+          ],
+          "title": "Analysis"
+        }
+      },
+      "required": [
+        "analysis"
+      ],
+      "title": "SpiceRunInput",
+      "type": "object"
+    },
+    "Transient": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "tran",
+          "title": "Kind",
+          "type": "string"
+        },
+        "step_s": {
+          "exclusiveMinimum": 0,
+          "maximum": 1000000000000.0,
+          "title": "Step S",
+          "type": "number"
+        },
+        "stop_s": {
+          "exclusiveMinimum": 0,
+          "maximum": 1000000000000.0,
+          "title": "Stop S",
+          "type": "number"
+        },
+        "start_s": {
+          "default": 0,
+          "maximum": 1000000000000.0,
+          "minimum": 0,
+          "title": "Start S",
+          "type": "number"
+        }
+      },
+      "required": [
+        "kind",
+        "step_s",
+        "stop_s"
+      ],
+      "title": "Transient",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "client_request_id": {
+      "format": "uuid",
+      "title": "Client Request Id",
+      "type": "string"
+    },
+    "expected_revision_id": {
+      "format": "uuid",
+      "title": "Expected Revision Id",
+      "type": "string"
+    },
+    "payload_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Payload Sha256",
+      "type": "string"
+    },
+    "scenario_id": {
+      "format": "uuid",
+      "title": "Scenario Id",
+      "type": "string"
+    },
+    "run": {
+      "$ref": "#/$defs/SpiceRunInput"
+    }
+  },
+  "required": [
+    "client_request_id",
+    "expected_revision_id",
+    "payload_sha256",
+    "scenario_id",
+    "run"
+  ],
+  "title": "ProposalSpiceRequest",
+  "type": "object"
+}

@@ -61,6 +61,7 @@ class ProposalSettings(DcpModel):
     project_bytes: Annotated[int, Field(strict=True, ge=16777216, le=1073741824)] = 67108864
     user_daily: Annotated[int, Field(strict=True, ge=1, le=10000)] = 128
     project_daily: Annotated[int, Field(strict=True, ge=1, le=10000)] = 64
+    max_spice_pairs_per_draft: Annotated[int, Field(strict=True, ge=1, le=8)] = 4
     retention_hours: Annotated[int, Field(strict=True, ge=1, le=168)] = 24
     receipt_days: Annotated[int, Field(strict=True, ge=1, le=365)] = 30
     read_rate_limit: Annotated[int, Field(strict=True, ge=1, le=600)] = 120
@@ -105,11 +106,17 @@ def expire_previews(db, limit=200):
 class ProposalStore:
     def __init__(self, db, policy=None):
         # Cleanup/logout helpers must remain usable by workers without the API's
-        # authentication or storage configuration. Only interactive admission
-        # and inspection need the application service.
-        from server.services.pcb_service import PcbService
+        # authentication or storage configuration. Artifact verification also
+        # needs no editor service; load it only for canonical board operations.
         self.db, self.policy = db, policy or ProposalSettings.from_environment()
-        self.service = PcbService(db)
+        self._service = None
+
+    @property
+    def service(self):
+        if self._service is None:
+            from server.services.pcb_service import PcbService
+            self._service = PcbService(self.db)
+        return self._service
 
     def clock(self):
         return self.db.scalar(select(func.clock_timestamp())).astimezone(timezone.utc)
