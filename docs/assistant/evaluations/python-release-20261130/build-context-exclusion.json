@@ -1,0 +1,63 @@
+{
+  "schema": "build_context_environment_exclusion/1",
+  "recorded_at": "2026-11-27T21:29:53.616182+00:00",
+  "verification": "passed",
+  "actual_env_copied": false,
+  "variant_probe_copied": false,
+  "example_preserved": true,
+  "probe_marker": "nonsecret sentinel only; no environment file values recorded",
+  "services_verified": [
+    "analysis-worker",
+    "api",
+    "assistant-postcheck-worker",
+    "assistant-retention-worker",
+    "assistant-worker",
+    "document-parse-worker",
+    "document-worker",
+    "storage-worker"
+  ],
+  "source_hashes": {
+    ".gitignore": "be5bc5fee29f7775649b87b8b42e06878be5a709aa7344ca311300302ed8d6b5",
+    "server/.dockerignore": "019e125df77d96f1271edb8757233895f73b9018062f5897a7b987341422871c"
+  },
+  "applies_to_current_images": true,
+  "verified_image_digests": [
+    {
+      "service": "analysis-worker",
+      "image": "sha256:17d81a10217b92f26587295c1630f66f65a2619b2f4d4c18abae1823dcf6bd97"
+    },
+    {
+      "service": "api",
+      "image": "sha256:de174f0fab8169a012a291d4fd80a8b3d74a975d046a9d98f5a76176711620e7"
+    },
+    {
+      "service": "assistant-postcheck-worker",
+      "image": "sha256:211a355ad6ecfcad4902722cf4daf98d4f692d626b7df5ec0b3ba6cdec47b9d1"
+    },
+    {
+      "service": "assistant-retention-worker",
+      "image": "sha256:34f1d8cb46a59ed1cb22225f63f2a44b53c9cb20db4d5b50558d1dd5b46f7780"
+    },
+    {
+      "service": "assistant-worker",
+      "image": "sha256:f7940e2b45736eb2c7227209e99efc16499be632d5455cd4bb0c2777a81c7e25"
+    },
+    {
+      "service": "document-parse-worker",
+      "image": "sha256:b27e81f20ff5a37df8fd766fd14df656d77ee9031ffcff77123e4ad39e5eb043"
+    },
+    {
+      "service": "document-worker",
+      "image": "sha256:e045eb3a9149b946423e2107023f7ea2b5260204d40a660a036fa16a0456c6c0"
+    },
+    {
+      "service": "storage-worker",
+      "image": "sha256:7a40fe06f8ae03877b017d041aa44e206fb3fe9b98f3e8e4aa60ae2676c4f499"
+    }
+  ],
+  "current_source_sha256": {
+    ".gitignore": "3dca2091a71a032c1c779a936cb7a2bfd8de28fb393730826a18ed7fa8f9e82a",
+    "server/.dockerignore": "019e125df77d96f1271edb8757233895f73b9018062f5897a7b987341422871c"
+  },
+  "ignore_policy_eol": "root .gitignore was normalized to CRLF after the sentinel probe; rules are unchanged"
+}

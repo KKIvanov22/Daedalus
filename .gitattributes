@@ -2,3 +2,5 @@
 server/src/server/assets/packages/sources/** -text -whitespace
 client/public/models/packages/LICENSE-*.txt -text -whitespace
 *.glb binary
+docs/assistant/evaluations/python-release-*/pip-audit-*.json -text -whitespace
+/.gitignore text eol=crlf

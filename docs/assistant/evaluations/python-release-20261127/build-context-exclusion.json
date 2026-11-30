@@ -1,0 +1,23 @@
+{
+  "schema": "build_context_environment_exclusion/1",
+  "recorded_at": "2026-11-27T21:29:53.616182+00:00",
+  "verification": "passed",
+  "actual_env_copied": false,
+  "variant_probe_copied": false,
+  "example_preserved": true,
+  "probe_marker": "nonsecret sentinel only; no environment file values recorded",
+  "services_verified": [
+    "analysis-worker",
+    "api",
+    "assistant-postcheck-worker",
+    "assistant-retention-worker",
+    "assistant-worker",
+    "document-parse-worker",
+    "document-worker",
+    "storage-worker"
+  ],
+  "source_hashes": {
+    ".gitignore": "be5bc5fee29f7775649b87b8b42e06878be5a709aa7344ca311300302ed8d6b5",
+    "server/.dockerignore": "019e125df77d96f1271edb8757233895f73b9018062f5897a7b987341422871c"
+  }
+}

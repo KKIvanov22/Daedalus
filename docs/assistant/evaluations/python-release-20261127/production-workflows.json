@@ -1,0 +1,85 @@
+{
+  "schema": "server_release_workflows/1",
+  "recorded_at": "2026-11-27T21:29:53.616182+00:00",
+  "analysis_jobs": {
+    "status": "passed",
+    "board_id": "71dc282b-fffa-4d91-9fd6-a3f71e91103f",
+    "revision": 3,
+    "scenario_id": "e813d4d0-bfde-426b-b240-4ddc7c783684",
+    "checks": [
+      {
+        "analysis": "op",
+        "job_id": "3ffa8e8a-e7cf-45c9-835b-2114bf547bd3",
+        "cache_reuse_job_id": "a1aa5d87-ab64-4252-b8fd-424720501b84"
+      },
+      {
+        "analysis": "dc",
+        "job_id": "c6e0c4bb-c9bd-4d44-a1c2-cfe2cb9d978c",
+        "samples": 6,
+        "window_points": 6
+      },
+      {
+        "analysis": "ac",
+        "job_id": "2b9c6b93-1cd7-429c-b6bf-f1afe4a703fc",
+        "samples": 21,
+        "window_points": 20
+      },
+      {
+        "analysis": "tran",
+        "job_id": "4c503dea-3da3-44e8-b819-3df41608b9ba",
+        "samples": 119,
+        "window_points": 19
+      }
+    ]
+  },
+  "parser": {
+    "verification": "passed",
+    "board_id": "2bd2833f-9cd1-469f-b680-0bf77810dbd0",
+    "project_id": "029061c9-6cf8-490c-b89c-541a3ed9233e",
+    "document_id": "811a20c2-f177-41a3-8325-273fbfc4207e",
+    "parse_id": "a42d3a4f-e7d7-4dcf-ac62-a2d0e497acf0",
+    "pdf_sha256": "1646fb2e4f8cf8c2cbd93aaf22edad368571619ad062476deca8ee29f95c65d3",
+    "result_sha256": "12e6bf6341d9269f85107dfd9dadc1b8ae154661697dae33ecf618ec43b00443",
+    "pages": 45,
+    "text_chars": 54779,
+    "browser_queued": {
+      "parse_id": "ef3bf84d-e5b3-4086-852c-c668a1d3eeb9",
+      "reused_intent": true,
+      "cancelled": true,
+      "inference_used": false
+    },
+    "browser_completed": {
+      "parse_id": "150e8e67-8a09-430d-947d-d30881725f68",
+      "pdf_sha256": "1646fb2e4f8cf8c2cbd93aaf22edad368571619ad062476deca8ee29f95c65d3",
+      "page": 21,
+      "text_sha256": "8195055976292b0c18ada66fa28001518b9f5f543899cb7a8cab8b38f67c7b8d",
+      "specifications_verified": false,
+      "inference_used": false
+    },
+    "inference_used": false,
+    "specifications_verified": false
+  },
+  "parser_browser": {
+    "queued_and_completed_real_extraction_cases_passed": true,
+    "conditional_cases_skipped_per_invocation": 1,
+    "raw_log_retained_locally": true
+  },
+  "calculation": {
+    "verification": "passed",
+    "board_id": "7d93e6ec-61ce-4394-8849-ff7e811faaf4",
+    "proposal_id": "da40b77e-4d8f-4b6f-8ee0-8bb9d80270bc",
+    "transaction_id": "70c0bb12-9c3e-49d5-a4f2-402669bb647f",
+    "paired_actual_estimates_and_missing_inputs": true,
+    "no_inferred_thermal_improvement": true,
+    "exact_conductor_geometry_and_signed_current": true,
+    "explicit_acknowledgements_and_database_guards": true,
+    "recomputed_analysis_engine_mismatch_refused": true,
+    "actual_audit_fault_rollback": true,
+    "fresh_saved_revision_child_results": true,
+    "cross_revision_source_reuse_refused": true,
+    "inference_used": false,
+    "real_browser_estimate_review_explicit_ack_commit_reuse_and_undo": true,
+    "browser_board_id": "90de6dd9-dc8b-4d24-a114-bbeca40c3f52",
+    "actual_model_analysis_pages_and_scope_cursors": true
+  }
+}

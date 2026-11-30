@@ -41,10 +41,11 @@ requires = ["uv_build>=0.12.5,<0.13.0"]
 build-backend = "uv_build"
 
 [tool.uv]
-# Keep boto3's HTTP transport above the patched TLS/proxy security floor.
-constraint-dependencies = ["urllib3>=2.8.0"]
+# Security floors for transitive HTTP transport and DNS parsing dependencies.
+constraint-dependencies = ["urllib3>=2.8.0", "dnspython>=2.9.2"]
 
 [dependency-groups]
 dev = [
     "jsonschema>=4.26,<5",
+    "packaging>=25,<27",
 ]

@@ -1,0 +1,202 @@
+{
+  "schema": "server_release_workflows/1",
+  "verified_at": "2026-11-30",
+  "images": [
+    {
+      "service": "analysis-worker",
+      "image": "sha256:17d81a10217b92f26587295c1630f66f65a2619b2f4d4c18abae1823dcf6bd97"
+    },
+    {
+      "service": "api",
+      "image": "sha256:de174f0fab8169a012a291d4fd80a8b3d74a975d046a9d98f5a76176711620e7"
+    },
+    {
+      "service": "assistant-postcheck-worker",
+      "image": "sha256:211a355ad6ecfcad4902722cf4daf98d4f692d626b7df5ec0b3ba6cdec47b9d1"
+    },
+    {
+      "service": "assistant-retention-worker",
+      "image": "sha256:34f1d8cb46a59ed1cb22225f63f2a44b53c9cb20db4d5b50558d1dd5b46f7780"
+    },
+    {
+      "service": "assistant-worker",
+      "image": "sha256:f7940e2b45736eb2c7227209e99efc16499be632d5455cd4bb0c2777a81c7e25"
+    },
+    {
+      "service": "document-parse-worker",
+      "image": "sha256:b27e81f20ff5a37df8fd766fd14df656d77ee9031ffcff77123e4ad39e5eb043"
+    },
+    {
+      "service": "document-worker",
+      "image": "sha256:e045eb3a9149b946423e2107023f7ea2b5260204d40a660a036fa16a0456c6c0"
+    },
+    {
+      "service": "storage-worker",
+      "image": "sha256:7a40fe06f8ae03877b017d041aa44e206fb3fe9b98f3e8e4aa60ae2676c4f499"
+    }
+  ],
+  "analysis_jobs": {
+    "status": "passed",
+    "board_id": "1c8172a9-5cfc-4225-9bd2-9adeaab3b2ed",
+    "revision": 3,
+    "scenario_id": "5a680884-49fa-4eb6-9234-7b4650f95a0d",
+    "checks": [
+      {
+        "analysis": "op",
+        "job_id": "1ea71cf8-7e90-48c0-bed2-573758d0fe02",
+        "cache_reuse_job_id": "58389e2c-2419-4b8f-b395-406e80af0984"
+      },
+      {
+        "analysis": "dc",
+        "job_id": "e7c56737-491f-4bd8-aea0-f0e571110d30",
+        "samples": 6,
+        "window_points": 6
+      },
+      {
+        "analysis": "ac",
+        "job_id": "d936aae5-14ec-4e7c-a084-8850b5df098b",
+        "samples": 21,
+        "window_points": 20
+      },
+      {
+        "analysis": "tran",
+        "job_id": "8d90ad4e-4940-4571-84a5-79c7dd37ce6e",
+        "samples": 119,
+        "window_points": 19
+      }
+    ]
+  },
+  "parser": {
+    "native": {
+      "status": "passed",
+      "board_id": "85cc36cb-c865-4d7e-b0aa-aba785734e58",
+      "project_id": "cd9c5f37-5c6f-4b9d-8802-b4a637b1c456",
+      "document_id": "cbb140b3-61e4-4f1e-880c-a869c64ba7ff",
+      "parse_id": "4c444b2b-e3cd-40af-8389-11e3935a4332",
+      "pdf_sha256": "1646fb2e4f8cf8c2cbd93aaf22edad368571619ad062476deca8ee29f95c65d3",
+      "result_sha256": "3f7200e98961370cc4ab9b10446ef11004b8f4040d5ca160bd268052104d6040",
+      "pages": 45,
+      "text_chars": 54779
+    },
+    "browser": {
+      "queued": {
+        "parse_id": "01ac1a64-18eb-4aff-8062-415971ef0622",
+        "reused_intent": true,
+        "cancelled": true,
+        "inference_used": false
+      },
+      "completed": {
+        "parse_id": "2a930669-52d9-4194-88cf-15e4384d43d3",
+        "pdf_sha256": "1646fb2e4f8cf8c2cbd93aaf22edad368571619ad062476deca8ee29f95c65d3",
+        "page": 21,
+        "text_sha256": "8195055976292b0c18ada66fa28001518b9f5f543899cb7a8cab8b38f67c7b8d",
+        "specifications_verified": false,
+        "inference_used": false
+      },
+      "passed_cases": 2,
+      "conditional_skips_per_invocation": 1,
+      "inference_used": false,
+      "specifications_verified": false
+    }
+  },
+  "calculation": {
+    "status": "passed",
+    "board_id": "414f7446-7e60-48e7-b8be-16a3ac59295f",
+    "proposal_id": "054859c6-5354-469d-960c-3bc243f8c1e5",
+    "transaction_id": "7b4a9f6e-0b1c-461a-bd7c-25b8999af841",
+    "paired_actual_estimates_and_missing_inputs": true,
+    "no_inferred_thermal_improvement": true,
+    "exact_conductor_geometry_and_signed_current": true,
+    "explicit_acknowledgements_and_database_guards": true,
+    "recomputed_analysis_engine_mismatch_refused": true,
+    "actual_audit_fault_rollback": true,
+    "fresh_saved_revision_child_results": true,
+    "cross_revision_source_reuse_refused": true,
+    "real_browser_review_commit_reuse_undo": true,
+    "inference_used": false
+  },
+  "spice_engine": {
+    "status": "passed",
+    "container_image": "pcb-analysis-worker (digest in report.json)",
+    "network": "none",
+    "filesystem": "read-only with bounded tmpfs",
+    "memory_bytes": 805306368,
+    "cpus": 1,
+    "checks": [
+      {
+        "analysis": "op",
+        "samples": 1,
+        "solver": "ngspice-44.2, Build Sun Jan 12 08:19:15 UTC 2025",
+        "seconds": 0.139662
+      },
+      {
+        "analysis": "dc",
+        "samples": 6,
+        "solver": "ngspice-44.2, Build Sun Jan 12 08:19:15 UTC 2025",
+        "seconds": 0.136722
+      },
+      {
+        "analysis": "ac",
+        "samples": 21,
+        "solver": "ngspice-44.2, Build Sun Jan 12 08:19:15 UTC 2025",
+        "seconds": 0.13779
+      },
+      {
+        "analysis": "tran",
+        "samples": 119,
+        "solver": "ngspice-44.2, Build Sun Jan 12 08:19:15 UTC 2025",
+        "seconds": 0.140788
+      },
+      {
+        "model": "current_source",
+        "analysis": "op",
+        "samples": 1
+      },
+      {
+        "model": "current_source",
+        "analysis": "dc",
+        "samples": 6
+      },
+      {
+        "model": "current_source",
+        "analysis": "ac",
+        "samples": 21
+      },
+      {
+        "model": "inductor",
+        "analysis": "op",
+        "samples": 1
+      },
+      {
+        "model": "inductor",
+        "analysis": "ac",
+        "samples": 21
+      },
+      {
+        "model": "inductor",
+        "analysis": "tran",
+        "samples": 119
+      },
+      {
+        "waveform": "sine",
+        "analysis": "tran",
+        "samples": 112
+      },
+      {
+        "wall_budget_includes_control_checks": "enforced"
+      },
+      {
+        "output_budget": "enforced"
+      },
+      {
+        "incompatible_ideal_sources": "failed_truthfully",
+        "diagnostic": "retained_with_canonical_bindings"
+      },
+      {
+        "cancellation": "enforced",
+        "parent_environment": "not inherited",
+        "remaining_children": 0
+      }
+    ]
+  }
+}

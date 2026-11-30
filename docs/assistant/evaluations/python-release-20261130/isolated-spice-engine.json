@@ -1,0 +1,79 @@
+{
+  "status": "passed",
+  "checks": [
+    {
+      "analysis": "op",
+      "samples": 1,
+      "solver": "ngspice-44.2, Build Sun Jan 12 08:19:15 UTC 2025",
+      "seconds": 0.139662
+    },
+    {
+      "analysis": "dc",
+      "samples": 6,
+      "solver": "ngspice-44.2, Build Sun Jan 12 08:19:15 UTC 2025",
+      "seconds": 0.136722
+    },
+    {
+      "analysis": "ac",
+      "samples": 21,
+      "solver": "ngspice-44.2, Build Sun Jan 12 08:19:15 UTC 2025",
+      "seconds": 0.13779
+    },
+    {
+      "analysis": "tran",
+      "samples": 119,
+      "solver": "ngspice-44.2, Build Sun Jan 12 08:19:15 UTC 2025",
+      "seconds": 0.140788
+    },
+    {
+      "model": "current_source",
+      "analysis": "op",
+      "samples": 1
+    },
+    {
+      "model": "current_source",
+      "analysis": "dc",
+      "samples": 6
+    },
+    {
+      "model": "current_source",
+      "analysis": "ac",
+      "samples": 21
+    },
+    {
+      "model": "inductor",
+      "analysis": "op",
+      "samples": 1
+    },
+    {
+      "model": "inductor",
+      "analysis": "ac",
+      "samples": 21
+    },
+    {
+      "model": "inductor",
+      "analysis": "tran",
+      "samples": 119
+    },
+    {
+      "waveform": "sine",
+      "analysis": "tran",
+      "samples": 112
+    },
+    {
+      "wall_budget_includes_control_checks": "enforced"
+    },
+    {
+      "output_budget": "enforced"
+    },
+    {
+      "incompatible_ideal_sources": "failed_truthfully",
+      "diagnostic": "retained_with_canonical_bindings"
+    },
+    {
+      "cancellation": "enforced",
+      "parent_environment": "not inherited",
+      "remaining_children": 0
+    }
+  ]
+}
