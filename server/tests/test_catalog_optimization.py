@@ -10,6 +10,7 @@ from pydantic import ValidationError
 
 from server.assistant.catalog_lookup import project_fields
 from server.assistant.catalog_optimization import OptimizationRequest, optimize_specs
+from server.assistant.catalog_compare import CatalogComparisonRequest, compare_specs
 from server.assistant.catalog_tools import record_references
 from test_assistant_catalog_tools import saved_store
 from test_catalog_lookup import record
@@ -60,7 +61,7 @@ def request_for(saved, *, case_2=CASE_2, constraints=None, objectives=None):
     return OptimizationRequest(candidates=pins,scenarios=[scenario(1,CASE_1,constraints,objectives),scenario(2,case_2,constraints,objectives)])
 
 
-def run(saved, request):
+def mock_catalog(saved):
     store = Mock()
     store.documents.board_project.return_value = SimpleNamespace(project_id=PROJECT)
     by_id = {item.part_id:item for item in saved}
@@ -73,11 +74,41 @@ def run(saved, request):
         result.declared_missing, result.provenance = missing, provenance
         return result
 
+    return store, read
+
+
+def run(saved, request):
+    store, read = mock_catalog(saved)
+
     with patch("server.assistant.catalog_optimization.lookup_specs", side_effect=read):
         return optimize_specs(store,BOARD,USER,request)
 
 
+def compare_v1(saved, request):
+    """The matched A07 baseline: one exact scope, explicit objectives, no constraints."""
+    store, read = mock_catalog(saved)
+    candidates = [{"part_id":item.part_id,"revision_id":item.revision_id,"expected_head_revision_id":item.revision_id} for item in saved]
+    baseline = CatalogComparisonRequest(candidates=candidates,fields=request.scenarios[0].comparison_fields())
+    with patch("server.assistant.catalog_compare.lookup_specs",side_effect=read):
+        return compare_specs(store,BOARD,USER,baseline)
+
+
 class CatalogOptimizationTests(unittest.TestCase):
+    def test_matched_a07_single_case_baseline_cannot_filter_other_case_constraints(self):
+        saved = [
+            product("2", "4", "1", "4", voltage_2="2.5"),
+            product("1", "5", "1.5", "3"),
+            product("3", "3", "2", "2", voltage_1="4", voltage_2="4"),
+        ]
+        request = request_for(saved)
+        baseline = compare_v1(saved, request)
+        optimized = run(saved, request)
+        self.assertEqual(baseline.preferred_frontier, [0, 1, 2])
+        self.assertEqual(optimized.scenarios[0].source_frontier, [0, 1, 2])
+        self.assertEqual(optimized.scenarios[1].source_frontier, [1, 2])
+        self.assertEqual(optimized.robust_source_frontier, [1, 2])
+        self.assertEqual(optimized.status, "complete")
+
     def test_exact_current_pins_unique_cases_and_equivalent_axes_are_required(self):
         saved = [product("2","4","3","3"),product("1","5","3","2")]
         request = request_for(saved)

@@ -1,0 +1,93 @@
+{
+  "schema": "catalog_optimization_v1_benchmark_manifest/1",
+  "dataset": "three matched deterministic component-alternative tasks",
+  "data_class": "synthetic_controlled_not_publisher_evidence",
+  "baseline": {
+    "name": "A07 single-case source comparison",
+    "tool": "compare_component_specs",
+    "behavior": "Evaluate numeric objectives in the first exact condition scope only. No source constraints or robust cross-case intersection are requested."
+  },
+  "optimizer": {
+    "tool": "optimize_component_alternatives",
+    "behavior": "Evaluate source constraints and numeric objectives independently in both complete condition scopes; intersect only fully known per-case Pareto frontiers."
+  },
+  "constraints": [
+    {
+      "kind": "quantity",
+      "key": "fixture_voltage",
+      "rating_kind": "guaranteed",
+      "bound": "minimum",
+      "relation": "ge",
+      "value": "3",
+      "unit": "V"
+    }
+  ],
+  "objectives": [
+    {
+      "key": "fixture_cost",
+      "rating_kind": "guaranteed",
+      "bound": "minimum",
+      "preference": "lower",
+      "target_unit": "USD"
+    },
+    {
+      "key": "fixture_area",
+      "rating_kind": "guaranteed",
+      "bound": "minimum",
+      "preference": "lower",
+      "target_unit": "mm2"
+    }
+  ],
+  "condition_cases": [
+    {
+      "scenario_id": "case-1",
+      "label": "Synthetic 5 V input case",
+      "condition_scope": {
+        "status": "complete",
+        "conditions": [
+          {"kind": "quantity", "key": "input_voltage", "relation": "eq", "value": "5", "unit": "V"}
+        ]
+      }
+    },
+    {
+      "scenario_id": "case-2",
+      "label": "Synthetic 3.3 V input case",
+      "condition_scope": {
+        "status": "complete",
+        "conditions": [
+          {"kind": "quantity", "key": "input_voltage", "relation": "eq", "value": "3.3", "unit": "V"}
+        ]
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "task_id": "cross-case-constraint-removes-baseline",
+      "candidates": [
+        {"cost_case_1": "2", "area_case_1": "4", "voltage_case_1": "5", "cost_case_2": "1", "area_case_2": "4", "voltage_case_2": "2.5"},
+        {"cost_case_1": "1", "area_case_1": "5", "voltage_case_1": "5", "cost_case_2": "1.5", "area_case_2": "3", "voltage_case_2": "3.3"},
+        {"cost_case_1": "3", "area_case_1": "3", "voltage_case_1": "4", "cost_case_2": "2", "area_case_2": "2", "voltage_case_2": "4"}
+      ],
+      "expected_status": "complete",
+      "expected_robust_frontier": [1, 2]
+    },
+    {
+      "task_id": "disjoint-per-case-frontiers",
+      "candidates": [
+        {"cost_case_1": "1", "area_case_1": "1", "voltage_case_1": "5", "cost_case_2": "1", "area_case_2": "1", "voltage_case_2": "2"},
+        {"cost_case_1": "5", "area_case_1": "5", "voltage_case_1": "2", "cost_case_2": "5", "area_case_2": "5", "voltage_case_2": "5"}
+      ],
+      "expected_status": "no_common_source_candidate",
+      "expected_robust_frontier": []
+    },
+    {
+      "task_id": "unknown-objective-withholds-robust-frontier",
+      "candidates": [
+        {"cost_case_1": "2", "area_case_1": "4", "voltage_case_1": "5", "cost_case_2": "2", "area_case_2": "4", "voltage_case_2": "5"},
+        {"cost_case_1": "1", "area_case_1": "5", "voltage_case_1": "5", "cost_case_2": "1", "area_case_2": "3", "voltage_case_2": "5", "missing_case_2_area": true}
+      ],
+      "expected_status": "insufficient_evidence",
+      "expected_robust_frontier": null
+    }
+  ]
+}

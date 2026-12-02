@@ -256,6 +256,20 @@ That source case contains one complete package condition and one complete orderi
 
 The provider gate uses `--model-optimization-only` with the same source arguments. It requires a completed configured-provider turn that selects `catalog_compare`, invokes `optimize_component_alternatives` on the exact supplied pins and cases, and cites the resulting insufficient-evidence response. The 2026-12-02 attempt failed with `provider_http_503` before a tool call or answer; its application usage record marked billing uncertain and provider execution in flight. No retry, provider switch, or answer substitution was made. Keep this gate open until the configured Gemini service returns a completed, cited turn and its provider usage state is reconciled.
 
+## Matched A07 versus A10 algorithm benchmark
+
+The frozen manifest `evaluations/catalog-optimization-v1.manifest.json` labels three synthetic source-record tasks: a baseline excluded by a later-case constraint, disjoint per-case frontiers, and an unknown second-case objective. The matched A07 baseline is the existing `compare_component_specs` operation on the first exact condition scope with explicit numeric preferences, without constraints or cross-case intersection. The A10 path uses the same candidate records and objectives plus the manifest's constraints and both complete condition scopes. This is a deterministic algorithm comparison, not a historical model-checkpoint comparison or a real circuit dataset.
+
+The retained report `evaluations/catalog-optimization-v1-20261202.json` records exact task outcomes and 20 in-memory latency samples per method and task. The first-case baseline matched 0/3 expected multi-case outcomes and included three frontier members that fail or lack evidence in another requested case. The A10 optimizer matched 3/3 expected statuses/frontiers and included zero failing or unknown members. Median algorithm latency was 2.50–3.64 ms for the baseline and 4.81–7.96 ms for A10; corresponding p95 was 2.92–4.42 ms and 5.55–9.71 ms. This extra latency is the measured cost of evaluating the second case and its constraints in this in-memory fixture; it is not production HTTP/database latency.
+
+Reproduce from `server/` without Docker, database, provider or solver calls:
+
+```powershell
+uv run --offline python tools/benchmark_catalog_optimization.py --output docs/assistant/evaluations/catalog-optimization-v1-20261202-rerun.json --repeats 20
+```
+
+The output path is create-only. Each report includes manifest and source hashes. Provider cost, solver CPU and generated-answer unsupported-claim rate are explicitly unmeasured because no model answer or solver was called. This limited synthetic result does not close the real/provider advanced-task gate or establish engineering-answer quality.
+
 ## Durable catalog submission recovery
 
 Migration `20261108_0028` adds bounded immutable `catalog_submissions` records for exact user-approved review and withdrawal requests. The browser prepares a record before attempting publication. The record holds strict normalized command input, original request UUID, owner/project/board scope, exact JSON byte count/SHA-256 and a fixed expiry. It contains no credentials or model authority. Database constraints verify bytes/hash and an update trigger prevents rewriting the input. Migration `20261109_0029` indexes project-scoped admission and cascading erasure; the owner primary key, board creation index and expiry index cover the other bounded access paths. Source quotes remain on the authenticated server rather than in browser storage. Preparing a request does not publish a catalog revision or consume review/storage admissions; execution still performs the ordinary source, current-head, ownership and quota checks.

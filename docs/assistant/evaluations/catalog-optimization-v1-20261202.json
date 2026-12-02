@@ -1,0 +1,311 @@
+{
+  "schema": "catalog_optimization_v1_benchmark_result/1",
+  "generated_at": "2026-12-02T11:35:33.703172+00:00",
+  "interpretation": "Deterministic algorithm-only comparison on synthetic source-record fixtures. It does not measure model answers, engineering quality, publisher evidence, solver performance, or production request latency.",
+  "manifest_sha256": "30f3080edbec8e23818bc9b0a98ad2c2093cfeed2da9936428a2d9f5c0147e9f",
+  "source_sha256": {
+    "server/tools/benchmark_catalog_optimization.py": "26451ab94348fb2088b7874639e1c79c06e4637e2ba2d26a3a81daa0f02f0f34",
+    "docs/assistant/evaluations/catalog-optimization-v1.manifest.json": "30f3080edbec8e23818bc9b0a98ad2c2093cfeed2da9936428a2d9f5c0147e9f",
+    "server/src/server/assistant/catalog_compare.py": "c0278a71015e0f52e0df231ed621bdd57224cda72a252dfd53e9838e80fa8ff9",
+    "server/src/server/assistant/catalog_optimization.py": "64a05e90104f4d175bfde45add975b8f36844865984d27fa1cf55d3c32625e18",
+    "server/tests/test_catalog_optimization.py": "788c95f2d2d2f478aff0ec6bc1cb3d5f3a96d7b3610b46f9807ebed04d284ca5"
+  },
+  "runtime": {
+    "python": "3.11.16",
+    "platform": "Windows-10-10.0.26200-SP0",
+    "pydantic": "2.13.5",
+    "repeats_per_method_and_task": 20
+  },
+  "metrics": {
+    "task_count": 3,
+    "v1_exact_task_matches": 0,
+    "v2_exact_task_matches": 3,
+    "v1_exact_task_accuracy": 0.0,
+    "v2_exact_task_accuracy": 1.0,
+    "v1_frontier_members_that_fail_or_have_unknown_evidence_in_another_case": 3,
+    "v2_robust_frontier_members_that_fail_or_have_unknown_evidence": 0,
+    "provider_calls": 0,
+    "provider_cost_usd": null,
+    "solver_calls": 0,
+    "solver_cpu_ms": null,
+    "unsupported_generated_claim_rate": null,
+    "not_measured_reason": "No language model answer or solver call was part of this deterministic benchmark."
+  },
+  "tasks": [
+    {
+      "task_id": "cross-case-constraint-removes-baseline",
+      "expected": {
+        "status": "complete",
+        "robust_frontier": [
+          1,
+          2
+        ]
+      },
+      "v1": {
+        "scope": "first_case_only",
+        "frontier_status": "complete_for_requested_preferences",
+        "frontier": [
+          0,
+          1,
+          2
+        ],
+        "exact_task_match": false,
+        "members_infeasible_or_unknown_in_any_requested_case": [
+          0
+        ]
+      },
+      "v2": {
+        "status": "complete",
+        "per_case_frontiers": [
+          [
+            0,
+            1,
+            2
+          ],
+          [
+            1,
+            2
+          ]
+        ],
+        "per_case_statuses": [
+          "complete_for_known_source_constraints",
+          "complete_for_known_source_constraints"
+        ],
+        "robust_frontier": [
+          1,
+          2
+        ],
+        "exact_task_match": true,
+        "members_infeasible_or_unknown_in_any_requested_case": []
+      },
+      "v1_latency": {
+        "samples_ms": [
+          3.7658,
+          3.17,
+          3.7236,
+          3.6248,
+          4.7668,
+          3.6382,
+          4.415,
+          3.3639,
+          4.3502,
+          3.6901,
+          3.9949,
+          3.177,
+          3.2284,
+          3.0381,
+          3.099,
+          3.4746,
+          4.3409,
+          3.8596,
+          3.6512,
+          3.2447
+        ],
+        "median_ms": 3.6447,
+        "p95_ms": 4.415
+      },
+      "v2_latency": {
+        "samples_ms": [
+          7.184,
+          6.8229,
+          7.3511,
+          6.7917,
+          8.864,
+          32.1742,
+          9.5535,
+          8.0496,
+          8.2059,
+          7.9662,
+          8.3347,
+          8.1442,
+          8.1827,
+          7.8409,
+          7.9569,
+          7.8008,
+          7.5111,
+          9.7122,
+          7.4537,
+          7.2644
+        ],
+        "median_ms": 7.96155,
+        "p95_ms": 9.7122
+      }
+    },
+    {
+      "task_id": "disjoint-per-case-frontiers",
+      "expected": {
+        "status": "no_common_source_candidate",
+        "robust_frontier": []
+      },
+      "v1": {
+        "scope": "first_case_only",
+        "frontier_status": "complete_for_requested_preferences",
+        "frontier": [
+          0
+        ],
+        "exact_task_match": false,
+        "members_infeasible_or_unknown_in_any_requested_case": [
+          0
+        ]
+      },
+      "v2": {
+        "status": "no_common_source_candidate",
+        "per_case_frontiers": [
+          [
+            0
+          ],
+          [
+            1
+          ]
+        ],
+        "per_case_statuses": [
+          "complete_for_known_source_constraints",
+          "complete_for_known_source_constraints"
+        ],
+        "robust_frontier": [],
+        "exact_task_match": true,
+        "members_infeasible_or_unknown_in_any_requested_case": []
+      },
+      "v1_latency": {
+        "samples_ms": [
+          2.8613,
+          3.6688,
+          2.43,
+          2.7867,
+          4.6118,
+          3.6026,
+          2.8078,
+          2.5008,
+          2.6338,
+          2.7944,
+          2.6421,
+          2.6239,
+          2.8987,
+          2.717,
+          2.9593,
+          2.7094,
+          2.5764,
+          2.9184,
+          2.6786,
+          3.0013
+        ],
+        "median_ms": 2.79055,
+        "p95_ms": 3.6688
+      },
+      "v2_latency": {
+        "samples_ms": [
+          5.4895,
+          4.5,
+          4.7026,
+          4.7859,
+          5.2735,
+          4.5662,
+          4.487,
+          4.6554,
+          4.7609,
+          4.7898,
+          5.1774,
+          5.4233,
+          4.745,
+          4.7948,
+          4.9819,
+          4.9494,
+          4.8201,
+          5.1892,
+          6.2268,
+          5.5525
+        ],
+        "median_ms": 4.80745,
+        "p95_ms": 5.5525
+      }
+    },
+    {
+      "task_id": "unknown-objective-withholds-robust-frontier",
+      "expected": {
+        "status": "insufficient_evidence",
+        "robust_frontier": null
+      },
+      "v1": {
+        "scope": "first_case_only",
+        "frontier_status": "complete_for_requested_preferences",
+        "frontier": [
+          0,
+          1
+        ],
+        "exact_task_match": false,
+        "members_infeasible_or_unknown_in_any_requested_case": [
+          1
+        ]
+      },
+      "v2": {
+        "status": "insufficient_evidence",
+        "per_case_frontiers": [
+          [
+            0,
+            1
+          ],
+          null
+        ],
+        "per_case_statuses": [
+          "complete_for_known_source_constraints",
+          "insufficient_evidence"
+        ],
+        "robust_frontier": null,
+        "exact_task_match": true,
+        "members_infeasible_or_unknown_in_any_requested_case": []
+      },
+      "v1_latency": {
+        "samples_ms": [
+          2.5694,
+          2.708,
+          2.477,
+          2.5962,
+          2.7174,
+          2.6527,
+          2.665,
+          2.5972,
+          2.9232,
+          3.0716,
+          2.5242,
+          2.2458,
+          2.2324,
+          2.0833,
+          2.2331,
+          2.1164,
+          2.0924,
+          2.444,
+          2.1051,
+          2.0349
+        ],
+        "median_ms": 2.5006,
+        "p95_ms": 2.9232
+      },
+      "v2_latency": {
+        "samples_ms": [
+          5.6137,
+          5.9969,
+          6.0674,
+          5.1899,
+          4.554,
+          4.9277,
+          5.5408,
+          6.2588,
+          5.4721,
+          4.8165,
+          5.4004,
+          4.1305,
+          4.7078,
+          4.8677,
+          4.5308,
+          5.1426,
+          5.875,
+          4.8918,
+          4.7753,
+          4.3843
+        ],
+        "median_ms": 5.03515,
+        "p95_ms": 6.0674
+      }
+    }
+  ]
+}
