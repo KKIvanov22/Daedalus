@@ -54,6 +54,23 @@ test("review rendering rejects unsupported source provenance without changing ra
   await assert.rejects(verifyCatalogBytes(actual.bytes, { ...part, state: "reviewed" }, actual.meta), /unsupported source/);
 });
 
+test("review delivery accepts frozen v1 and extended v2 source records", async () => {
+  const { record, part, meta } = fixture(), document=id(10), parse=id(11);
+  const location={method:"pdf_visual_review",page:1,section:"Explicit QA source control"};
+  const citation={document_id:document,location};
+  const receipt={schema:"datasheet_fetch/1",source_id:"explicit_qa",source_policy_sha256:"a".repeat(64),fetcher_sha256:"b".repeat(64),requested_url:"https://example.com/control.pdf",final_url:"https://example.com/control.pdf",redirects:[],fetched_at:"2026-11-08T00:00:00Z",sha256:"c".repeat(64),size_bytes:1024,content_type:"application/pdf",peer_address:"8.8.8.8",status:"unparsed",etag:null,last_modified:null};
+  const reference={document_id:document,parse_id:parse,pdf_sha256:receipt.sha256,document_revision:"Explicit QA revision 1",revision_evidence:[location]};
+  const source={document_id:document,parse_id:parse,receipt,parser_sha256:"d".repeat(64),parse_result_sha256:"e".repeat(64),parsed_at:"2026-11-08T00:00:00Z",document_pages:1};
+  const content={identity:record.identity,source_reviewed:true,review_note:"Explicit schema compatibility fixture; no engineering certification.",sources:[reference],identity_evidence:[citation],attributes:[{kind:"quantity",key:"package_length",label:"Explicit package length",rating_kind:"guaranteed",bound:"minimum",value:"1",unit:"in",conditions_status:"not_applicable",conditions:[],citations:[citation]}],missing:[]};
+  for(const [units_version,unit] of [["catalog_units/1","mm"],["catalog_units/2","in"]] as const){
+    const raw={...record,state:"reviewed",withdrawal_reason:null,review:{content:{...content,attributes:content.attributes.map(item=>({...item,unit}))},sources:[source],interpretation:"human_reviewed_source_claims",units_version}};
+    const actual=delivered(raw,{...meta,state:"reviewed"});
+    const value=await verifyCatalogBytes(actual.bytes,{...part,state:"reviewed"},actual.meta);
+    assert.equal(value.review?.units_version,units_version);
+    assert.equal(value.review?.content.attributes[0].kind,"quantity");
+  }
+});
+
 test("withdrawal reasons preserve paragraphs and count Unicode codepoints", () => {
   assert.equal(withdrawalReason("  e\u0301\n\nExplicit correction.  "), "é\n\nExplicit correction.");
   assert.equal(withdrawalReason("🧪".repeat(4000)), "🧪".repeat(4000));

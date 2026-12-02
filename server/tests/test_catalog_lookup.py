@@ -26,6 +26,12 @@ def record(values=None):
 
 
 class CatalogLookupTests(unittest.TestCase):
+    def test_provenance_reports_the_frozen_unit_registry_of_each_saved_review(self):
+        current=record()
+        self.assertEqual(project_fields(current,[])[3].units_version,"catalog_units/2")
+        legacy=current.model_copy(update={"review":current.review.model_copy(update={"units_version":"catalog_units/1"})})
+        self.assertEqual(project_fields(legacy,[])[3].units_version,"catalog_units/1")
+
     def test_case_accent_folding_defaults_cannot_merge_exact_identities(self):
         engine = create_engine("sqlite://")
         def compare(a,b): return (a>b)-(a<b)

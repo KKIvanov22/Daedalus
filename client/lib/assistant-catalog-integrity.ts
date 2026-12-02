@@ -1,4 +1,4 @@
-import type { CatalogIdentity, CatalogRecord, CatalogRevision, CatalogPart } from "./assistant-catalog-contracts";
+import { isCatalogUnitVersion, type CatalogIdentity, type CatalogRecord, type CatalogRevision, type CatalogPart } from "./assistant-catalog-contracts.ts";
 
 export const CATALOG_RECORD_MAX_BYTES = 294912;
 const object = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -28,7 +28,7 @@ function citation(value: unknown, documents: Set<string>): boolean {
 }
 
 function claims(value: Record<string, unknown>, identity: CatalogIdentity): boolean {
-  if (value.interpretation !== "human_reviewed_source_claims" || value.units_version !== "catalog_units/1" || !list(value.sources, 8) || !value.sources.length || !object(value.content)) return false;
+  if (value.interpretation !== "human_reviewed_source_claims" || !isCatalogUnitVersion(value.units_version) || !list(value.sources, 8) || !value.sources.length || !object(value.content)) return false;
   const content = value.content;
   if (content.source_reviewed !== true || !sameIdentity(content.identity, identity) || !text(content.review_note) || !list(content.sources, 8) || !list(content.identity_evidence, 8) || !content.identity_evidence.length || !list(content.attributes, 64) || !list(content.missing, 64)) return false;
   const documents = new Set<string>();

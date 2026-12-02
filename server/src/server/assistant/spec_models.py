@@ -12,7 +12,7 @@ from pydantic import AfterValidator, AwareDatetime, ConfigDict, Field, field_val
 from .dcp import DcpModel
 from .document_parse_models import PageNumber, Sha256
 from .document_sources import DocumentReceipt
-from .spec_units import DECIMAL_PATTERN, Unit, VERSION, canonical_quantity
+from .spec_units import DECIMAL_PATTERN, PREVIOUS_VERSION, UNITS_V1, Unit, UnitVersion, VERSION, canonical_quantity
 
 
 def clean_text(value: str) -> str:
@@ -296,10 +296,16 @@ class BoundReview(DcpModel):
     content: ReviewContent
     sources: Annotated[list[BoundSource], Field(min_length=1, max_length=8)]
     interpretation: Literal["human_reviewed_source_claims"] = "human_reviewed_source_claims"
-    units_version: Literal["catalog_units/1"] = VERSION
+    units_version: UnitVersion = VERSION
 
     @model_validator(mode="after")
     def source_binding(self):
+        if self.units_version == PREVIOUS_VERSION:
+            for item in self.content.attributes:
+                if isinstance(item, QuantityAttribute) and item.unit not in UNITS_V1:
+                    raise ValueError("catalog_units/1 review contains a unit introduced in catalog_units/2")
+                if any(isinstance(condition, QuantityCondition) and condition.unit not in UNITS_V1 for condition in item.conditions):
+                    raise ValueError("catalog_units/1 review conditions contain a unit introduced in catalog_units/2")
         requested = {source.document_id: source for source in self.content.sources}
         if len(self.sources) != len(requested) or {source.document_id for source in self.sources} != set(requested):
             raise ValueError("Bound sources must match the reviewed source scope")

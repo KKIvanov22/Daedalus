@@ -2,7 +2,7 @@ import { assistantRequest as request } from "./assistant-request";
 import { browserSessionFetch } from "./session-coordinator";
 import { ClientApiError } from "./client-api";
 import { CATALOG_RECORD_MAX_BYTES, verifyCatalogBytes } from "./assistant-catalog-integrity";
-import type { CatalogPage, CatalogPart, CatalogHistory, CatalogResponse, CatalogSnapshot, CatalogSource, CatalogTextLocation, WithdrawalIntent, CatalogDraftContent, CatalogReviewCheck, CatalogReviewOptions, CatalogReviewIntent, CatalogLookupRequest, CatalogLookupResult, CatalogSearchRequest, CatalogSearchResult, CatalogComparisonRequest, CatalogComparisonResult, CatalogSubmissionInput, CatalogSubmission, CatalogSubmissionPage } from "./assistant-catalog-contracts";
+import type { CatalogPage, CatalogPart, CatalogHistory, CatalogResponse, CatalogSnapshot, CatalogSource, CatalogTextLocation, WithdrawalIntent, CatalogDraftContent, CatalogReviewCheck, CatalogReviewOptions, CatalogReviewIntent, CatalogLookupRequest, CatalogLookupResult, CatalogSearchRequest, CatalogSearchResult, CatalogComparisonRequest, CatalogComparisonResult, CatalogOptimizationRequest, CatalogOptimizationResult, CatalogSubmissionInput, CatalogSubmission, CatalogSubmissionPage } from "./assistant-catalog-contracts";
 import { documentApi } from "./assistant-document-api";
 import { parseApi } from "./assistant-parse-api";
 import { verifyCatalogSubmission } from "./assistant-catalog-submission-integrity";
@@ -26,6 +26,7 @@ export const catalogApi = {
     finally{if(!signal.aborted)onPrepared();}
   },
   compare: (boardId:string, query:CatalogComparisonRequest, signal:AbortSignal) => request<CatalogComparisonResult>(`/boards/${boardId}/catalog/compare`,query,signal),
+  optimize: (boardId:string, query:CatalogOptimizationRequest, signal:AbortSignal) => request<CatalogOptimizationResult>(`/boards/${boardId}/catalog/optimize`,query,signal),
   search: (boardId:string, query:CatalogSearchRequest, signal:AbortSignal) => request<CatalogSearchResult>(`/boards/${boardId}/catalog/search`,query,signal),
   lookup: (boardId:string, query:CatalogLookupRequest, signal:AbortSignal) => request<CatalogLookupResult>(`/boards/${boardId}/catalog/lookup`,query,signal),
   options: (boardId: string, signal: AbortSignal) => request<CatalogReviewOptions>(`/boards/${boardId}/catalog/review-options`, undefined, signal),

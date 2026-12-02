@@ -16,7 +16,7 @@ from sqlalchemy.dialects import postgresql
 from server.assistant.spec_binding import bind_review, SpecBindingError, TextWindowProof
 from server.assistant.spec_models import BoundReview, BoundSource, CreateSpecReview, PartIdentity, QuantityAttribute, ReviewContent, SpecRevision, TextLocation, WithdrawSpecReview
 from server.assistant.spec_source_resolver import SqlSpecSourceResolver
-from server.assistant.spec_units import canonical_quantity, Unit, UNITS
+from server.assistant.spec_units import canonical_quantity, convert_quantity, Unit, UnitVersion, UNITS, UNITS_V1
 
 
 DOC, PARSE = uuid.uuid4(), uuid.uuid4()
@@ -54,6 +54,7 @@ class Resolver:
 class SpecUnitTests(unittest.TestCase):
     def test_exact_units_preserve_dimensions_offsets_and_temperature_differences(self):
         self.assertEqual(set(get_args(Unit)), set(UNITS))
+        self.assertEqual(set(get_args(UnitVersion)), {"catalog_units/1", "catalog_units/2"})
         self.assertEqual(canonical_quantity("1250", "mV"), canonical_quantity("1.25", "V"))
         self.assertEqual(canonical_quantity("25", "degC"), canonical_quantity("298.15", "K"))
         self.assertEqual(canonical_quantity("-40", "degC")["value"], "233.15")
@@ -63,6 +64,19 @@ class SpecUnitTests(unittest.TestCase):
         self.assertNotEqual(canonical_quantity("1", "K")["dimension"], canonical_quantity("1", "delta_K")["dimension"])
         self.assertNotEqual(canonical_quantity("1", "dB")["dimension"], canonical_quantity("1", "1")["dimension"])
         self.assertEqual(canonical_quantity("-0.000", "V")["value"], "0")
+
+    def test_catalog_unit_versions_freeze_legacy_and_add_exact_dimensions_without_fx(self):
+        self.assertTrue(set(UNITS_V1).issubset(UNITS))
+        self.assertEqual(canonical_quantity("1", "in"), {"dimension":"length","unit":"m","value":"0.0254"})
+        self.assertEqual(canonical_quantity("1", "in2"), {"dimension":"area","unit":"m2","value":"0.00064516"})
+        self.assertEqual(canonical_quantity("1", "in3"), {"dimension":"volume","unit":"m3","value":"0.000016387064"})
+        self.assertEqual(convert_quantity("1000", "mil", "in")["value"], "1")
+        for unit in ("in", "mil", "m2", "in2", "m3", "in3", "USD", "EUR"):
+            with self.subTest(unit=unit), self.assertRaises(ValueError):
+                canonical_quantity("1", unit, "catalog_units/1")
+        self.assertNotEqual(canonical_quantity("1", "USD")["dimension"], canonical_quantity("1", "EUR")["dimension"])
+        with self.assertRaises(ValueError):
+            convert_quantity("1", "USD", "EUR")
 
     def test_conversion_does_not_use_global_decimal_precision_or_exponent_limits(self):
         with localcontext() as context:
@@ -80,6 +94,13 @@ class SpecUnitTests(unittest.TestCase):
 
 
 class SpecContractTests(unittest.TestCase):
+    def test_v1_reviews_reject_units_introduced_in_v2_while_v2_accepts_them(self):
+        value=ReviewContent.model_validate(content(attributes=[attribute(value="1",unit="in")]))
+        current=BoundReview(content=value,sources=[source()],units_version="catalog_units/2")
+        self.assertEqual(current.units_version,"catalog_units/2")
+        with self.assertRaises(ValidationError):
+            BoundReview(content=value,sources=[source()],units_version="catalog_units/1")
+
     def test_human_notes_preserve_paragraphs_without_allowing_hidden_controls(self):
         reason = "Explicit withdrawal reason.\n\nA second paragraph with a source-review correction."
         request = WithdrawSpecReview(client_request_id=uuid.uuid4(), expected_revision_id=uuid.uuid4(), reason=reason)

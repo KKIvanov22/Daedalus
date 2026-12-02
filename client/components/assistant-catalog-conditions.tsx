@@ -3,9 +3,9 @@ import type { CatalogCondition, CatalogFieldFilter } from "@/lib/assistant-catal
 import { ReviewSelect,ReviewText } from "./assistant-catalog-form-controls";
 
 type Scope = NonNullable<CatalogFieldFilter["condition_scope"]>;
-export function CatalogConditionsEditor({value,units,prefix,statusLabel,onChange}:{value:Scope;units:string[];prefix:string;statusLabel:string;onChange:(value:Scope)=>void}) {
+export function CatalogConditionsEditor({value,units,prefix,statusLabel,onChange,requireComplete=false}:{value:Scope;units:string[];prefix:string;statusLabel:string;onChange:(value:Scope)=>void;requireComplete?:boolean}) {
   const label=prefix.toLowerCase();
-  return <><ReviewSelect label={statusLabel} value={value.status} choices={["complete","partial","unspecified","not_applicable"]} onChange={status=>onChange({...value,status:status as Scope["status"]})} />
+  return <><ReviewSelect label={statusLabel} value={value.status} choices={requireComplete?["complete"]:["complete","partial","unspecified","not_applicable"]} onChange={status=>onChange({...value,status:status as Scope["status"]})} />
     <p>Complete/partial scopes require conditions; unspecified/not applicable require none. Condition predicates must match the reviewed scope exactly.</p>
     {value.conditions.map((condition,index)=><fieldset key={index}><legend>{prefix} condition {index+1}</legend><ConditionEditor value={condition} units={units} prefix={prefix} onChange={next=>onChange({...value,conditions:value.conditions.map((item,i)=>i===index?next:item)})} /><button type="button" className="pcb-tool" onClick={()=>onChange({...value,conditions:value.conditions.filter((_,i)=>i!==index)})}>Remove {label} condition {index+1}</button></fieldset>)}
     <div className="pcb-document-controls"><button type="button" className="pcb-tool" disabled={value.conditions.length>=16} onClick={()=>onChange({...value,conditions:[...value.conditions,{kind:"quantity",key:"",relation:"eq",value:"",unit:""}]})}>Add {label} quantity condition</button><button type="button" className="pcb-tool" disabled={value.conditions.length>=16} onClick={()=>onChange({...value,conditions:[...value.conditions,{kind:"text",key:"",value:""}]})}>Add {label} text condition</button></div>

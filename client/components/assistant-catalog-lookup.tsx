@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { catalogApi } from "@/lib/assistant-catalog-api";
+import { isCatalogUnitVersion } from "@/lib/assistant-catalog-contracts";
 import type { CatalogCondition, CatalogFieldFilter, CatalogLookupHead, CatalogLookupRequest, CatalogLookupResult, CatalogReviewOptions } from "@/lib/assistant-catalog-contracts";
 import { CatalogAttributeView } from "./assistant-catalog-record";
 import { formMessage, ReviewSelect, ReviewText } from "./assistant-catalog-form-controls";
@@ -19,7 +20,7 @@ export function CatalogLookupPanel({ boardId, active, onInspect }: { boardId:str
   useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
-    void catalogApi.options(boardId,controller.signal).then(value => { if (!controller.signal.aborted) { if (value.schema !== "component_spec_form/1" || value.units_version !== "catalog_units/1" || !value.rating_bounds) throw new Error("Unsupported catalog form metadata."); setOptions(value); setOptionsError(""); } }).catch(cause => { if (!controller.signal.aborted) setOptionsError(formMessage(cause)); });
+    void catalogApi.options(boardId,controller.signal).then(value => { if (!controller.signal.aborted) { if (value.schema !== "component_spec_form/1" || !isCatalogUnitVersion(value.units_version) || !value.rating_bounds) throw new Error("Unsupported catalog form metadata."); setOptions(value); setOptionsError(""); } }).catch(cause => { if (!controller.signal.aborted) setOptionsError(formMessage(cause)); });
     return () => controller.abort();
   },[boardId,active,refresh]);
   async function load(nextSelected = selected, nextCursors = cursors) {

@@ -170,7 +170,7 @@ def evaluate_constraint(index, constraint, lookup):
 
 def indexed_predicates(constraint, project_id, user_id):
     claim = ComponentSpecClaim
-    scope = func.component_catalog_scope_v1(cast(literal(json.dumps(constraint.condition_scope.model_dump(mode="json"))),JSONB))
+    scope = func.component_catalog_scope_v2(cast(literal(json.dumps(constraint.condition_scope.model_dump(mode="json"))),JSONB))
     predicates = [claim.revision_id == ComponentCatalogPart.head_revision_id, claim.project_id == project_id, claim.owner_user_id == user_id,
         claim.field_key == constraint.key, claim.rating_kind == constraint.rating_kind, claim.condition_sha256 == scope]
     if isinstance(constraint,QuantityConstraint):

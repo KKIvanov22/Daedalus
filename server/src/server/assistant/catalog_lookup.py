@@ -12,7 +12,7 @@ from .catalog_review_check import ReviewHead
 from .catalog_store import CatalogStore
 from .dcp import DcpModel
 from .spec_models import Attribute, BoundSource, Citations, Condition, Key, Label, MissingAttribute, Note, PartIdentity, QuantityAttribute, RATING_BOUNDS, SourceReference, SpecRevision, clean_text, conditions_payload, stable_digest, validate_condition_scope
-from .spec_units import Unit, canonical_quantity, convert_quantity
+from .spec_units import Unit, UnitVersion, VERSION, canonical_quantity, convert_quantity
 
 Rating = Literal["guaranteed", "absolute_maximum", "recommended_operating", "typical", "nominal", "informational"]
 Bound = Literal["minimum", "maximum", "typical", "nominal", "exact"]
@@ -123,7 +123,7 @@ class LookupRecord(DcpModel):
 
 class LookupProvenance(DcpModel):
     interpretation: Literal["human_reviewed_source_claims"] = "human_reviewed_source_claims"
-    units_version: Literal["catalog_units/1"] = "catalog_units/1"
+    units_version: UnitVersion = VERSION
     reviewed_by_user_id: uuid.UUID
     reviewed_at: AwareDatetime
     review_note: Note
@@ -194,7 +194,7 @@ def project_fields(record: SpecRevision, filters: list[SpecFieldFilter]):
     if not filters:
         selected.update(range(len(content.attributes)))
     attributes = [ReadAttribute(index=index, attribute=item, canonical=ReadQuantity(**canonical_quantity(item.value, item.unit)) if isinstance(item, QuantityAttribute) else None) for index, item in enumerate(content.attributes) if index in selected]
-    provenance = LookupProvenance(reviewed_by_user_id=record.reviewed_by_user_id, reviewed_at=record.created_at, review_note=content.review_note, sources=record.review.sources,
+    provenance = LookupProvenance(units_version=record.review.units_version, reviewed_by_user_id=record.reviewed_by_user_id, reviewed_at=record.created_at, review_note=content.review_note, sources=record.review.sources,
         source_references=content.sources, identity_evidence=content.identity_evidence)
     return attributes, fields, missing, provenance
 

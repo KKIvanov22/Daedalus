@@ -12,6 +12,7 @@ from server.assistant.catalog_review_check import ReviewCheckRequest, ReviewChec
 from server.assistant.catalog_lookup import SpecLookupRequest, SpecLookupResult, lookup_specs, ExactPartText, exact_catalog_text
 from server.assistant.catalog_search import CatalogSearchRequest, CatalogSearchResult, search_catalog
 from server.assistant.catalog_compare import CatalogComparisonRequest, CatalogComparisonResult, compare_specs
+from server.assistant.catalog_optimization import OptimizationRequest, OptimizationResult, optimize_specs
 from server.assistant.catalog_submissions import SubmissionInput, SubmissionReceipt, SubmissionStore, SubmissionDetail, SubmissionPage, SubmissionDismissed, CommandResult
 from server.core.config import settings
 from server.assistant.spec_models import CreateSpecReview, WithdrawSpecReview
@@ -116,6 +117,12 @@ def search_catalog_parts(board_id: uuid.UUID, body: CatalogSearchRequest, user: 
 def compare_catalog(board_id: uuid.UUID, body: CatalogComparisonRequest, user: CurrentUser, db: DbSession, limiter: RateLimiterDependency):
     rate(limiter,user.user_id)
     return compare_specs(CatalogStore(db,config),board_id,user.user_id,body)
+
+
+@router.post("/boards/{board_id}/catalog/optimize", response_model=OptimizationResult)
+def optimize_catalog(board_id: uuid.UUID, body: OptimizationRequest, user: CurrentUser, db: DbSession, limiter: RateLimiterDependency):
+    rate(limiter,user.user_id)
+    return optimize_specs(CatalogStore(db,config),board_id,user.user_id,body)
 
 
 @router.get("/catalog/parts/{part_id}")

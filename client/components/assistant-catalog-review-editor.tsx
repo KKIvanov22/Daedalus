@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { catalogApi, CatalogPreparationError } from "@/lib/assistant-catalog-api";
+import { isCatalogUnitVersion } from "@/lib/assistant-catalog-contracts";
 import type { CatalogCitation, CatalogResponse, CatalogReviewCheck, CatalogReviewIntent, CatalogReviewOptions, CatalogReviewSeed } from "@/lib/assistant-catalog-contracts";
 import { removeEvidence, reviewEvidence, reviewIntent, sameEvidence } from "@/lib/assistant-catalog-draft";
 import { ClientApiError } from "@/lib/client-api";
@@ -26,7 +27,7 @@ export function CatalogReviewEditor({ boardId, active, seed, onDiscard, onPublis
     const controller = new AbortController();
     void catalogApi.options(boardId,controller.signal).then(value => {
       if (controller.signal.aborted) return;
-      if (value.schema !== "component_spec_form/1" || value.units_version !== "catalog_units/1" || !Array.isArray(value.rating_bounds?.informational) || !value.rating_bounds.informational.includes("exact")) throw new Error("This review form uses an unsupported or incomplete contract version.");
+      if (value.schema !== "component_spec_form/1" || !isCatalogUnitVersion(value.units_version) || !Array.isArray(value.rating_bounds?.informational) || !value.rating_bounds.informational.includes("exact")) throw new Error("This review form uses an unsupported or incomplete contract version.");
       setOptions(value); setOptionsError("");
     }).catch(cause => { if (!controller.signal.aborted) setOptionsError(formMessage(cause)); });
     return () => controller.abort();

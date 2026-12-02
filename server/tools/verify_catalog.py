@@ -31,13 +31,13 @@ from server.database import SessionLocal
 from server.models import ComponentCatalogDailyUsage, ComponentCatalogPart, ComponentSpecRevision, ComponentSpecSource, ComponentSpecClaim, DatasheetJob, DatasheetParseJob, Project
 
 
-def browser_check(root, fixture, *, library=False, authoring=False, lookup=False, tools=False, compare=False, recovery=False, session_boundary=False):
+def browser_check(root, fixture, *, library=False, authoring=False, lookup=False, tools=False, compare=False, optimize=False, recovery=False, session_boundary=False):
     from browser_qa import run_browser
     allowed = {"PATH", "SYSTEMROOT", "WINDIR", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP", "HOME", "HOMEDRIVE", "HOMEPATH", "PROGRAMFILES", "PROGRAMFILES(X86)"}
     environment = {key: value for key, value in os.environ.items() if key.upper() in allowed}
-    name = "session-boundary" if session_boundary else "catalog-recovery" if recovery else "catalog-compare" if compare else "catalog-tools" if tools else "catalog-lookup" if lookup else "catalog-authoring" if authoring else "catalog-library" if library else "catalog"
+    name = "session-boundary" if session_boundary else "catalog-recovery" if recovery else "catalog-optimization" if optimize else "catalog-compare" if compare else "catalog-tools" if tools else "catalog-lookup" if lookup else "catalog-authoring" if authoring else "catalog-library" if library else "catalog"
     report = root/f"client/test-results/{name}-report.json"
-    environment.update({"PCB_E2E_SESSION_BOUNDARY" if session_boundary else "PCB_E2E_CATALOG_RECOVERY" if recovery else "PCB_E2E_CATALOG_COMPARE" if compare else "PCB_E2E_CATALOG_TOOLS" if tools else "PCB_E2E_CATALOG_LOOKUP" if lookup else "PCB_E2E_CATALOG_AUTHORING" if authoring else "PCB_E2E_CATALOG_LIBRARY" if library else "PCB_E2E_CATALOG": json.dumps(fixture), "PLAYWRIGHT_JSON_OUTPUT_NAME": str(report)})
+    environment.update({"PCB_E2E_SESSION_BOUNDARY" if session_boundary else "PCB_E2E_CATALOG_RECOVERY" if recovery else "PCB_E2E_CATALOG_OPTIMIZE" if optimize else "PCB_E2E_CATALOG_COMPARE" if compare else "PCB_E2E_CATALOG_TOOLS" if tools else "PCB_E2E_CATALOG_LOOKUP" if lookup else "PCB_E2E_CATALOG_AUTHORING" if authoring else "PCB_E2E_CATALOG_LIBRARY" if library else "PCB_E2E_CATALOG": json.dumps(fixture), "PLAYWRIGHT_JSON_OUTPUT_NAME": str(report)})
     node = shutil.which("node")
     assert node, "Node and Chrome are required for browser verification"
     run_browser([node, "node_modules/@playwright/test/cli.js", "test", f"e2e/assistant-{name}.spec.ts", "--workers=1", f"--output=test-results/{name}-runtime", "--reporter=line,json"], cwd=root/"client", env=environment, timeout=360 if authoring else 210)
@@ -47,7 +47,7 @@ def browser_check(root, fixture, *, library=False, authoring=False, lookup=False
             for case in spec["tests"]:
                 for result in case["results"]:
                     for attachment in result.get("attachments", []):
-                        if attachment["name"] == ("session-boundary" if session_boundary else "catalog-recovery" if recovery else "catalog-compare" if compare else "catalog-tools" if tools else "catalog-lookup" if lookup else "catalog-authoring" if authoring else "catalog-library" if library else "catalog-gateway"):
+                        if attachment["name"] == ("session-boundary" if session_boundary else "catalog-recovery" if recovery else "catalog-optimization" if optimize else "catalog-compare" if compare else "catalog-tools" if tools else "catalog-lookup" if lookup else "catalog-authoring" if authoring else "catalog-library" if library else "catalog-gateway"):
                             return json.loads(base64.b64decode(attachment["body"])) if attachment.get("body") else json.loads(Path(attachment["path"]).read_bytes())
     raise AssertionError("Browser did not attach its actual catalog verification identity")
 
@@ -80,6 +80,8 @@ def main():
     browser_mode.add_argument("--browser-session-boundary",action="store_true",help="Actual two-account cross-tab source/recovery view invalidation and login/logout workflow")
     browser_mode.add_argument("--browser-recovery-only",action="store_true",help="Fresh actual source-backed catalog submission reload and lifecycle controls")
     browser_mode.add_argument("--browser-compare-only",action="store_true",help="Fresh actual source-bound comparison, head/history guards and production browser workflow")
+    browser_mode.add_argument("--browser-optimize-only",action="store_true",help="Fresh real source-bound multi-case optimizer API, tool and production browser abstention workflow")
+    browser_mode.add_argument("--model-optimization-only",action="store_true",help="One actual configured-provider optimizer tool turn; no provider fallback or answer substitution")
     browser_mode.add_argument("--browser-catalog-tools",action="store_true",help="Real read-only catalog traces on a cancelled turn and browser pin navigation; no inference")
     browser_mode.add_argument("--model-catalog",action="store_true",help="One actual configured model turn using owned lookup/search evidence; no provider fallback")
     browser_mode.add_argument("--browser-lookup-only", action="store_true", help="Fresh real source/catalog/lookup/search browser workflow without repeating the separate native catalog fault matrix")
@@ -137,7 +139,7 @@ def main():
         variant["review_note"] = "Explicit exact-label ambiguity QA using the publisher's package code. No package equivalence or distinct physical product is inferred; only identity evidence was reviewed."
         return ReviewContent.model_validate(variant)
 
-    if args.browser_lookup_only or args.browser_catalog_tools or args.model_catalog or args.browser_compare_only or args.browser_recovery_only or args.browser_session_boundary:
+    if args.browser_lookup_only or args.browser_catalog_tools or args.model_catalog or args.browser_compare_only or args.browser_optimize_only or args.model_optimization_only or args.browser_recovery_only or args.browser_session_boundary:
         project, board, document, parsed, values = source_fixture()
         path = f"/assistant/boards/{board}/catalog/reviews"
         def publish(values):
@@ -182,6 +184,18 @@ def main():
             result=browser_check(Path(__file__).resolve().parents[2],{**fixture,**native},compare=True)
             print(json.dumps({"verification":"passed","project_id":project,"board_id":board,"document_id":document,"parse_id":parsed,"native":native,"browser":result,"inference_used":False},indent=2))
             return
+        if args.browser_optimize_only:
+            from catalog_optimization_qa import verify
+            native=verify(api,owner,fixture)
+            result=browser_check(Path(__file__).resolve().parents[2],{**fixture,**native},optimize=True)
+            print(json.dumps({"verification":"passed","project_id":project,"board_id":board,"document_id":document,"parse_id":parsed,"native":native,"browser":result,"inference_used":False},indent=2))
+            return
+        if args.model_optimization_only:
+            from catalog_optimization_qa import model_turn,verify
+            native=verify(api,owner,fixture)
+            provider=model_turn(api,owner,fixture)
+            print(json.dumps({"project_id":project,"board_id":board,"document_id":document,"parse_id":parsed,"native":native,"provider":provider,"inference_used":provider["inference_used"]},indent=2))
+            return
         if args.browser_catalog_tools or args.model_catalog:
             from catalog_tool_qa import native_evidence,model_turn
             result=native_evidence(api,owner,fixture,browser_check) if args.browser_catalog_tools else model_turn(api,owner,fixture,browser_check)
@@ -214,7 +228,7 @@ def main():
     options_path = f"/assistant/boards/{board_id}/catalog/review-options"
     options = api.request(options_path, token=owner)
     assert options["schema"] == "component_spec_form/1" and options["project_id"] == project_id
-    assert options["units_version"] == "catalog_units/1"
+    assert options["units_version"] == "catalog_units/2"
     assert options["rating_bounds"]["typical"] == ["typical"]
     assert next(unit for unit in options["units"] if unit["unit"] == "degC")["offset"] == "273.15"
     api.request(options_path, token=foreign, expected=404)

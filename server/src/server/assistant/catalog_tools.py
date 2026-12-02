@@ -15,6 +15,7 @@ from .catalog_lookup import LookupRecord, SpecFieldFilter, SpecLookupRequest, lo
 from .catalog_review_check import ReviewHead
 from .catalog_search import CatalogConstraint, CatalogSearchRequest, search_catalog
 from .catalog_compare import CatalogComparisonRequest, compare_specs
+from .catalog_optimization import OptimizationRequest, optimize_specs
 from .catalog_store import CatalogStore
 from .dcp import DcpModel, ToolResult, packet
 from .reads import CursorCodec
@@ -84,6 +85,7 @@ class CatalogDetailResult(DcpModel):
 
 
 CATALOG_TOOLS = {
+    "optimize_component_alternatives": (OptimizationRequest,"Evaluate two to four exact current catalog revision pins (one baseline) against source-qualified constraints and numeric objectives in two to four distinct complete condition cases. Every case is evaluated independently; the robust source frontier contains only alternatives that pass every declared source constraint and remain nondominated in every case. Compare against the explicit baseline, follow all evidence, and inspect exact citations before recommending. This is human-reviewed source comparison only: it does not bind parts to board components, prove package/pinout/electrical/thermal equivalence or applicability, simulate candidates, or modify the board. No weighted winner is invented; explicit Pareto tradeoffs and unknown evidence remain visible."),
     "compare_component_specs": (CatalogComparisonRequest,"Compare two to four explicit owned catalog revision pins across fully qualified quantity/text fields. Specify numeric lower/higher preferences explicitly; none means no preference. Deltas use canonical units (absolute-temperature subtraction yields delta_K). Missing/withdrawn/changed/incompatible scopes block preference dominance. Source-only Pareto frontier is computed only when all preferred comparisons are known; it never certifies replacement, package/pinout equivalence or board applicability. Historical pins remain historical; inspect provenance via pinned sections."),
     "get_component_specs": (CatalogLookupArgs,"Read exact owned project catalog identities and human-reviewed source claims. No alias/family matching. Resolve ambiguous candidates explicitly. Field filters preserve rating/bound/full condition scopes; unspecified/partial conditions never become guaranteed applicability. Values retain sources, original receipt status and immutable revision/hash. Missing/withdrawn scopes have no fallback. Use identity view to discover pins without claims; use get_component_spec_detail for oversized records. Maximum four filters/five candidate identities."),
     "search_component_catalog": (CatalogSearchArgs,"Select owned current catalog candidates with exact source predicates, using the claim index before canonical rechecks. Default outcome met; unknown claims never qualify. Each constraint must supply rating/bound/whole condition scope. Counts cover all outcomes in the identity scope; pages follow creation time, not preference. Maximum four predicates/five results. Source predicates do not certify replacement, pinout, package equivalence or board applicability. Follow next_cursor; inspect returned review pins and qualifications before conclusions."),
@@ -97,7 +99,13 @@ def identity_snapshot(data):
 
 def record_references(data):
     records=[data.get("record"),*(item.get("record") for item in data.get("candidates",[]) if isinstance(item,dict))]
-    return [{"part_id":record["part_id"],"revision_id":record["revision_id"],"sha256":record["sha256"],"manufacturer":record["identity"]["manufacturer"],"mpn":record["identity"]["mpn"],"package":record["identity"]["package"],"version":record["version"],"state":record["state"]} for record in records if record is not None]
+    records.extend(evaluation.get("record") for scenario in data.get("scenarios",[]) if isinstance(scenario,dict)
+        for evaluation in scenario.get("evaluations",[]) if isinstance(evaluation,dict))
+    unique={}
+    for record in records:
+        if record is not None:
+            unique.setdefault((record["revision_id"],record["sha256"]),record)
+    return [{"part_id":record["part_id"],"revision_id":record["revision_id"],"sha256":record["sha256"],"manufacturer":record["identity"]["manufacturer"],"mpn":record["identity"]["mpn"],"package":record["identity"]["package"],"version":record["version"],"state":record["state"]} for record in unique.values()]
 
 
 def section_value(record,args):
@@ -173,6 +181,8 @@ class CatalogTools:
                 data=search_catalog(store,self.board_id,self.user_id,args,self.secret).model_dump(mode="json",by_alias=True)
             elif tool == "compare_component_specs":
                 data=compare_specs(store,self.board_id,self.user_id,args).model_dump(mode="json",by_alias=True)
+            elif tool == "optimize_component_alternatives":
+                data=optimize_specs(store,self.board_id,self.user_id,args).model_dump(mode="json",by_alias=True)
             elif tool == "get_component_spec_detail":
                 data=self._detail(store,args).model_dump(mode="json",by_alias=True)
             else: raise ValueError("Unknown catalog tool")

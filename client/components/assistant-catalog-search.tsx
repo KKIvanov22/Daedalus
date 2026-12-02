@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CatalogConditionsEditor } from "./assistant-catalog-conditions";
 import { catalogApi } from "@/lib/assistant-catalog-api";
+import { isCatalogUnitVersion } from "@/lib/assistant-catalog-contracts";
 import type { CatalogConstraint, CatalogReviewOptions, CatalogSearchRequest, CatalogSearchResult } from "@/lib/assistant-catalog-contracts";
 import { formMessage, ReviewSelect, ReviewText } from "./assistant-catalog-form-controls";
 
@@ -21,7 +22,7 @@ export function CatalogSearchPanel({boardId,active,onInspect}:{boardId:string;ac
   useEffect(() => {
     if(!active) return;
     const controller = new AbortController();
-    void catalogApi.options(boardId,controller.signal).then(value => { if(!controller.signal.aborted) { if(value.schema !== "component_spec_form/1" || value.units_version !== "catalog_units/1") throw new Error("Unsupported catalog metadata."); setOptions(value);setOptionsError(""); } }).catch(cause => {if(!controller.signal.aborted) setOptionsError(formMessage(cause));});
+    void catalogApi.options(boardId,controller.signal).then(value => { if(!controller.signal.aborted) { if(value.schema !== "component_spec_form/1" || !isCatalogUnitVersion(value.units_version)) throw new Error("Unsupported catalog metadata."); setOptions(value);setOptionsError(""); } }).catch(cause => {if(!controller.signal.aborted) setOptionsError(formMessage(cause));});
     return () => controller.abort();
   },[active,boardId,refresh]);
   async function load(nextCursors:string[] = []) {
