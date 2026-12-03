@@ -5,91 +5,787 @@
 @source "../lib/**/*.{ts,tsx}";
 @source not "../**/*.test.{ts,tsx}";
 
-:root { --page: #f8f9fa; --surface: #ffffff; --surface-muted: #f1f3f4; --ink: #202124; --muted: #5f6368; --line: #dadce0; --accent: #f59e0b; --accent-text: #92400e; --accent-strong: #d97706; --accent-soft: #fff0d2; --danger: #b4233c; --focus-ring: #92400e; --cut: .5rem; --ease: cubic-bezier(.2,.8,.2,1); }
-* { box-sizing: border-box; }
-html, body { background: var(--page); color: var(--ink); min-height: 100%; margin: 0; transition:background-color 220ms var(--ease),color 220ms var(--ease); }.app-shell { background:var(--page); color:var(--ink); min-height:100vh; transition:background-color 220ms var(--ease),color 220ms var(--ease); width:100%; }
-button, input, select, textarea { font: inherit; } button { cursor: pointer; } button:disabled { cursor: not-allowed; opacity: .58; }
-:where(a, button, input, select, textarea, summary, [tabindex="0"]):focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 3px; }
-h1,h2,h3,p { margin: 0; } h1,h2,h3 { font-family: Outfit, "Avenir Next", ui-sans-serif, sans-serif; letter-spacing: -.055em; }
-.auth-page, .dashboard-page { background: var(--page); color: var(--ink); min-height: 100vh; transition: background-color 220ms var(--ease), color 220ms var(--ease); }
-[data-theme="dark"] { --page: #0c0d0f; --surface: #15171a; --surface-muted: #1d2024; --ink: #f1f4f7; --muted: #a2aab4; --line: #343940; --accent: #f59e0b; --accent-text: #fbbf24; --accent-strong: #fbbf24; --accent-soft: #382608; --danger: #ff8497; --focus-ring: #fbbf24; }
-.eyebrow { color: var(--accent-text); font-size: .69rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
-.brand { align-items: center; color: var(--ink); display: inline-flex; font-size: .94rem; font-weight: 850; gap: .55rem; letter-spacing: .08em; }
-.brand-mark { align-items: center; background: var(--accent); border-radius: 0; color: #fff; display: inline-flex; height: 1.85rem; justify-content: center; transform: rotate(-8deg); width: 1.85rem; }
-.brand-mark svg,.button svg,.icon-button svg,.theme-toggle svg { height: 1rem; width: 1rem; }
-.button { align-items: center; border: 1px solid transparent; border-radius: 0; clip-path: polygon(0 var(--cut),var(--cut) 0,100% 0,100% calc(100% - var(--cut)),calc(100% - var(--cut)) 100%,0 100%); display: inline-flex; font-size: .87rem; font-weight: 800; gap: .55rem; justify-content: center; min-height: 2.9rem; padding: .72rem 1.05rem; transition: background-color 160ms var(--ease), border-color 160ms var(--ease), color 160ms var(--ease), transform 160ms var(--ease); }
-.button:hover:not(:disabled) { transform: translateY(-2px); } .button:active:not(:disabled) { transform: translateY(0) scale(.98); }
-.button-primary { background: var(--accent); color: #202124; } .button-primary:hover:not(:disabled) { background: var(--accent-strong); }
-.button-secondary { background: var(--surface); border-color: var(--line); color: var(--ink); } .button-wide { width: 100%; }
-.icon-button,.theme-toggle { align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 0; clip-path: polygon(0 .35rem,.35rem 0,100% 0,100% calc(100% - .35rem),calc(100% - .35rem) 100%,0 100%); color: var(--ink); display: inline-flex; height: 2.65rem; justify-content: center; transition: transform 160ms var(--ease), background-color 160ms var(--ease); width: 2.65rem; }
-.icon-button:hover,.theme-toggle:hover { background: var(--surface-muted); transform: translateY(-1px); }
-.field { display: grid; gap: .48rem; min-width: 0; text-align: left; }.field>span { font-size: .82rem; font-weight: 800; }.field em { color: var(--muted); font-size: .73rem; font-style: normal; font-weight: 500; margin-left: .35rem; }
-.field input,.field textarea { background: var(--surface); border: 1px solid var(--line); border-radius: 0; color: var(--ink); min-width: 0; padding: .8rem .88rem; transition: border-color 160ms var(--ease), box-shadow 160ms var(--ease); width: 100%; }.field textarea { resize: vertical; }.field input:focus,.field textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 19%, transparent); outline: 0; }.field small,.auth-switch { color: var(--muted); font-size: .75rem; }.form-status { min-height: 1.25rem; }.form-error { color: var(--danger); font-size: .8rem; }
-.screen-loading { align-items: center; display: flex; justify-content: center; min-height: 100vh; padding: 1.5rem; }.loading-dot { animation: blink 1.2s var(--ease) infinite; background: var(--accent); border-radius: 50%; height: .7rem; width: .7rem; }
+:root {
+  color-scheme: light;
+  --graphite: #17191d;
+  --graphite-panel: #24282e;
+  --copper: #985837;
+  --copper-hover: #824a2e;
+  --copper-light: #e1a584;
+  --page: #f0eeec;
+  --surface: #fdfcfb;
+  --surface-muted: #e9e5e1;
+  --ink: #25272c;
+  --muted: #58554f;
+  --line: #d3cac3;
+  --field-edge: #8a8078;
+  --accent: var(--copper);
+  --accent-strong: var(--copper-hover);
+  --accent-text: #82452a;
+  --accent-soft: #f2e3d8;
+  --button-ink: #fffbf8;
+  --danger: #a22641;
+  --danger-soft: #f9e9ee;
+  --focus-ring: #975333;
+  --header: var(--graphite);
+  --header-line: #53545a;
+  --header-ink: #f6f1ed;
+  --header-muted: #cec4ba;
+  --radius: .45rem;
+  --ease: cubic-bezier(.2,.8,.2,1);
+  --page-width: 72rem;
+  --gutter: clamp(1rem, 4vw, 2.5rem);
 
-.auth-page { display: grid; grid-template-columns: minmax(0,1.08fr) minmax(30rem,.92fr); }.auth-intro { background: #08245c; color: #f7faff; display: flex; flex-direction: column; min-height: 100vh; overflow: hidden; padding: 2.2rem clamp(2rem,5vw,6rem); position: relative; }.auth-intro::before,.auth-intro::after { border: 1px solid #b9d4ff4a; border-radius: 0; content: ""; pointer-events: none; position: absolute; transform: rotate(45deg); }.auth-intro::before { height: 32rem; right: -16rem; top: 15%; width: 32rem; }.auth-intro::after { height: 14rem; left: -7rem; bottom: -7rem; width: 14rem; }.auth-intro .brand { color: #fff; }.auth-intro .brand-mark { background: #fff; color: #0066ff; }.auth-topline { align-items: center; display: flex; justify-content: space-between; position: relative; z-index: 1; }.auth-topline .theme-toggle { background: #ffffff12; border-color: #ffffff3d; color: #fff; }.auth-intro-copy { margin: auto 0 2.5rem; max-width: 45rem; position: relative; z-index: 1; }.auth-intro .eyebrow { color: #9fc5ff; }.auth-intro h1 { font-size: clamp(3.15rem,5.5vw,6.1rem); line-height: .91; margin: .9rem 0 1.5rem; max-width: 48rem; }.intro-body { color: #d8e5ff; line-height: 1.65; max-width: 28rem; }.auth-composition { bottom: 4rem; height: 13rem; position: relative; }.auth-composition span { border: 1px solid #c8dcff8c; display: block; position: absolute; }.auth-composition span:first-child { height: 8rem; left: 7%; top: 2rem; transform: rotate(45deg); width: 8rem; }.auth-composition span:nth-child(2) { background: #0066ff; border: 0; border-radius: 0; height: 4.5rem; left: 40%; top: 5.4rem; transform: rotate(12deg); width: 4.5rem; }.auth-composition span:last-child { height: 2.5rem; left: 68%; top: 1rem; transform: rotate(45deg); width: 2.5rem; }.auth-footnote { color: #aecdff; font-size: .75rem; }.auth-page[data-theme="dark"] .auth-intro { background: #101214; }.auth-page[data-theme="dark"] .auth-intro::before,.auth-page[data-theme="dark"] .auth-intro::after,.auth-page[data-theme="dark"] .auth-composition span { border-color: #5d67744d; }.auth-page[data-theme="dark"] .auth-intro .eyebrow,.auth-page[data-theme="dark"] .auth-footnote { color: #a2aab4; }.auth-page[data-theme="dark"] .intro-body { color: #d1d6dd; }
-.auth-panel { align-items: center; display: flex; justify-content: center; padding: 2rem; }.auth-panel-inner { max-width: 30rem; width: 100%; }.auth-tabs { border-bottom: 1px solid var(--line); display: flex; gap: 1.6rem; margin-bottom: 4rem; }.auth-tabs button { background: transparent; border: 0; border-bottom: 2px solid transparent; color: var(--muted); font-size: .86rem; font-weight: 800; margin-bottom: -1px; padding: 0 0 .72rem; }.auth-tabs button.is-active { border-color: var(--accent); color: var(--ink); }.auth-heading { animation: rise 300ms var(--ease) both; }.auth-heading h2 { font-size: clamp(2.4rem,4vw,3.5rem); line-height: .98; margin: .75rem 0 2.2rem; }.auth-form { display: grid; gap: 1.1rem; }.form-row { display: grid; gap: 1rem; grid-template-columns: repeat(2,minmax(0,1fr)); }.consent-check { align-items: flex-start; color: var(--muted); display: flex; font-size: .76rem; gap: .65rem; line-height: 1.48; }.consent-check input { accent-color: var(--accent); margin: .2rem 0 0; }.consent-check button,.auth-switch button { background: transparent; border: 0; color: var(--accent); font-weight: 800; padding: 0; text-decoration: underline; }.auth-switch { margin-top: 1.7rem; text-align: center; }
+  --workbench: var(--graphite);
+  --workbench-panel: var(--graphite-panel);
+  --workbench-input: #1c1f24;
+  --workbench-control: #2e323a;
+  --workbench-selected: #50392e;
+  --workbench-line: #3d4149;
+  --workbench-edge: #74767e;
+  --workbench-text: #f4efeb;
+  --workbench-muted: #c7c0ba;
+  --workbench-focus: var(--copper-light);
+  --workbench-scrim: #121316cc;
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --page: var(--graphite);
+  --surface: var(--graphite-panel);
+  --surface-muted: #2d3138;
+  --ink: #f4efeb;
+  --muted: #c7c0ba;
+  --line: #4a4b53;
+  --field-edge: #7d7772;
+  --accent-text: var(--copper-light);
+  --accent-soft: #473228;
+  --danger: #ffa8b9;
+  --danger-soft: #3a2533;
+  --focus-ring: var(--copper-light);
+  --header: #191b20;
+}
 
-.dashboard-page { margin: 0; max-width: none; min-width: 100%; padding: 1.5rem clamp(1.25rem,4vw,4rem) 5rem; width: 100%; }.dashboard-header,.header-actions,.hero-row,.section-heading,.project-form-footer,.create-panel-heading,.dialog-heading,.dialog-actions { align-items: center; display: flex; justify-content: space-between; }.header-actions { gap: .7rem; }.user-name { color: var(--muted); font-size: .82rem; }.dashboard-hero { border-bottom: 1px solid var(--line); padding: clamp(5rem,13vh,10rem) 0 clamp(3rem,7vw,5.5rem); }.hero-row { align-items: end; gap: 3rem; margin-top: .8rem; }.hero-row h1 { font-size: clamp(3.35rem,6.5vw,7.1rem); line-height: .88; max-width: 72rem; }.hero-row>p { color: var(--muted); line-height: 1.6; max-width: 19rem; }.projects-section { padding-top: 2.3rem; }.section-heading { align-items: end; gap: 1rem; margin-bottom: 1.8rem; }.section-heading h2 { font-size: 2rem; line-height: 1.1; margin-top: .35rem; }.project-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit,minmax(min(100%,17rem),1fr)); }.project-card { animation: rise 350ms var(--ease) both; animation-delay: calc(var(--card-index) * 45ms); background: var(--surface); border: 1px solid var(--line); border-radius: 0; clip-path: polygon(0 var(--cut),var(--cut) 0,100% 0,100% calc(100% - var(--cut)),calc(100% - var(--cut)) 100%,0 100%); display: flex; flex-direction: column; justify-content: space-between; min-height: 19rem; overflow: hidden; padding: 1.25rem; position: relative; transition: border-color 220ms var(--ease), box-shadow 220ms var(--ease), transform 220ms var(--ease); }.project-card::before { background: var(--accent); content: ""; height: 4px; left: 0; position: absolute; top: 0; transform: scaleX(0); transform-origin: left; transition: transform 220ms var(--ease); width: 100%; }.project-card:hover { border-color: color-mix(in srgb,var(--accent) 55%,var(--line)); box-shadow: 0 18px 38px #081c3b20; transform: translateY(-5px); }.project-card:hover::before { transform: scaleX(1); }.project-card-mark { color: var(--accent); font-family: ui-monospace, monospace; font-size: .8rem; font-weight: 800; }.project-date { color: var(--muted); font-size: .69rem; letter-spacing: .08em; margin-bottom: .75rem; text-transform: uppercase; }.project-card h3 { font-size: 2rem; line-height: .98; overflow-wrap: anywhere; }.project-description { color: var(--muted); font-size: .88rem; line-height: 1.55; margin-top: .85rem; }.project-card-arrow { align-items: center; background: var(--accent-soft); border-radius: 0; bottom: 1.25rem; color: var(--accent); display: flex; height: 2.25rem; justify-content: center; position: absolute; right: 1.25rem; transition: transform 180ms var(--ease); width: 2.25rem; }.project-card:hover .project-card-arrow { transform: translate(2px,-2px); }.empty-projects { align-items: center; background: var(--surface); border: 1px dashed var(--line); border-radius: 0; display: flex; flex-direction: column; padding: 4rem 1.5rem; text-align: center; }.empty-orbit { height: 5rem; margin-bottom: 1rem; position: relative; width: 5rem; }.empty-orbit span { border: 1px solid var(--accent); border-radius: 0; display: block; position: absolute; }.empty-orbit span:first-child { height: 5rem; inset: 0; transform: rotate(45deg); width: 5rem; }.empty-orbit span:last-child { background: var(--accent); border: 0; height: 1.15rem; right: -.3rem; top: .7rem; width: 1.15rem; }.empty-projects h3 { font-size: 2.1rem; line-height: .98; margin: .5rem 0 .85rem; }.empty-projects>p:not(.eyebrow),.load-error>p:not(.eyebrow) { color: var(--muted); line-height: 1.5; margin-bottom: 1.35rem; max-width: 22rem; }
+html, body {
+  background: var(--page);
+  color: var(--ink);
+  font-family: "Segoe UI", system-ui, sans-serif;
+  min-height: 100%;
+}
+.app-shell { min-height: 100dvh; }
+::selection { background: var(--accent-soft); color: var(--ink); }
+button, input, select, textarea { font: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: .58; }
+:where(a, button, input, select, textarea, summary, [tabindex="0"]):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+h1, h2, h3 { font-weight: 650; letter-spacing: -.025em; }
+h1 { font-size: 2rem; line-height: 1.15; }
+h2 { font-size: 1.2rem; line-height: 1.3; }
 
-.dialog-backdrop { align-items: center; animation: fade-in 180ms var(--ease) both; background: #050608b8; display: flex; inset: 0; justify-content: center; padding: 1rem; position: fixed; z-index: 20; }.dialog { animation: dialog-in 260ms var(--ease) both; background: var(--surface); border: 1px solid var(--line); border-radius: 0; box-shadow: 0 24px 70px #00000045; clip-path: polygon(0 .85rem,.85rem 0,100% 0,100% calc(100% - .85rem),calc(100% - .85rem) 100%,0 100%); max-height: calc(100vh - 2rem); overflow: auto; padding: clamp(1.25rem,3vw,2rem); width: min(100%,37rem); }.create-dialog { width: min(100%,40rem); }.create-panel-heading { align-items: flex-start; gap: 1rem; }.create-panel-heading h3,.dialog-heading h2 { font-size: clamp(1.75rem,3vw,2.25rem); line-height: 1; margin-top: .45rem; }.project-form { display: grid; gap: 1rem; margin-top: 1.6rem; }.project-form-footer { gap: 1rem; margin-top: .25rem; }.button-group { display: flex; flex-wrap: wrap; gap: .6rem; justify-content: flex-end; }.cookie-copy { color: var(--muted); display: grid; gap: .8rem; line-height: 1.58; margin: 1.6rem 0; }.dialog-actions { gap: .7rem; justify-content: flex-end; }.skeleton-copy { display: grid; gap: 1rem; }.skeleton-copy span,.skeleton-heading,.skeleton-card { animation: pulse 1.7s ease-in-out infinite; background: var(--surface-muted); }.skeleton-copy span { display: block; height: 1.2rem; }.skeleton-copy span:nth-child(2) { height: 6rem; width: 62%; }.skeleton-heading { height: 3rem; margin-bottom: 1.8rem; width: 15rem; }.load-error { max-width: 31rem; text-align: center; }.load-error h1 { font-size: 3rem; line-height: 1; margin: .65rem 0 1rem; }
-.auth-intro { background: #202124; }.auth-intro::before,.auth-intro::after { border-color: #fbbf2447; }.auth-intro .brand-mark { color: #d97706; }.auth-intro .eyebrow,.auth-footnote { color: #fbbf24; }.intro-body { color: #e8eaed; }.auth-composition span { border-color: #fbbf248c; }.auth-composition span:nth-child(2) { background: #f59e0b; }.auth-page[data-theme="dark"] .auth-intro { background: #0c0d0f; }.auth-page[data-theme="dark"] .auth-intro::before,.auth-page[data-theme="dark"] .auth-intro::after,.auth-page[data-theme="dark"] .auth-composition span { border-color: #fbbf243d; }.auth-page[data-theme="dark"] .auth-intro .eyebrow,.auth-page[data-theme="dark"] .auth-footnote { color: #fbbf24; }.project-card:hover { box-shadow: 0 12px 28px #2021241f; }
-.create-dialog { animation: terminal-unfold 420ms cubic-bezier(.05,.7,.1,1) both; transform-origin: center; }.create-dialog .create-panel-heading,.create-dialog .project-form { animation: dialog-content-in 180ms var(--ease) 220ms both; }
-@keyframes blink { 50% { opacity: .25; transform: scale(.7); } } @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } } @keyframes pulse { 50% { opacity: .48; } } @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } } @keyframes dialog-in { from { opacity: 0; transform: translateY(12px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } } @keyframes terminal-unfold { 0% { opacity: 0; transform: scaleX(.025) scaleY(.04); } 45% { opacity: 1; transform: scaleX(1) scaleY(.04); } 100% { opacity: 1; transform: scaleX(1) scaleY(1); } } @keyframes dialog-content-in { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
-@media (max-width: 760px) { .auth-page { grid-template-columns: 1fr; }.auth-intro { min-height: 24rem; padding: 1.5rem; }.auth-intro-copy { margin: auto 0 0; }.auth-intro h1 { font-size: clamp(2.8rem,12vw,4.3rem); }.auth-composition,.auth-footnote { display: none; }.auth-panel { padding: 2.5rem 1.5rem 3rem; }.auth-tabs { margin-bottom: 2.6rem; }.hero-row { align-items: start; flex-direction: column; gap: 1.25rem; }.hero-row h1 { font-size: clamp(3rem,12vw,4.8rem); }.project-form-footer { align-items: stretch; flex-direction: column; }.user-name { display: none; } }
-@media (max-width: 520px) { .form-row { grid-template-columns: 1fr; }.section-heading { align-items: start; flex-direction: column; }.dialog-actions,.button-group { justify-content: stretch; }.dialog-actions .button,.button-group .button { flex: 1; }.dialog-heading { align-items: flex-start; }.dashboard-page { padding-bottom: 2rem; } }
-@media (prefers-reduced-motion: reduce) { *,*::before,*::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; } }
+.brand {
+  color: inherit;
+  font-size: 1.15rem;
+  font-weight: 750;
+  letter-spacing: -.035em;
+}
+.button svg, .icon-button svg { height: 1rem; width: 1rem; }
 
-.pcb-setup,.pcb-loading { align-items:center; background:#0c1211; display:flex; justify-content:center; min-height:100vh; padding:1.5rem; }.pcb-setup-card { background:var(--surface); border:1px solid var(--line); display:grid; gap:1rem; max-width:36rem; padding:clamp(1.5rem,4vw,3rem); width:100%; }.pcb-setup-card h1 { font-size:clamp(2.5rem,5vw,4.5rem); line-height:.92; }.pcb-setup-card>p:not(.eyebrow) { color:var(--muted); line-height:1.55; }
+.button, .icon-button {
+  align-items: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  display: inline-flex;
+  font-size: .875rem;
+  font-weight: 650;
+  gap: .45rem;
+  justify-content: center;
+  min-height: 2.5rem;
+  padding: .5rem .85rem;
+  transition: transform 150ms var(--ease);
+}
+.button:active:not(:disabled), .icon-button:active:not(:disabled) { transform: scale(.98); }
+.button-primary { background: var(--accent); color: var(--button-ink); }
+.button-primary:hover:not(:disabled) { background: var(--accent-strong); }
+.button-secondary, .icon-button { background: var(--surface); border-color: var(--line); color: var(--ink); }
+.button-secondary:hover:not(:disabled), .icon-button:hover:not(:disabled) { background: var(--surface-muted); }
+.button-wide { width: 100%; }
+.icon-button { padding: .5rem; width: 2.5rem; }
+
+.field { display: grid; gap: .4rem; min-width: 0; text-align: left; }
+.field > span { font-size: .875rem; font-weight: 600; }
+.field em { color: var(--muted); font-size: .75rem; font-style: normal; font-weight: 400; margin-left: .35rem; }
+.field input, .field textarea {
+  background: var(--surface);
+  border: 1px solid var(--field-edge);
+  border-radius: var(--radius);
+  color: var(--ink);
+  min-width: 0;
+  padding: .62rem .75rem;
+  width: 100%;
+}
+.field textarea { resize: vertical; }
+.field input:focus, .field textarea:focus { border-color: var(--focus-ring); }
+.field small { color: var(--muted); font-size: .75rem; }
+.form-status:empty { margin: 0; }
+.form-error { color: var(--danger); font-size: .85rem; }
+.form-row { display: grid; gap: .85rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.screen-loading { align-items: center; display: flex; justify-content: center; min-height: 100dvh; padding: 1.5rem; }
+.loading-dot { animation: pulse 1.2s ease-in-out infinite; background: var(--accent-text); border-radius: 50%; height: .6rem; width: .6rem; }
+
+.auth-topline, .dashboard-header, .contents-header, .settings-header {
+  align-items: center;
+  background: var(--header);
+  color: var(--header-ink);
+  display: flex;
+  gap: .75rem;
+  justify-content: space-between;
+  min-height: 3.75rem;
+  padding: .5rem max(var(--gutter), calc((100% - var(--page-width)) / 2));
+}
+.auth-topline, .dashboard-header, .contents-header, .settings-header { --focus-ring: var(--copper-light); }
+:is(.auth-topline, .dashboard-header, .contents-header) .icon-button {
+  background: transparent;
+  border-color: var(--header-line);
+  color: inherit;
+}
+:is(.auth-topline, .dashboard-header, .contents-header) .icon-button:hover:not(:disabled) {
+  background: var(--workbench-selected);
+}
+.header-actions, .contents-header-actions { align-items: center; display: flex; gap: .5rem; min-width: 0; }
+.user-name {
+  color: var(--header-muted);
+  font-size: .8rem;
+  margin-right: .4rem;
+  max-width: 18ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.contents-back, .text-button {
+  border-radius: var(--radius);
+  display: inline-flex;
+  align-items: center;
+  font-size: .85rem;
+  font-weight: 600;
+  min-height: 2.5rem;
+  padding: .4rem .65rem;
+}
+.contents-back:hover { background: var(--workbench-selected); }
+.text-button { color: var(--muted); }
+.text-button:hover { background: var(--surface-muted); color: var(--ink); }
+.text-danger:hover { background: var(--danger-soft); color: var(--danger); }
+
+.auth-page {
+  background: var(--page);
+  color: var(--ink);
+  display: grid;
+  grid-template-columns: minmax(0, 1.04fr) minmax(25rem, .96fr);
+  min-height: 100dvh;
+}
+.auth-intro {
+  background: var(--header);
+  color: var(--header-ink);
+  display: flex;
+  flex-direction: column;
+  isolation: isolate;
+  min-height: 100%;
+  overflow: clip;
+  padding: clamp(1.25rem, 3.5vw, 3.25rem) clamp(1.25rem, 5vw, 5rem);
+  position: relative;
+}
+.auth-intro .auth-topline { background: transparent; justify-content: flex-end; padding: 0; }
+.auth-intro-copy { margin-block: auto; padding-block: 1.25rem 3rem; }
+.auth-intro-title {
+  animation: label-in 420ms var(--ease) both;
+  font-size: clamp(2.4rem, 6.6vw, 6.5rem);
+  font-weight: 750;
+  letter-spacing: -.04em;
+  line-height: .96;
+}
+.auth-intro-caption { animation: label-in 420ms var(--ease) 65ms both; color: var(--header-muted); font-size: 1rem; margin-top: .9rem; }
+.workspace-traces {
+  aspect-ratio: 3;
+  background: radial-gradient(circle, #a7958650 1px, transparent 1px) left top / 12px 12px;
+  border-block: 1px solid var(--header-line);
+  color: var(--copper-light);
+  isolation: isolate;
+  overflow: clip;
+  pointer-events: none;
+  position: relative;
+}
+.auth-intro .workspace-traces { margin-top: clamp(1.25rem, 5vh, 3rem); max-width: 29rem; }
+.workspace-trace { position: absolute; inset: 0 8%; --y: 22%; --bend: 33%; --drop: 13%; --delay: 0ms; }
+.workspace-trace:nth-child(2) { --y: 44%; --bend: 49%; --drop: 13%; --delay: 85ms; }
+.workspace-trace:nth-child(3) { --y: 68%; --bend: 66%; --drop: 12%; --delay: 170ms; }
+.workspace-trace i { position: absolute; display: block; background: currentColor; }
+.workspace-trace i:nth-child(1) { animation: trace-across 250ms var(--ease) var(--delay) both; left: 0; top: var(--y); width: var(--bend); height: 1px; transform-origin: left; }
+.workspace-trace i:nth-child(2) { animation: trace-down 140ms var(--ease) calc(var(--delay) + 225ms) both; left: var(--bend); top: var(--y); height: var(--drop); width: 1px; transform-origin: top; }
+.workspace-trace i:nth-child(3) { animation: trace-across 260ms var(--ease) calc(var(--delay) + 345ms) both; left: var(--bend); right: 0; top: calc(var(--y) + var(--drop)); height: 1px; transform-origin: left; }
+.workspace-trace::before, .workspace-trace::after { background: var(--header); border: 1px solid currentColor; border-radius: 50%; content: ""; height: .42rem; position: absolute; width: .42rem; z-index: 1; }
+.workspace-trace::before { left: 0; top: var(--y); transform: translate(-50%, -40%); }
+.workspace-trace::after { animation: fade-in 130ms ease-out calc(var(--delay) + 520ms) both; right: 0; top: calc(var(--y) + var(--drop)); transform: translate(50%, -40%); }
+@keyframes trace-across { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes trace-down { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+.auth-panel { align-content: center; display: grid; padding: clamp(1.5rem, 6vw, 6rem); }
+.auth-panel-inner { margin-inline: auto; max-width: 29rem; width: 100%; }
+.auth-panel h1 { animation: label-in 290ms var(--ease) both; font-size: clamp(2rem, 3.1vw, 3rem); margin-bottom: 1.5rem; }
+.auth-form { display: grid; gap: 1rem; }
+.auth-form .form-status:empty { display: none; }
+.consent-row, .consent-check { align-items: baseline; display: flex; flex-wrap: wrap; gap: .3rem .6rem; }
+.consent-row { font-size: .8rem; }
+.consent-check { align-items: center; color: var(--muted); flex-wrap: nowrap; }
+.consent-check input { accent-color: var(--accent-text); }
+.inline-action { color: var(--accent-text); font-size: .85rem; font-weight: 650; text-decoration: underline; text-underline-offset: .15em; }
+.auth-switch { border-top: 1px solid var(--line); margin-top: 1.25rem; padding-top: 1rem; }
+
+.dashboard-page, .project-contents, .settings-page { min-height: 100dvh; padding-bottom: 3rem; }
+.projects-section, .contents-hero, .contents-section, .settings-heading, .settings-sections, .settings-page > p, .contents-error {
+  margin-inline: auto;
+  width: min(var(--page-width), calc(100% - 2 * var(--gutter)));
+}
+.projects-section, .contents-hero, .settings-heading { padding-top: clamp(1.75rem, 5vw, 3.25rem); }
+.section-heading, .contents-heading, .project-form-footer, .create-panel-heading, .dialog-heading, .dialog-actions {
+  align-items: center;
+  display: flex;
+  gap: .75rem;
+  justify-content: space-between;
+}
+.section-heading, .contents-heading { margin-bottom: 1rem; }
+.board-list, .empty-projects, .contents-empty {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+}
+.content-row + .content-row { border-top: 1px solid var(--line); }
+.dashboard-page .projects-section { padding-top: 0; width: 100%; }
+.project-masthead {
+  background: var(--header);
+  color: var(--header-ink);
+  border-block-end: 1px solid var(--header-line);
+}
+.project-masthead .section-heading {
+  margin: 0 auto;
+  min-height: 11rem;
+  padding-block: 1.75rem;
+  position: relative;
+  width: min(var(--page-width), calc(100% - 2 * var(--gutter)));
+}
+.project-masthead h1 { font-size: clamp(2.5rem, 6vw, 5.25rem); letter-spacing: -.04em; }
+.project-masthead-copy p { color: var(--header-muted); font-size: .88rem; margin-top: .3rem; }
+.project-masthead .circuit-connection {
+  background: radial-gradient(circle, #a7958650 1px, transparent 1px) left top / 12px 12px;
+  border-block: 1px solid var(--header-line);
+  flex: 0 1 24rem;
+  height: 7.5rem;
+  max-width: 35%;
+}
+.project-card::before {
+  background: var(--accent-text);
+  content: "";
+  height: 2px;
+  inset: auto 1rem 3.65rem;
+  opacity: .7;
+  position: absolute;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 230ms var(--ease);
+}
+.project-card:is(:hover, :focus-visible)::before { transform: scaleX(1); }
+.project-masthead .button-primary {
+  --focus-ring: var(--copper-light);
+  background: var(--accent);
+  border-color: #bd805f;
+  flex: none;
+}
+.project-masthead .button-primary:hover { background: var(--accent-strong); }
+.project-grid, .dashboard-page .empty-projects {
+  margin: clamp(1rem, 3vw, 2rem) auto 0;
+  width: min(var(--page-width), calc(100% - 2 * var(--gutter)));
+}
+.project-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+  list-style: none;
+  padding: 0;
+}
+.project-grid li { min-width: 0; }
+.project-grid li:nth-child(-n+4) { animation: label-in 320ms var(--ease) both; }
+.project-grid li:nth-child(2) { animation-delay: 50ms; }
+.project-grid li:nth-child(3) { animation-delay: 100ms; }
+.project-grid li:nth-child(4) { animation-delay: 150ms; }
+.project-card, .project-skeleton {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: .3rem .9rem .3rem .9rem;
+  display: grid;
+  gap: .75rem;
+  grid-template-rows: auto 1fr auto;
+  min-height: 12rem;
+  padding: 1rem;
+}
+.project-card { height: 100%; position: relative; transition: transform 170ms var(--ease); }
+.project-card:is(:hover, :focus-visible) { border-color: var(--focus-ring); transform: translateY(-3px); }
+.project-card:active { transform: translateY(0); }
+.project-summary { align-self: start; display: grid; gap: .35rem; min-width: 0; overflow-wrap: anywhere; }
+.project-summary strong { color: var(--ink); font-size: 1.25rem; font-weight: 650; letter-spacing: -.02em; }
+.project-description, .project-date { color: var(--muted); font-size: .85rem; }
+.project-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.project-date { font-variant-numeric: tabular-nums; grid-row: 1; }
+.project-card-action {
+  align-items: center;
+  background: var(--accent-soft);
+  border-radius: .25rem;
+  color: var(--accent-text);
+  display: flex;
+  font-size: .85rem;
+  font-weight: 650;
+  justify-content: space-between;
+  min-height: 2.4rem;
+  padding: .4rem .65rem;
+}
+.project-card-action svg { height: 1.125rem; transition: transform 170ms var(--ease); width: 1.125rem; }
+.project-card:is(:hover, :focus-visible) svg { transform: translate(2px, -2px); }
+.project-skeleton span { animation: pulse 1.7s ease-in-out infinite; background: var(--surface-muted); border-radius: .25rem; height: .8rem; width: min(45%, 12rem); }
+.empty-projects, .contents-empty { color: var(--muted); font-size: .875rem; padding: 1.4rem 1rem; }
+
+.dialog::backdrop {
+  animation: fade-in 190ms var(--ease) both;
+  background: var(--workbench-scrim);
+}
+.dialog {
+  animation: dialog-in 260ms var(--ease) both;
+  background: var(--surface);
+  border-radius: .75rem;
+  box-shadow: 0 16px 48px #10111440;
+  color: var(--ink);
+  margin: auto;
+  max-height: calc(100dvh - 2rem);
+  max-width: calc(100% - 2rem);
+  overflow: auto;
+  padding: 1.5rem;
+  width: min(100%, 32rem);
+}
+.project-form { display: grid; gap: 1rem; margin-top: 1.25rem; }
+.project-form-footer { flex-wrap: wrap; justify-content: flex-end; }
+.project-form-footer .form-status { margin-right: auto; }
+.button-group, .dialog-actions { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: flex-end; }
+.cookie-copy { color: var(--muted); display: grid; gap: .8rem; line-height: 1.55; margin: 1rem 0 1.4rem; }
+.load-error { display: grid; gap: 1rem; justify-items: center; max-width: 31rem; text-align: center; }
+.load-error p { color: var(--muted); }
+
+@keyframes blink { 50% { opacity: .4; } }
+@keyframes pulse { 50% { opacity: .48; } }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes label-in {
+  from { opacity: .3; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes dialog-in {
+  from { opacity: 0; transform: translateY(10px) scale(.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@media (max-width: 520px) {
+  .user-name { display: none; }
+  .form-row { grid-template-columns: 1fr; }
+  .project-masthead .section-heading { min-height: 8rem; }
+  .project-masthead .section-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .project-masthead .circuit-connection { grid-column: 1 / -1; grid-row: 2; height: 3.75rem; max-width: none; }
+  .dialog { padding: 1rem; }
+}
+@media (max-width: 760px) {
+  .auth-page { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .auth-intro { padding: .7rem var(--gutter) 1.15rem; }
+  .auth-intro { display: grid; align-items: start; grid-template-columns: minmax(0, 1fr) auto; gap: .75rem; }
+  .auth-intro .auth-topline { grid-area: 1 / 2; min-height: 0; }
+  .auth-intro-copy { grid-area: 1 / 1; padding: .3rem 0 .1rem; }
+  .auth-intro-title { font-size: 2.15rem; }
+  .auth-intro-caption { font-size: .85rem; margin-top: .45rem; }
+  .auth-intro .workspace-traces { margin-top: .7rem; width: min(100%, 12rem); }
+  .auth-panel { align-content: start; padding: 1.75rem var(--gutter); }
+  .auth-panel h1 { margin-bottom: 1.15rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-delay: 0ms !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: .01ms !important;
+  }
+}
+
+.pcb-setup, .pcb-loading {
+  align-items: center;
+  background: var(--page);
+  display: flex;
+  justify-content: center;
+  min-height: 100dvh;
+  padding: var(--gutter);
+}
+.pcb-setup-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+  display: grid;
+  gap: 1rem;
+  max-width: 30rem;
+  padding: clamp(1.25rem, 4vw, 2rem);
+  width: 100%;
+}
+.pcb-setup-card > p { color: var(--muted); font-size: .875rem; }
 .pcb-loading { background:var(--page); color:var(--ink); }.pcb-loading [role="alert"] { display:grid; gap:1rem; max-width:36rem; text-align:center; }
-.pcb-editor { background:#101817; color:#e9f4ee; display:grid; grid-template-columns:15rem minmax(0,1fr) 15rem; grid-template-rows:auto minmax(0,1fr); height:100vh; overflow:hidden; }.pcb-toolbar { align-items:center; background:#15231f; border-bottom:1px solid #2c4940; display:flex; gap:1rem; grid-column:1 / -1; min-height:4rem; padding:.55rem 1rem; }.pcb-toolbar .brand { background:transparent; border:0; color:#fff; cursor:pointer; }.pcb-toolbar>strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.pcb-toolbar-actions { align-items:center; display:flex; gap:.5rem; margin-left:auto; }.pcb-component-select,.pcb-route-width,.pcb-via-dimensions { align-items:center; color:#b8cbc1; display:flex; font-size:.72rem; gap:.25rem; }.pcb-component-select select,.pcb-route-width input,.pcb-via-dimensions input { background:#0e1916; border:1px solid #385b4e; color:#fff; min-width:3.6rem; padding:.45rem; width:4.4rem; }.pcb-tool,.pcb-net { background:#1f332d; border:1px solid #385b4e; color:#d8e9e1; font-size:.78rem; font-weight:750; padding:.55rem .7rem; }.pcb-tool:hover:not(:disabled),.pcb-net:hover,.pcb-tool.active,.pcb-net.active { background:#2e634d; border-color:#8be3b1; color:#fff; }.pcb-sidebar,.pcb-properties { background:#15231f; border-color:#2c4940; border-style:solid; min-height:0; overflow:auto; padding:1rem; }.pcb-sidebar { border-right-width:1px; }.pcb-properties { border-left-width:1px; }.pcb-sidebar h2,.pcb-properties h2 { font-size:1rem; letter-spacing:0; margin:.15rem 0 .85rem; }.pcb-net-create { display:flex; gap:.4rem; margin-bottom:.75rem; }.pcb-net-create input { background:#0e1916; border:1px solid #385b4e; color:#fff; min-width:0; padding:.55rem; width:100%; }.pcb-net-list { display:grid; gap:.35rem; margin-bottom:.6rem; }.pcb-net-edit { display:grid; gap:.35rem; grid-template-columns:1fr auto auto; margin-bottom:1rem; }.pcb-net-class-form { border-bottom:1px solid #2c4940; display:grid; gap:.45rem; margin:0 0 1rem; padding:0 0 1rem; }.pcb-net-class-form>div { display:grid; gap:.4rem; grid-template-columns:1fr 1fr; }.pcb-net-class-form input { background:#0e1916; border:1px solid #385b4e; color:#fff; min-width:0; padding:.45rem; width:100%; }.pcb-net-class-list { display:grid; gap:.35rem; margin:-.5rem 0 1rem; }.pcb-net-class-list>div { align-items:center; color:#b8cbc1; display:flex; font-size:.72rem; gap:.4rem; justify-content:space-between; }.pcb-net-class-list span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.pcb-net-edit input,.pcb-net-edit select,.pcb-property-form input,.pcb-property-form select,.pcb-geometry textarea { background:#0e1916; border:1px solid #385b4e; color:#fff; min-width:0; padding:.45rem; width:100%; }.pcb-property-form,.pcb-geometry { display:grid; gap:.65rem; }.pcb-geometry textarea { font: .7rem ui-monospace,monospace; min-height:7rem; resize:vertical; }.pcb-terminal-list { display:grid; gap:.45rem; }.pcb-net { overflow:hidden; text-align:left; text-overflow:ellipsis; white-space:nowrap; width:100%; }.pcb-layer { align-items:center; color:#b8cbc1; display:flex; font-size:.8rem; gap:.5rem; margin:.55rem 0; }.pcb-layer span { background:#ee664f; border-radius:50%; display:block; height:.55rem; width:.55rem; }.pcb-layer-row { align-items:center; display:flex; gap:.3rem; }.pcb-layer-row .pcb-layer { flex:1; }.pcb-layer-button { background:transparent; border:1px solid transparent; cursor:pointer; font:inherit; padding:.42rem; text-align:left; width:100%; }.pcb-layer-button:hover,.pcb-layer-button.active { background:#1f332d; border-color:#385b4e; color:#fff; }.pcb-layer-button.active { border-color:#8be3b1; }.pcb-layer-visibility { background:transparent; border:1px solid #385b4e; color:#b8cbc1; cursor:pointer; font-size:.68rem; padding:.28rem .35rem; }.pcb-layer-visibility[aria-pressed="false"] { opacity:.55; }.pcb-layer-visibility:hover { border-color:#8be3b1; color:#fff; }.pcb-canvas-wrap { min-height:0; position:relative; }.pcb-canvas { cursor:crosshair; display:block; height:100%; touch-action:none; width:100%; }.pcb-status { background:#15231fd9; bottom:.75rem; color:#b8cbc1; font: .73rem ui-monospace,monospace; left:.75rem; margin:0; padding:.45rem .6rem; position:absolute; }.pcb-properties dl { display:grid; font-size:.8rem; gap:.6rem; grid-template-columns:1fr auto; margin:0; }.pcb-properties dt { color:#9ab0a5; }.pcb-properties dd { margin:0; }.pcb-properties>p { color:#9ab0a5; font-size:.75rem; line-height:1.5; margin-top:1.5rem; }
-.pcb-toolbar { min-width:0; }.pcb-toolbar-save { flex:none; white-space:nowrap; }.pcb-toolbar-actions { flex:1 1 auto; min-width:0; overflow-x:auto; overflow-y:hidden; overscroll-behavior-inline:contain; scrollbar-width:thin; }.pcb-toolbar-actions>* { flex:none; }
-.pcb-editor { --focus-ring:#fbbf24; --muted:#b8cbc1; }.pcb-toolbar>h1 { font-size:1rem; font-weight:800; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.pcb-skip-link { background:#fbbf24; color:#101817; font-weight:800; left:.5rem; padding:.65rem .85rem; position:fixed; top:.5rem; transform:translateY(-160%); z-index:100; }.pcb-skip-link:focus-visible { transform:translateY(0); }.pcb-canvas-wrap:focus { outline:3px solid #fbbf24; outline-offset:-3px; }
+.pcb-board-loading {
+  background: radial-gradient(circle, #a7958636 1px, transparent 1px) center / 20px 20px, var(--workbench);
+  color: var(--workbench-text);
+  display: grid;
+  gap: clamp(1.25rem, 5dvh, 3.5rem);
+  justify-items: center;
+  place-content: center;
+}
+.pcb-board-loading .circuit-connection {
+  --circuit-delay: 240ms;
+  --circuit-repeat: infinite;
+  --circuit-end: 0;
+  animation: fade-in 150ms var(--ease) 160ms both;
+  height: min(56dvh, 32rem);
+  width: min(85vw, 72rem);
+}
+.pcb-board-loading [role="status"] {
+  background: var(--workbench);
+  padding: .3rem .6rem;
+  text-align: center;
+}
+.pcb-editor { background:var(--workbench); color:var(--workbench-text); display:grid; grid-template-columns:15rem minmax(0,1fr) 15rem; grid-template-rows:auto minmax(0,1fr); height:100dvh; overflow:hidden; }.pcb-toolbar { align-items:center; background:var(--workbench-panel); border-bottom:1px solid var(--workbench-line); display:grid; gap:.45rem .65rem; grid-column:1 / -1; grid-template-columns:auto minmax(0,1fr) repeat(5,auto); min-height:3.75rem; padding:.55rem .85rem 0; }.pcb-toolbar .brand { background:transparent; border:0; color:#fff; cursor:pointer; }.pcb-component-select,.pcb-route-width,.pcb-via-dimensions { align-items:center; color:var(--workbench-muted); display:flex; font-size:.72rem; gap:.25rem; }.pcb-component-select select,.pcb-route-width input,.pcb-via-dimensions input { background:var(--workbench-input); border:1px solid var(--workbench-edge); color:#fff; min-width:3.6rem; padding:.45rem; width:4.4rem; }.pcb-tool,.pcb-net { background:var(--workbench-control); border:1px solid var(--workbench-edge); color:var(--workbench-text); font-size:.78rem; font-weight:600; padding:.42rem .58rem; border-radius:var(--radius); }.pcb-tool:hover:not(:disabled),.pcb-net:hover,.pcb-tool.active,.pcb-net.active { background:var(--workbench-selected); border-color:var(--workbench-focus); color:#fff; }.pcb-sidebar,.pcb-properties { background:var(--workbench-panel); border-color:var(--workbench-line); border-style:solid; min-height:0; min-width:0; }.pcb-sidebar { border-right-width:1px; display:flex; flex-direction:column; }.pcb-properties { border-left-width:1px; overflow:auto; overscroll-behavior:contain; padding:0 1rem .85rem; }.pcb-sidebar h2,.pcb-properties h2 { font-size:1rem; letter-spacing:0; margin:.15rem 0 .85rem; }.pcb-net-create { display:flex; gap:.4rem; margin-bottom:.75rem; }.pcb-net-create input { background:var(--workbench-input); border:1px solid var(--workbench-edge); color:#fff; min-width:0; padding:.55rem; width:100%; }.pcb-net-list { display:grid; gap:.35rem; margin-bottom:.6rem; }.pcb-net-edit { display:grid; gap:.35rem; grid-template-columns:1fr auto auto; margin-bottom:1rem; }.pcb-net-class-form { border-bottom:1px solid var(--workbench-line); display:grid; gap:.45rem; margin:0 0 1rem; padding:0 0 1rem; }.pcb-net-class-form>div { display:grid; gap:.4rem; grid-template-columns:1fr 1fr; }.pcb-net-class-form input { background:var(--workbench-input); border:1px solid var(--workbench-edge); color:#fff; min-width:0; padding:.45rem; width:100%; }.pcb-net-class-list { display:grid; gap:.35rem; margin:-.5rem 0 1rem; }.pcb-net-class-list>div { align-items:center; color:var(--workbench-muted); display:flex; font-size:.72rem; gap:.4rem; justify-content:space-between; }.pcb-net-class-list span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.pcb-net-edit input,.pcb-net-edit select,.pcb-property-form input,.pcb-property-form select,.pcb-geometry textarea { background:var(--workbench-input); border:1px solid var(--workbench-edge); color:#fff; min-width:0; padding:.45rem; width:100%; }.pcb-property-form,.pcb-geometry { display:grid; gap:.65rem; }.pcb-geometry textarea { font: .7rem ui-monospace,monospace; min-height:7rem; resize:vertical; }.pcb-terminal-list { display:grid; gap:.45rem; }.pcb-net { overflow:hidden; text-align:left; text-overflow:ellipsis; white-space:nowrap; width:100%; }.pcb-layer { align-items:center; color:var(--workbench-muted); display:flex; font-size:.8rem; gap:.5rem; margin:.55rem 0; }.pcb-layer span { background:#ee664f; border-radius:50%; display:block; height:.55rem; width:.55rem; }.pcb-layer-row { align-items:center; display:flex; gap:.3rem; }.pcb-layer-row .pcb-layer { flex:1; }.pcb-layer-button { background:transparent; border:1px solid transparent; cursor:pointer; font:inherit; padding:.42rem; text-align:left; width:100%; }.pcb-layer-button:hover,.pcb-layer-button.active { background:var(--workbench-control); border-color:var(--workbench-edge); color:#fff; }.pcb-layer-button.active { border-color:var(--workbench-focus); }.pcb-layer-visibility { background:transparent; border:1px solid var(--workbench-edge); color:var(--workbench-muted); cursor:pointer; font-size:.68rem; padding:.28rem .35rem; }.pcb-layer-visibility[aria-pressed="false"] { opacity:.55; }.pcb-layer-visibility:hover { border-color:var(--workbench-focus); color:#fff; }.pcb-canvas-wrap { min-height:0; position:relative; }.pcb-canvas { cursor:crosshair; display:block; height:100%; touch-action:none; width:100%; }.pcb-status { background:var(--workbench-panel); bottom:.75rem; color:var(--workbench-muted); font: .73rem ui-monospace,monospace; left:.75rem; margin:0; padding:.45rem .6rem; position:absolute; }.pcb-properties dl { display:grid; font-size:.8rem; gap:.6rem; grid-template-columns:minmax(0, 1fr) minmax(0, auto); margin:0; }.pcb-properties dt { color:var(--workbench-muted); }.pcb-properties dd { margin:0; }.pcb-properties>p { color:var(--workbench-muted); font-size:.75rem; line-height:1.5; margin-top:1.5rem; }
+.pcb-toolbar { min-width: 0; }
+.pcb-toolbar-save { white-space: nowrap; }
+.pcb-toolbar-actions {
+  align-items: center;
+  border-top: 1px solid var(--workbench-line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding: .45rem .15rem;
+}
+.pcb-route-settings { align-items: center; display: flex; flex-wrap: wrap; gap: .35rem; }
+.pcb-tools-extra { display: contents; }
+.pcb-tools-trigger { display: none; }
+.pcb-advanced-geometry > summary { cursor: pointer; font-size: .8rem; padding-block: .4rem; }
+.pcb-advanced-geometry > .pcb-geometry { margin-top: .45rem; }
+.pcb-properties dd { min-width: 0; overflow-wrap: anywhere; }
+
+.pcb-editor { color-scheme:dark; --focus-ring:var(--workbench-focus); --muted:var(--workbench-muted); }.pcb-toolbar>h1 { font-size:1rem; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.pcb-skip-link { background:var(--workbench-focus); color:var(--workbench); font-weight:800; left:.5rem; padding:.65rem .85rem; position:fixed; top:.5rem; transform:translateY(-160%); z-index:100; }.pcb-skip-link:focus-visible { transform:translateY(0); }.pcb-canvas-wrap:focus { outline:2px solid var(--workbench-focus); outline-offset:-3px; }
 .pcb-component-actions { display:grid; gap:.45rem; grid-template-columns:repeat(2,minmax(0,1fr)); }.pcb-component-actions .pcb-tool { min-height:2.75rem; white-space:normal; }.pcb-component-delete { border-color:#a7555d; color:#ffd5d9; }.pcb-component-delete:hover:not(:disabled) { background:#5b2630; border-color:#ff7885; color:#fff0f2; }
-.pcb-component-catalog { border-bottom:1px solid #2c4940; margin-bottom:1rem; padding-bottom:1rem; }.pcb-catalog-heading { align-items:baseline; display:flex; justify-content:space-between; }.pcb-catalog-heading span { color:#9ab0a5; font-size:.7rem; }.pcb-component-catalog input { background:#0e1916; border:1px solid #385b4e; color:#fff; margin:-.25rem 0 .6rem; padding:.5rem; width:100%; }.pcb-catalog-results { display:grid; gap:.65rem; max-height:19rem; overflow:auto; padding-right:.15rem; }.pcb-catalog-category { display:grid; gap:.3rem; }.pcb-catalog-category h3 { color:#9ab0a5; font-size:.66rem; letter-spacing:.08em; margin:0; text-transform:uppercase; }.pcb-catalog-part { background:#1a2b26; border:1px solid #385b4e; color:#d8e9e1; cursor:pointer; display:grid; gap:.1rem; padding:.45rem .5rem; text-align:left; width:100%; }.pcb-catalog-part:hover,.pcb-catalog-part.active { border-color:#8be3b1; background:#2e634d; color:#fff; }.pcb-catalog-part strong { font-size:.75rem; }.pcb-catalog-part span,.pcb-catalog-part small { color:#b8cbc1; font-size:.65rem; }.pcb-catalog-part.active span,.pcb-catalog-part.active small { color:#e9f4ee; }.pcb-catalog-empty { color:#9ab0a5; font-size:.75rem; margin:0; }
+.pcb-component-catalog { border-bottom:1px solid var(--workbench-line); margin-bottom:1rem; padding-bottom:1rem; }.pcb-catalog-heading { align-items:baseline; display:flex; justify-content:space-between; }.pcb-catalog-heading span { color:var(--workbench-muted); font-size:.7rem; }.pcb-component-catalog input { background:var(--workbench-input); border:1px solid var(--workbench-edge); color:#fff; margin:-.25rem 0 .6rem; padding:.5rem; width:100%; }.pcb-catalog-results { display:grid; gap:.65rem; }.pcb-catalog-category { display:grid; gap:.3rem; }.pcb-catalog-category h3 { color:var(--workbench-muted); font-size:.66rem; letter-spacing:.08em; margin:0; text-transform:uppercase; }.pcb-catalog-part { background:var(--workbench-control); border:1px solid var(--workbench-edge); color:var(--workbench-text); cursor:pointer; display:grid; gap:.1rem; padding:.45rem .5rem; text-align:left; width:100%; }.pcb-catalog-part:hover,.pcb-catalog-part.active { border-color:var(--workbench-focus); background:var(--workbench-selected); color:#fff; }.pcb-catalog-part strong { font-size:.75rem; }.pcb-catalog-part span,.pcb-catalog-part small { color:var(--workbench-muted); font-size:.65rem; }.pcb-catalog-part.active span,.pcb-catalog-part.active small { color:var(--workbench-text); }.pcb-catalog-empty { color:var(--workbench-muted); font-size:.75rem; margin:0; }
 .pcb-components-drop-target.is-active { border:1px dashed #72ffe1; border-radius:.4rem; box-shadow:inset 0 0 0 1px rgba(114,255,225,.18); padding:.4rem; }.pcb-components-drop-target.is-active::before { color:#72ffe1; content:"Release here to cancel held component"; display:block; font-size:.66rem; font-weight:800; margin-bottom:.35rem; text-align:center; }
-.pcb-sidebar-tabs { border-bottom:1px solid #2c4940; display:grid; gap:.25rem; grid-template-columns:repeat(3,1fr); margin:-.2rem 0 1rem; padding-bottom:.75rem; }.pcb-sidebar-tabs button { background:transparent; border:1px solid transparent; color:#9ab0a5; cursor:pointer; font-size:.72rem; font-weight:800; padding:.45rem .25rem; }.pcb-sidebar-tabs button:hover,.pcb-sidebar-tabs button.active { background:#1f332d; border-color:#385b4e; color:#fff; }.pcb-sidebar-tabs button.active { border-color:#8be3b1; }.pcb-validate.is-valid { background:#245a43; border-color:#8bffb7; box-shadow:0 0 14px rgba(82,214,156,.35); color:#e8fff0; }.pcb-validate.is-issues { background:#5b2630; border-color:#ff7885; box-shadow:0 0 14px rgba(255,77,94,.3); color:#fff0f2; }
-.pcb-validation-summary { background:#233931; border-left:3px solid #ffd166; color:#d8e9e1; font-size:.72rem; line-height:1.45; margin:.5rem 0; padding:.55rem .6rem; }
-.pcb-simulate.is-completed { background:#1d5b67; border-color:#7cecff; box-shadow:0 0 14px rgba(124,236,255,.26); color:#effdff; }.pcb-simulate.is-blocked,.pcb-simulate.is-failed { background:#5b2630; border-color:#ff7885; color:#fff0f2; }.pcb-simulation-panel { border-top:1px solid #2c4940; display:grid; gap:.55rem; margin-top:1rem; padding-top:1rem; }.pcb-simulation-panel h3 { color:#9fc2b3; font-size:.72rem; letter-spacing:.08em; margin:.5rem 0 0; text-transform:uppercase; }.pcb-simulation-copy { color:#9ab0a5; font-size:.72rem; line-height:1.45; margin:0; }.pcb-simulation-readings { display:grid; gap:.3rem; list-style:none; margin:0; padding:0; }.pcb-simulation-readings button { align-items:center; background:#172821; border:1px solid #355148; color:#d8e9e1; cursor:pointer; display:flex; font:inherit; font-size:.7rem; justify-content:space-between; padding:.45rem; text-align:left; width:100%; }.pcb-simulation-readings button:hover,.pcb-simulation-readings button:focus-visible { border-color:#72ffe1; color:#fff; }.pcb-simulation-readings strong { color:#fff7b2; font-weight:800; margin-left:.5rem; text-align:right; }
-.pcb-grid-control { align-items:center; color:#b8cbc1; display:flex; font-size:.72rem; gap:.3rem; white-space:nowrap; }.pcb-grid-control input { background:#0e1916; border:1px solid #385b4e; color:#fff; padding:.45rem; width:4.4rem; }.pcb-zoom-controls { display:flex; gap:.2rem; }.pcb-zoom-controls .pcb-tool { min-width:2rem; }
+.pcb-sidebar-tabs { border-bottom:1px solid var(--workbench-line); display:grid; flex:none; gap:.25rem; grid-template-columns:repeat(3,minmax(0,1fr)) minmax(4.2rem,1.3fr); padding:.55rem .7rem; }.pcb-sidebar-tabs button { background:transparent; border:1px solid transparent; color:var(--workbench-muted); cursor:pointer; font-size:.72rem; font-weight:600; padding:.45rem .25rem; border-radius:var(--radius); }.pcb-sidebar-tabs button:hover,.pcb-sidebar-tabs button.active { background:var(--workbench-control); border-color:var(--workbench-edge); color:#fff; }.pcb-sidebar-tabs button.active { border-color:var(--workbench-focus); }.pcb-validate.is-valid { background:#245a43; border-color:#8bffb7; color:#e8fff0; }.pcb-validate.is-issues { background:#5b2630; border-color:#ff7885; color:#fff0f2; }
+.pcb-validation-summary { background:var(--workbench-control); border:1px solid var(--workbench-edge); color:var(--workbench-text); font-size:.72rem; line-height:1.45; margin:.5rem 0; padding:.55rem .6rem; }
+.pcb-simulate.is-completed { background:#1d5b67; border-color:#7cecff; color:#effdff; }.pcb-simulate.is-blocked,.pcb-simulate.is-failed { background:#5b2630; border-color:#ff7885; color:#fff0f2; }.pcb-simulation-panel { border-top:1px solid var(--workbench-line); display:grid; gap:.55rem; margin-top:1rem; padding-top:1rem; }.pcb-simulation-panel h3 { color:var(--workbench-muted); font-size:.72rem; letter-spacing:.08em; margin:.5rem 0 0; text-transform:uppercase; }.pcb-simulation-copy { color:var(--workbench-muted); font-size:.72rem; line-height:1.45; margin:0; }.pcb-simulation-readings { display:grid; gap:.3rem; list-style:none; margin:0; padding:0; }.pcb-simulation-readings button { align-items:center; background:#172821; border:1px solid var(--workbench-line); color:var(--workbench-text); cursor:pointer; display:flex; font:inherit; font-size:.7rem; justify-content:space-between; padding:.45rem; text-align:left; width:100%; }.pcb-simulation-readings button:hover,.pcb-simulation-readings button:focus-visible { border-color:#72ffe1; color:#fff; }.pcb-simulation-readings strong { color:#fff7b2; font-weight:800; margin-left:.5rem; text-align:right; }
+.pcb-grid-control { align-items:center; color:var(--workbench-muted); display:flex; font-size:.72rem; gap:.3rem; white-space:nowrap; }.pcb-grid-control input { background:var(--workbench-input); border:1px solid var(--workbench-edge); color:#fff; padding:.45rem; width:4.4rem; }.pcb-zoom-controls { display:flex; gap:.2rem; }.pcb-zoom-controls .pcb-tool { min-width:2rem; }
 .pcb-properties-toggle { display:none; }
-.pcb-object-inspector { border-block:1px solid #385b4e; display:grid; gap:.7rem; margin:1rem 0; padding:1rem 0; }.pcb-object-inspector .pcb-tool { width:100%; }
-.pcb-zone-editor { border-block:1px solid #385b4e; display:grid; gap:.65rem; margin:1rem 0; padding:1rem 0; }.pcb-zone-editor>p { color:#b8cbc1; font-size:.75rem; line-height:1.45; margin:0; }.pcb-zone-editor .field { display:grid; gap:.25rem; }.pcb-zone-editor input:not([type="checkbox"]),.pcb-zone-editor select { background:#0e1916; border:1px solid #385b4e; color:#fff; min-width:0; padding:.45rem; width:100%; }.pcb-zone-layers { border:1px solid #385b4e; display:grid; gap:.35rem; min-width:0; padding:.6rem; }.pcb-zone-layers legend { color:#b8cbc1; font-size:.75rem; }.pcb-zone-layers label { align-items:center; display:flex; font-size:.8rem; gap:.4rem; }.pcb-zone-actions { display:grid; gap:.4rem; grid-template-columns:repeat(2,minmax(0,1fr)); }.pcb-zone-actions .pcb-tool { min-width:0; }.pcb-zone-actions .pcb-tool:disabled { opacity:.5; }
+.pcb-object-inspector { border-block:1px solid var(--workbench-edge); display:grid; gap:.7rem; margin:1rem 0; padding:1rem 0; }.pcb-object-inspector .pcb-tool { width:100%; }
+.pcb-zone-editor { border-block:1px solid var(--workbench-edge); display:grid; gap:.65rem; margin:1rem 0; padding:1rem 0; }.pcb-zone-editor>p { color:var(--workbench-muted); font-size:.75rem; line-height:1.45; margin:0; }.pcb-zone-editor .field { display:grid; gap:.25rem; }.pcb-zone-editor input:not([type="checkbox"]),.pcb-zone-editor select { background:var(--workbench-input); border:1px solid var(--workbench-edge); color:#fff; min-width:0; padding:.45rem; width:100%; }.pcb-zone-layers { border:1px solid var(--workbench-edge); display:grid; gap:.35rem; min-width:0; padding:.6rem; }.pcb-zone-layers legend { color:var(--workbench-muted); font-size:.75rem; }.pcb-zone-layers label { align-items:center; display:flex; font-size:.8rem; gap:.4rem; }.pcb-zone-actions { display:grid; gap:.4rem; grid-template-columns:repeat(2,minmax(0,1fr)); }.pcb-zone-actions .pcb-tool { min-width:0; }.pcb-zone-actions .pcb-tool:disabled { opacity:.5; }
 .pcb-zone-hole-list { display:grid; gap:.35rem; list-style:none; margin:0; padding:0; }.pcb-zone-hole-list li { align-items:center; display:flex; font-size:.75rem; gap:.4rem; justify-content:space-between; }
-.pcb-object-hint { border-bottom:1px solid #385b4e; color:#b8cbc1; font-size:.75rem; line-height:1.5; margin:.8rem 0 1rem; padding-bottom:1rem; }
-.pcb-sidebar-tabs button:focus-visible { outline:2px solid #8be3b1; outline-offset:2px; }
-.pcb-sidebar-tabs { grid-template-columns:repeat(4,minmax(0,1fr)); }
-.pcb-sidebar-panel { min-width:0; }
-@media (max-width:800px) { .pcb-sidebar-panel { grid-column:1 / -1; } }
-.pcb-object-finder { border-bottom:1px solid #385b4e; font-size:.75rem; margin-bottom:1rem; padding-bottom:.8rem; }.pcb-object-finder summary { cursor:pointer; font-weight:750; padding:.35rem 0; }.pcb-object-finder label { color:#b8cbc1; display:block; margin:.65rem 0 .3rem; }.pcb-object-finder input { background:#0e1916; border:1px solid #385b4e; color:#fff; padding:.5rem; width:100%; }.pcb-object-finder ul { display:grid; gap:.3rem; list-style:none; margin:.6rem 0; max-height:12rem; overflow:auto; padding:0; }.pcb-object-finder li button { background:#1f332d; border:1px solid #385b4e; color:#d8e9e1; cursor:pointer; font:inherit; padding:.45rem; text-align:left; width:100%; }.pcb-object-finder li button:hover,.pcb-object-finder li button:focus-visible { border-color:#8be3b1; color:#fff; }.pcb-object-finder p { color:#9ab0a5; line-height:1.4; margin:.5rem 0; }
+.pcb-sidebar-tabs button:focus-visible { outline:2px solid var(--workbench-focus); outline-offset:2px; }
+.pcb-sidebar-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  padding: .75rem .85rem;
+  scrollbar-color: var(--workbench-edge) transparent;
+  scrollbar-width: thin;
+}
+.pcb-inspector-header {
+  align-items: center;
+  background: var(--workbench-panel);
+  border-bottom: 1px solid var(--workbench-line);
+  display: flex;
+  justify-content: space-between;
+  margin: 0 -1rem .7rem;
+  min-height: 3rem;
+  padding: .35rem 1rem;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.pcb-properties .pcb-inspector-header h2 { margin: 0; }
+.pcb-inspector-close { display: none; }
+.pcb-properties > .field { margin-bottom: .65rem; }
+.pcb-properties :is(select, input, textarea, .pcb-tool) { min-width: 0; max-width: 100%; }
+.pcb-properties > .field select {
+  background: var(--workbench-input);
+  border: 1px solid var(--workbench-edge);
+  border-radius: var(--radius);
+  color: var(--workbench-text);
+  padding: .45rem .55rem;
+  width: 100%;
+}
+.pcb-properties { overflow-wrap: anywhere; scroll-padding-top: 3.25rem; scrollbar-color: var(--workbench-edge) transparent; scrollbar-width: thin; }
+.pcb-properties > p.pcb-inspector-empty { color: var(--workbench-muted); font-size: .8rem; line-height: 1.5; margin: 0 0 .9rem; }
+.pcb-inspector-section, .pcb-inspector-results { border-top: 1px solid var(--workbench-line); }
+.pcb-inspector-section > summary {
+  color: var(--workbench-text);
+  cursor: pointer;
+  font-size: .84rem;
+  font-weight: 600;
+  min-height: 2.5rem;
+  padding: .65rem .15rem;
+}
+.pcb-inspector-section > summary:hover { background: var(--workbench-control); }
+.pcb-inspector-section[open] { padding-bottom: .65rem; }
+.pcb-inspector-section > form + form { margin-top: .7rem; }
+.pcb-inspector-results { padding-block: .7rem; }
+.pcb-inspector-results p { color: var(--workbench-muted); font-size: .8rem; }
+.pcb-properties .pcb-object-finder { border-bottom: 0; margin-bottom: 0; padding-bottom: 0; }
+.pcb-object-finder { border-bottom:1px solid var(--workbench-edge); font-size:.75rem; margin-bottom:1rem; padding-bottom:.8rem; }.pcb-object-finder summary { cursor:pointer; font-weight:750; padding:.35rem 0; }.pcb-object-finder label { color:var(--workbench-muted); display:block; margin:.65rem 0 .3rem; }.pcb-object-finder input { background:var(--workbench-input); border:1px solid var(--workbench-edge); color:#fff; padding:.5rem; width:100%; }.pcb-object-finder ul { display:grid; gap:.3rem; list-style:none; margin:.6rem 0;  padding:0; }.pcb-object-finder li button { background:var(--workbench-control); border:1px solid var(--workbench-edge); color:var(--workbench-text); cursor:pointer; font:inherit; padding:.45rem; text-align:left; width:100%; }.pcb-object-finder li button:hover,.pcb-object-finder li button:focus-visible { border-color:var(--workbench-focus); color:#fff; }.pcb-object-finder p { color:var(--workbench-muted); line-height:1.4; margin:.5rem 0; }
 .pcb-resource-warnings { background:#3a2719ed; border:1px solid #edb56c; color:#fff4de; font-size:.75rem; left:.75rem; line-height:1.45; max-width:min(40rem,calc(100% - 1.5rem)); padding:.65rem .8rem; position:absolute; top:.75rem; z-index:2; }.pcb-resource-warnings p { margin:0; }.pcb-resource-warnings p+p { margin-top:.45rem; }
-@media (max-width:800px) { .pcb-editor { grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto minmax(0,1fr); }.pcb-toolbar { flex-wrap:wrap; }.pcb-toolbar-actions { margin-left:0; }.pcb-sidebar { border-bottom:1px solid #2c4940; border-right:0; display:grid; grid-template-columns:auto 1fr; gap:.4rem 1rem; max-height:10rem; overflow:auto; }.pcb-sidebar h2 { grid-column:1 / -1; }.pcb-net-create { margin:0; }.pcb-net-list { display:flex; gap:.35rem; margin:0; overflow:auto; }.pcb-net { width:auto; }.pcb-properties { display:none; } }
-@media (max-width:800px) { .pcb-toolbar { max-height:8.5rem; overflow:auto; }.pcb-toolbar-actions { flex:none; overflow-x:auto; width:100%; }.pcb-toolbar-actions>* { flex:none; }.pcb-properties-toggle { display:inline-block; }.pcb-editor[data-properties-open="true"] { grid-template-rows:auto auto minmax(0,1fr) minmax(0,40vh); }.pcb-editor[data-properties-open="true"] .pcb-properties { border-left:0; border-top:1px solid #2c4940; display:block; grid-row:4; min-height:0; } }
-.pcb-conflict-backdrop { position:fixed; inset:0; z-index:100; display:grid; place-items:center; padding:1rem; background:#06100dcc; }
-.pcb-conflict-dialog { width:min(34rem,100%); max-height:min(90vh,48rem); overflow:auto; border:1px solid #8be3b1; border-radius:.8rem; background:#15231f; box-shadow:0 1rem 4rem #0008; padding:1.5rem; color:#e9f4ee; }
-.pcb-conflict-dialog:focus { outline:2px solid #8be3b1; outline-offset:3px; }
+@media (max-width:800px) { .pcb-editor { grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto minmax(0,1fr); }.pcb-sidebar { border-bottom:1px solid var(--workbench-line); border-right:0; max-height:min(28dvh, 12rem); }.pcb-sidebar h2 { grid-column:1 / -1; }.pcb-net-create { margin:0; }.pcb-properties { display:none; } }
+@media (max-width:800px) { .pcb-toolbar { padding-inline:.55rem; }.pcb-toolbar kbd { display:none; }.pcb-properties-toggle { display:inline-block; }.pcb-properties-toggle[aria-expanded="true"] { background:var(--workbench-selected); border-color:var(--workbench-focus); }.pcb-editor[data-properties-open="true"] { grid-template-rows:auto auto minmax(0,1fr) min(35dvh, 20rem); }.pcb-editor[data-properties-open="true"] > .pcb-sidebar { max-height:min(23dvh, 10rem); }.pcb-inspector-close { display:inline-block; }.pcb-editor[data-properties-open="true"] .pcb-properties { border-left:0; border-top:1px solid var(--workbench-line); display:block; grid-row:4; min-height:0; } }
+.pcb-conflict-backdrop { position:fixed; inset:0; z-index:100; display:grid; place-items:center; padding:1rem; background:var(--workbench-scrim); }
+.pcb-conflict-dialog { width:min(34rem,100%); max-height:min(90vh,48rem); overflow:auto; border:1px solid var(--workbench-focus); border-radius:.8rem; background:var(--workbench-panel); box-shadow:0 1rem 4rem #0008; padding:1.5rem; color:var(--workbench-text); }
+.pcb-conflict-dialog:focus { outline:2px solid var(--workbench-focus); outline-offset:3px; }
 .pcb-conflict-dialog h2 { margin:0 0 1rem; }
 .pcb-conflict-dialog p { line-height:1.5; }
 .pcb-conflict-warning { border-left:3px solid #ffc37c; padding:.5rem .75rem; background:#4b3322; }
 .pcb-conflict-actions { display:flex; flex-wrap:wrap; gap:.5rem; margin-top:1.25rem; }
-.project-card-open { align-items:center; background:var(--accent-soft); color:var(--accent-strong); display:flex; font-size:.88rem; font-weight:850; gap:.55rem; justify-content:space-between; margin-top:1.5rem; min-height:3.35rem; padding:.75rem .9rem; text-decoration:none; transition:background-color 160ms var(--ease),color 160ms var(--ease),transform 160ms var(--ease); }.project-card-open:hover { background:var(--accent); color:#202124; transform:translateY(-2px); }.project-card-open:active { transform:translateY(0) scale(.985); }.project-card-open svg { height:1rem; width:1rem; }.contents-header-actions { align-items:center; display:flex; gap:.35rem; }
-.pcb-issues { display:grid; gap:.4rem; list-style:none; margin:0; padding:0; }.pcb-issues button { background:#1f332d; border:1px solid #385b4e; color:#d8e9e1; cursor:pointer; font:inherit; font-size:.72rem; padding:.45rem; text-align:left; width:100%; }.pcb-issues button:hover { border-color:#ef4444; color:#fff; }
+.pcb-issues { display:grid; gap:.4rem; list-style:none; margin:0; padding:0; }.pcb-issues button { background:var(--workbench-control); border:1px solid var(--workbench-edge); color:var(--workbench-text); cursor:pointer; font:inherit; font-size:.72rem; padding:.45rem; text-align:left; width:100%; }.pcb-issues button:hover { border-color:#ef4444; color:#fff; }
 .pcb-three-view { height:100%; width:100%; background:#fff; }.pcb-three-view canvas { display:block; height:100%; width:100%; touch-action:none; }
 .pcb-placement-hint { position:absolute; top:.75rem; left:.75rem; right:.75rem; width:fit-content; max-width:calc(100% - 1.5rem); margin:0; padding:.5rem .75rem; color:#173b31; background:#fffffff0; border:1px solid #c6d9d0; border-radius:.4rem; font: .75rem ui-monospace,monospace; pointer-events:none; }
 .pcb-status-stack { bottom:.75rem; display:grid; gap:.35rem; left:.75rem; max-height:40%; overflow:auto; position:absolute; right:.75rem; }
 .pcb-status-stack .pcb-status { overflow-wrap:anywhere; position:static; }
 .pcb-catalog-part[draggable="true"] { cursor:grab; }
 .pcb-catalog-part[draggable="true"]:active { cursor:grabbing; }
-.pcb-pinout-inspector { display:grid; gap:.5rem; margin-top:1rem; }.pcb-pinout-inspector h2 { margin:0; }.pcb-pinout-inspector input { background:#0e1916; border:1px solid #385b4e; color:#fff; padding:.45rem; width:100%; }.pcb-pinout-list { display:grid; gap:.25rem; max-height:22rem; overflow:auto; }.pcb-pinout-row { align-items:baseline; background:#15251f; border:1px solid #355148; border-radius:.3rem; color:#e9f4ee; display:grid; gap:.1rem .45rem; grid-template-columns:2.2rem minmax(5rem,1fr); padding:.45rem; text-align:left; }.pcb-pinout-row small { color:#9fc2b3; grid-column:2; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.pcb-pinout-row em { color:#ffd166; font-size:.75rem; font-style:normal; grid-column:2; }.pcb-pinout-row.active,.pcb-pinout-row:focus-visible { background:#233b31; outline:2px solid #ffd166; outline-offset:1px; }
-.project-contents { min-height:100vh; padding:1.5rem clamp(1.25rem,4vw,4rem) 5rem; }.contents-header { align-items:center; display:flex; justify-content:space-between; }.contents-header .brand { text-decoration:none; }.contents-back,.text-button { background:transparent; border:0; color:var(--muted); font-size:.8rem; font-weight:800; padding:.5rem; text-decoration:none; }.contents-back:hover,.text-button:hover { color:var(--ink); }.text-danger:hover { color:var(--danger); }.contents-hero { border-bottom:1px solid var(--line); padding:clamp(3.5rem,9vw,7rem) 0 3rem; }.contents-hero h1 { font-size:clamp(3.2rem,7vw,6.8rem); line-height:.9; margin:.7rem 0 1rem; overflow-wrap:anywhere; }.contents-hero>p:last-child { color:var(--muted); line-height:1.6; max-width:40rem; }.contents-section { padding-top:3rem; }.contents-heading { align-items:end; display:flex; gap:1rem; justify-content:space-between; margin-bottom:1.25rem; }.contents-heading h2 { font-size:2rem; line-height:1; margin-top:.35rem; }.contents-actions,.row-actions { align-items:center; display:flex; flex-wrap:wrap; gap:.5rem; }.board-list { border-top:1px solid var(--line); }.content-row { align-items:center; animation:rise 300ms var(--ease) both; border-bottom:1px solid var(--line); display:flex; gap:1rem; justify-content:space-between; min-height:6.5rem; padding:1rem .25rem; }.content-row-main { align-items:center; display:flex; gap:.9rem; min-width:0; }.content-row h3 { font-size:1.1rem; letter-spacing:-.035em; overflow-wrap:anywhere; }.content-row p { color:var(--muted); font-size:.78rem; line-height:1.5; margin-top:.25rem; }.archive-dot,.file-mark { align-items:center; background:var(--surface-muted); border:1px solid var(--line); display:flex; flex:none; height:2.25rem; justify-content:center; width:2.25rem; }.archive-dot { background:#f4b740; border-radius:50%; height:.65rem; margin:0 .8rem; width:.65rem; }.archive-dot.is-archived { background:#34a853; }.archive-dot.is-retrying { animation:blink 1.2s var(--ease) infinite; background:#e8710a; }.contents-empty { background:var(--surface); border:1px dashed var(--line); padding:2rem; }.contents-empty h3 { font-size:1.3rem; }.contents-empty p,.contents-error { color:var(--muted); line-height:1.55; margin-top:.5rem; }.contents-error { background:#fff0f1; border-left:3px solid var(--danger); color:var(--danger); margin-top:1.5rem; padding:.8rem 1rem; }.rename-dialog { display:grid; gap:1.25rem; }.project-contents-loading { display:grid; gap:1rem; }.contents-skeleton { animation:pulse 1.7s ease-in-out infinite; background:var(--surface-muted); height:15rem; }
-@media (max-width:640px) { .contents-heading,.content-row { align-items:flex-start; flex-direction:column; }.row-actions { padding-left:0; }.contents-actions { width:100%; }.contents-actions .button { flex:1; }.project-contents { padding-bottom:2rem; } }
+.pcb-pinout-inspector > input { margin-bottom:.45rem; }.pcb-pinout-inspector input { background:var(--workbench-input); border:1px solid var(--workbench-edge); color:#fff; padding:.45rem; width:100%; }.pcb-pinout-list { display:grid; gap:.25rem;  }.pcb-pinout-row { align-items:baseline; background:var(--workbench-panel); border:1px solid var(--workbench-line); border-radius:.3rem; color:var(--workbench-text); display:grid; gap:.1rem .45rem; grid-template-columns:2.2rem minmax(5rem,1fr); padding:.45rem; text-align:left; }.pcb-pinout-row small { color:var(--workbench-muted); grid-column:2; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.pcb-pinout-row em { color:#ffd166; font-size:.75rem; font-style:normal; grid-column:2; }.pcb-pinout-row.active,.pcb-pinout-row:focus-visible { background:var(--workbench-selected); outline:2px solid #ffd166; outline-offset:1px; }
 
-.settings-page { margin:0 auto; max-width:76rem; min-height:100vh; padding:1.5rem clamp(1.25rem,4vw,4rem) 5rem; width:100%; }.settings-header { align-items:center; display:flex; justify-content:space-between; }.settings-heading { border-bottom:1px solid var(--line); padding:clamp(3rem,8vw,6rem) 0 2.5rem; }.settings-heading h1 { font-size:clamp(3.5rem,8vw,6rem); line-height:1; margin:.5rem 0 1rem; }.settings-heading>p:last-child,.settings-section p { color:var(--muted); line-height:1.5; }.settings-sections { display:grid; }.settings-section { align-items:start; border-bottom:1px solid var(--line); display:grid; gap:2rem; grid-template-columns:minmax(14rem,1fr) minmax(18rem,1.3fr); padding:2rem 0; }.settings-section h2 { font-size:1.5rem; margin:.4rem 0; }.settings-options { display:grid; gap:.7rem; grid-template-columns:repeat(2,minmax(0,1fr)); }.settings-choice { background:var(--surface); border:1px solid var(--line); color:var(--ink); cursor:pointer; font:inherit; font-weight:750; min-height:4rem; padding:1rem; text-align:left; }.settings-choice small { color:var(--muted); display:block; font-size:.75rem; font-weight:400; margin-top:.35rem; }.settings-choice:hover,.settings-choice:focus-visible { border-color:var(--accent); }.settings-choice.active { border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); }.settings-choice:disabled { cursor:wait; opacity:.7; }.settings-notice { color:var(--accent); margin-top:1.5rem; }.preferences-sync-error { background:var(--surface); border:1px solid var(--danger); bottom:1rem; color:var(--danger); padding:.7rem 1rem; position:fixed; right:1rem; z-index:50; }
-.settings-grid-form { align-items:end; display:flex; flex-wrap:wrap; gap:.75rem; }.settings-grid-form .field { flex:1 1 12rem; }.settings-grid-form .button { min-height:2.75rem; }
-@media (max-width:700px) { .settings-section { grid-template-columns:1fr; }.settings-options { grid-template-columns:1fr; } }
 .pcb-object-finder li button { overflow-wrap:anywhere; }
-.pcb-list-search { background:#0e1916; border:1px solid #385b4e; color:#fff; font:inherit; margin:0 0 .6rem; min-width:0; padding:.55rem; width:100%; }
-.pcb-list-pager { align-items:center; color:#b8cbc1; display:flex; flex-wrap:wrap; font-size:.72rem; gap:.45rem; justify-content:space-between; margin:.4rem 0 1rem; }
+.pcb-list-search { background:var(--workbench-input); border:1px solid var(--workbench-edge); color:#fff; font:inherit; margin:0 0 .6rem; min-width:0; padding:.55rem; width:100%; }
+.pcb-list-pager { align-items:center; color:var(--workbench-muted); display:flex; flex-wrap:wrap; font-size:.72rem; gap:.45rem; justify-content:space-between; margin:.4rem 0 1rem; }
 .pcb-list-pager-actions { align-items:center; display:flex; flex-wrap:wrap; gap:.35rem; }
 .pcb-list-pager-actions .pcb-tool { min-height:2.25rem; padding:.35rem .5rem; }
-.pcb-command-dialog { background:transparent; border:0; color:#e9f4ee; margin:auto; max-height:min(38rem,calc(100dvh - 2rem)); max-width:min(38rem,calc(100vw - 2rem)); padding:0; width:100%; }.pcb-command-dialog::backdrop { background:#030d0bd9; }.pcb-command-panel { background:#15231f; border:1px solid #8be3b1; box-shadow:0 1.5rem 4rem #000a; display:grid; gap:.8rem; max-height:inherit; overflow:hidden; padding:1rem; }.pcb-command-heading { align-items:center; display:flex; gap:1rem; justify-content:space-between; }.pcb-command-heading h2 { font-size:1.1rem; margin:0; }.pcb-command-panel>input { background:#0e1916; border:1px solid #385b4e; color:#fff; font:inherit; padding:.8rem; width:100%; }.pcb-command-list { display:grid; gap:.3rem; min-height:0; overflow:auto; overscroll-behavior:contain; }.pcb-command-list button { align-items:center; background:#1f332d; border:1px solid #385b4e; color:#e9f4ee; display:flex; font:inherit; justify-content:space-between; padding:.6rem .75rem; text-align:left; }.pcb-command-list button:hover:not(:disabled),.pcb-command-list button:focus-visible { background:#2e634d; border-color:#8be3b1; }.pcb-command-list button:disabled { opacity:.5; }.pcb-command-list button span { display:grid; gap:.1rem; min-width:0; overflow-wrap:anywhere; }.pcb-command-list small { color:#b8cbc1; font-size:.68rem; }.pcb-command-list kbd,.pcb-toolbar kbd { color:#b8cbc1; font: .7rem ui-monospace,monospace; margin-left:1rem; white-space:nowrap; }.pcb-command-hint { color:#b8cbc1; font-size:.72rem; margin:0; }
+.pcb-command-dialog { background:transparent; border:0; color:var(--workbench-text); margin:auto; max-height:min(38rem,calc(100dvh - 2rem)); max-width:min(38rem,calc(100vw - 2rem)); padding:0; width:100%; }.pcb-command-dialog::backdrop { background:var(--workbench-scrim); }.pcb-command-panel { background:var(--workbench-panel); border:1px solid var(--workbench-focus); box-shadow:0 1.5rem 4rem #000a; display:grid; gap:.8rem; max-height:inherit; overflow:hidden; padding:1rem; }.pcb-command-heading { align-items:center; display:flex; gap:1rem; justify-content:space-between; }.pcb-command-heading h2 { font-size:1.1rem; margin:0; }.pcb-command-panel>input { background:var(--workbench-input); border:1px solid var(--workbench-edge); color:#fff; font:inherit; padding:.8rem; width:100%; }.pcb-command-list { display:grid; gap:.3rem; min-height:0; overflow:auto; overscroll-behavior:contain; }.pcb-command-list button { align-items:center; background:var(--workbench-control); border:1px solid var(--workbench-edge); color:var(--workbench-text); display:flex; font:inherit; justify-content:space-between; padding:.6rem .75rem; text-align:left; }.pcb-command-list button:hover:not(:disabled),.pcb-command-list button:focus-visible { background:var(--workbench-selected); border-color:var(--workbench-focus); }.pcb-command-list button:disabled { opacity:.5; }.pcb-command-list button span { display:grid; gap:.1rem; min-width:0; overflow-wrap:anywhere; }.pcb-command-list small { color:var(--workbench-muted); font-size:.68rem; }.pcb-command-list kbd,.pcb-toolbar kbd { color:var(--workbench-muted); font: .7rem ui-monospace,monospace; margin-left:1rem; white-space:nowrap; }.pcb-command-hint { color:var(--workbench-muted); font-size:.72rem; margin:0; }
+.contents-hero h1, .content-row h3 { overflow-wrap: anywhere; }
+.contents-hero p { color: var(--muted); line-height: 1.55; margin-top: .55rem; max-width: 65ch; overflow-wrap: anywhere; }
+.contents-section { padding-top: 1.75rem; }
+.contents-actions, .row-actions { align-items: center; display: flex; flex-wrap: wrap; gap: .4rem; }
+.row-actions { flex-shrink: 0; }
+.content-row {
+  align-items: center;
+  display: flex;
+  gap: .75rem 1rem;
+  justify-content: space-between;
+  min-height: 4.25rem;
+  padding: .8rem 1rem;
+}
+.content-row-main { align-items: center; display: flex; gap: .8rem; min-width: 0; }
+.content-row h3 { font-size: .95rem; }
+.content-row p { color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; margin-top: .2rem; }
+.archive-dot { background: #ad741b; border-radius: 50%; flex: none; height: .5rem; width: .5rem; }
+.archive-dot.is-archived { background: #388365; }
+.archive-dot.is-retrying { animation: blink 1.2s ease-in-out infinite; }
+.file-mark {
+  align-items: center;
+  background: var(--accent-soft);
+  border-radius: var(--radius);
+  color: var(--accent-text);
+  display: flex;
+  flex: none;
+  height: 1.8rem;
+  justify-content: center;
+  width: 1.8rem;
+}
+.file-mark svg { height: .9rem; width: .9rem; }
+.contents-error { background: var(--danger-soft); border: 1px solid var(--danger); border-radius: var(--radius); color: var(--danger); margin-top: 1.25rem; padding: .75rem 1rem; }
+.rename-dialog { display: grid; gap: 1rem; }
+.project-loading-body { animation: fade-in 130ms var(--ease) 180ms both; }
+.project-loading-labels { display: grid; gap: .45rem; width: min(100%, 22rem); }
+.project-loading-labels.contents-hero { width: min(var(--page-width), calc(100% - 2 * var(--gutter))); }
+.project-loading-block {
+  background: var(--surface-muted);
+  border-radius: .25rem;
+  display: block;
+  height: .75rem;
+  width: min(100%, 11rem);
+}
+.project-loading-labels > .project-loading-block:nth-child(2) { width: min(85%, 15rem); opacity: .7; }
+.project-loading-block.project-loading-title { height: 1.85rem; width: min(100%, 18rem); }
+.project-loading-action { height: 2.5rem; width: 6rem; }
+.project-loading-list { overflow: clip; position: relative; }
+.project-loading-list::after {
+  animation: project-loading-sweep 1.5s linear 850ms infinite both;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--copper-light) 14%, transparent), transparent);
+  content: "";
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+}
+.project-loading-body > .contents-section:last-child .project-loading-list::after { animation-delay: 1050ms; }
+@keyframes project-loading-sweep {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+
+.circuit-connection {
+  --circuit-ink: var(--copper-light);
+  --circuit-delay: 80ms;
+  --circuit-repeat: 1;
+  --circuit-end: 1;
+  pointer-events: none;
+  position: relative;
+}
+.circuit-path { --circuit-turn: 33%; --circuit-stagger: 0ms; inset: 8% 6% 65% 6%; position: absolute; }
+.circuit-path:nth-child(2) { --circuit-turn: 49%; --circuit-stagger: 100ms; inset: 36% 3% 37% 11%; }
+.circuit-path:nth-child(3) { --circuit-turn: 67%; --circuit-stagger: 200ms; inset: 64% 11% 9% 3%; }
+.circuit-trace, .circuit-pad {
+  background: #58534e;
+  position: absolute;
+}
+.circuit-trace::after, .circuit-pad::after {
+  animation: var(--connect-animation) 1.7s linear calc(var(--circuit-delay) + var(--circuit-stagger)) var(--circuit-repeat) both;
+  background: var(--circuit-ink);
+  border-radius: inherit;
+  content: "";
+  inset: 0;
+  position: absolute;
+}
+.circuit-trace-start, .circuit-trace-end { height: 2px; }
+.circuit-trace-start { --connect-animation: circuit-first-leg; left: 0; top: 72%; width: var(--circuit-turn); }
+.circuit-trace-turn { --connect-animation: circuit-bend; bottom: calc(28% - 2px); left: calc(var(--circuit-turn) - 1px); top: 27%; width: 2px; }
+.circuit-trace-end { --connect-animation: circuit-last-leg; left: var(--circuit-turn); right: 0; top: 27%; }
+.circuit-trace::after { transform-origin: left center; }
+.circuit-trace-turn::after { transform-origin: center bottom; }
+.circuit-pad { border-radius: 50%; height: .6rem; width: .6rem; z-index: 1; }
+.circuit-pad-start { --connect-animation: circuit-source; left: 0; top: 72%; transform: translate(-50%, -40%); }
+.circuit-pad-end { --connect-animation: circuit-destination; right: 0; top: 27%; transform: translate(50%, -40%); }
+@keyframes circuit-source {
+  0% { opacity: 0; }
+  96%, 100% { opacity: var(--circuit-end); }
+  7%, 86% { opacity: 1; }
+}
+@keyframes circuit-first-leg {
+  0%, 7% { transform: scaleX(0); }
+  30%, 100% { transform: scaleX(1); }
+  86% { opacity: 1; }
+  96%, 100% { opacity: var(--circuit-end); }
+}
+@keyframes circuit-bend {
+  0%, 30% { transform: scaleY(0); }
+  44%, 100% { transform: scaleY(1); }
+  86% { opacity: 1; }
+  96%, 100% { opacity: var(--circuit-end); }
+}
+@keyframes circuit-last-leg {
+  0%, 44% { transform: scaleX(0); }
+  66%, 100% { transform: scaleX(1); }
+  86% { opacity: 1; }
+  96%, 100% { opacity: var(--circuit-end); }
+}
+@keyframes circuit-destination {
+  0%, 66% { opacity: 0; }
+  96%, 100% { opacity: var(--circuit-end); }
+  73%, 86% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .circuit-connection span::after { animation: none; }
+  .project-loading-list::after { display: none; }
+}
+
+.settings-heading { border-bottom: 1px solid var(--line); padding-bottom: 1.25rem; }
+.settings-section {
+  align-items: start;
+  border-bottom: 1px solid var(--line);
+  display: grid;
+  gap: 1rem 2rem;
+  grid-template-columns: minmax(10rem, 1fr) minmax(0, 1.75fr);
+  padding: 1.25rem 0;
+}
+.settings-section p { color: var(--muted); font-size: .875rem; line-height: 1.5; margin-top: .3rem; overflow-wrap: anywhere; }
+.settings-options { display: grid; gap: .5rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.settings-choice {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--ink);
+  font-size: .9rem;
+  font-weight: 650;
+  min-height: 2.5rem;
+  padding: .65rem .8rem;
+  text-align: left;
+}
+.settings-choice small { color: var(--muted); display: block; font-size: .75rem; font-weight: 400; margin-top: .2rem; }
+.settings-choice:hover:not(:disabled) { background: var(--surface-muted); }
+.settings-choice.active { background: var(--accent-soft); border-color: var(--focus-ring); }
+.settings-page > p { margin-top: 1rem; }
+.settings-notice { color: var(--accent-text); }
+.preferences-sync-error {
+  background: var(--surface);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius);
+  bottom: 1rem;
+  color: var(--danger);
+  left: auto;
+  max-width: calc(100% - 2rem);
+  padding: .7rem 1rem;
+  position: fixed;
+  right: 1rem;
+  z-index: 50;
+}
+.settings-grid-form { align-items: end; display: flex; flex-wrap: wrap; gap: .75rem; }
+.settings-grid-form .field { flex: 1 1 12rem; }
+
+@media (max-width: 640px) {
+  .contents-heading, .content-row { align-items: flex-start; flex-wrap: wrap; }
+  .row-actions { flex-shrink: 1; }
+  .settings-section { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 400px) {
+  .contents-actions { width: 100%; }
+  .contents-actions .button { flex: 1 1 auto; }
+}
+
+@media (max-width: 800px) {
+  .pcb-toolbar { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .pcb-toolbar-actions { gap: .25rem; }
+  .pcb-toolbar-actions > .pcb-tool { padding-inline: .36rem; }
+  .pcb-tools-trigger { display: inline-block; }
+  .pcb-tools-board-actions {
+    align-items: center;
+    border-top: 1px solid var(--workbench-line);
+    display: flex;
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    gap: .4rem;
+    padding-top: .5rem;
+  }
+  .pcb-route-settings { display: none; }
+  .pcb-route-settings[data-routing="true"] { display: flex; flex-basis: 100%; }
+  .pcb-tools-extra { display: none; }
+  .pcb-tools-extra:popover-open {
+    animation: dialog-in 220ms var(--ease) both;
+    transform-origin: top right;
+    align-content: start;
+    align-items: center;
+    background: var(--workbench-panel);
+    border: 1px solid var(--workbench-edge);
+    border-radius: var(--radius);
+    color: var(--workbench-text);
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    inset: 6.25rem .55rem auto auto;
+    margin: 0;
+    max-height: calc(100dvh - 7rem);
+    max-width: calc(100% - 1.1rem);
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: .75rem;
+    width: 23rem;
+  }
+}

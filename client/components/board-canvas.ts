@@ -10,6 +10,8 @@ import { circleInViewport, segmentInViewport } from "./canvas-visibility";
 const MAX_TRACK_SEGMENTS_PER_PATH = 512;
 const NM_PER_MM = 1_000_000;
 
+const CANVAS_BACKGROUND = "#17191d";
+
 export type PanOffset = { x: number; y: number };
 export type ViewMode = "2d" | "2_5d";
 export type SelectionBox = { start: PointNm; end: PointNm };
@@ -75,7 +77,7 @@ export function drawBoardCanvas(
   context.lineCap = "butt";
   context.shadowBlur = 0;
   context.setLineDash([]);
-  context.fillStyle = "#101817";
+  context.fillStyle = CANVAS_BACKGROUND;
   context.fillRect(0, 0, rect.width, rect.height);
   const bounds = cameraBounds ?? boardSize(board);
   const scale =
@@ -99,7 +101,7 @@ export function drawBoardCanvas(
   });
   const assistantStyles = new Map(assistantHighlights.map(item => [item.id, item.style]));
   const displayGridNm = gridNm * Math.max(1, Math.ceil(12 / (gridNm * scale)));
-  context.strokeStyle = "#213431";
+  context.strokeStyle = "#30343b";
   context.lineWidth = 1;
   for (
     let x = Math.ceil(bounds.minX / displayGridNm) * displayGridNm;
@@ -179,7 +181,7 @@ export function drawBoardCanvas(
       context.arc(p.x, p.y, index === outlineEdit.selectedIndex ? 7 : 5, 0, Math.PI * 2);
       context.fillStyle = index === outlineEdit.selectedIndex ? "#ffd166" : "#f8fafc";
       context.fill();
-      context.strokeStyle = "#101817";
+      context.strokeStyle = CANVAS_BACKGROUND;
       context.lineWidth = 1;
       context.stroke();
     });
@@ -226,7 +228,7 @@ export function drawBoardCanvas(
   }
   for (const cutout of board.cutouts ?? []) {
     polygonPath(cutout.vertices);
-    context.fillStyle = "#101817";
+    context.fillStyle = CANVAS_BACKGROUND;
     context.fill();
     context.strokeStyle = "#8be3b1";
     context.lineWidth = 2;

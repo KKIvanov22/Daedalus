@@ -4,8 +4,8 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { SessionBoundary } from "@/components/session-boundary";
 
 export const metadata: Metadata = {
-  title: "PCB — Your project workspace",
-  description: "A clear workspace for deliberate work.",
+  title: "Daedulus",
+  description: "Design, import, and review printed circuit boards.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

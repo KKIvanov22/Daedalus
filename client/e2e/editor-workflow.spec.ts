@@ -780,7 +780,10 @@ test("canvas zone authoring saves a filled, holed zone and keeps edits reversibl
   expect(keepout?.net_id).toBeNull();
   expect(withKeepout.connectivity.zone_fills.some((fill: { zone_id: string }) => fill.zone_id === keepout.id)).toBe(false);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("button", { name: "Zone", exact: true }).click();
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  const tools = page.getByRole("group", { name: "More board tools" });
+  await tools.getByRole("button", { name: "Zone", exact: true }).click();
+  await expect(tools).toBeHidden();
   await expect(page.getByRole("region", { name: "Zone editor" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
 });
@@ -904,6 +907,7 @@ test("draft validation reports an open net and retains the finding after save", 
   const componentId = await componentSelect.locator("option").nth(1).getAttribute("value");
   expect(componentId).toBeTruthy();
   await componentSelect.selectOption(componentId!);
+  await page.getByText("Pad nets", { exact: true }).click();
   await page.getByRole("combobox", { name: "Pad 1 net" }).selectOption({ label: "OPEN_NET" });
   await page.getByRole("combobox", { name: "Pad 2 net" }).selectOption({ label: "OPEN_NET" });
   await expect(page.getByRole("button", { name: /^Save [1-9]/ })).toBeVisible();
@@ -1059,11 +1063,16 @@ test("component actions work without keyboard shortcuts and survive save", async
   await expect(page.getByRole("group", { name: "Selected component actions" })).toBeVisible();
   await page.getByRole("button", { name: "Rotate 90°" }).click();
   await expect(page.getByRole("button", { name: /^Save [1-9]/ })).toBeVisible();
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  const toolsButton = page.getByRole("button", { name: "Tools", exact: true });
+  const tools = page.getByRole("group", { name: "More board tools" });
+  await toolsButton.click();
+  await tools.getByRole("button", { name: "Undo", exact: true }).click();
+  await toolsButton.click();
   await page.getByRole("button", { name: "Select", exact: true }).click();
   await page.keyboard.press("r");
   await expect(page.getByRole("button", { name: /^Save [1-9]/ })).toBeVisible();
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await toolsButton.click();
+  await tools.getByRole("button", { name: "Undo", exact: true }).click();
 });
 
 test("narrow editor keeps its canvas and essential controls reachable", async ({ page }) => {
@@ -1096,6 +1105,22 @@ test("narrow editor keeps its canvas and essential controls reachable", async ({
   expect(await ruleClass.evaluate(element => getComputedStyle(element).outlineStyle)).toBe("solid");
   const horizontalOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   expect(horizontalOverflow).toBe(false);
+
+  const tools = page.getByRole("button", { name: "Tools", exact: true });
+  const outline = page.getByRole("group", { name: "More board tools" }).getByRole("button", { name: "Outline", exact: true });
+  const inspector = page.getByRole("complementary", { name: "Board properties" });
+  const outlineVertex = inspector.getByRole("combobox", { name: "Selected outline vertex" });
+  await tools.click();
+  await outline.click();
+  await expect(outlineVertex).toBeVisible();
+  await inspector.getByText("Geometry", { exact: true }).click();
+  await expect(outlineVertex).toBeHidden();
+  await tools.click();
+  await outline.click();
+  await expect(outlineVertex).toBeVisible();
+  await inspector.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(inspector).toBeHidden();
+  await expect(page.getByRole("button", { name: "Board details" })).toBeFocused();
 });
 
 test("canvas eraser removes a track with undo, redo, save, and reload", async ({ page }) => {

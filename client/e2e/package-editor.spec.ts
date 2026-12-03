@@ -137,6 +137,7 @@ test("a routed saved package upgrades only after review and remains undoable aft
   await page.goto(path);
   await page.getByLabel("Selected component", { exact: true }).selectOption(componentId);
   expect((await (await page.request.get(`/api/boards/${boardId}`)).json()).revision_id).toBe(old.revision_id);
+  await page.getByText("Component properties", { exact: true }).click();
   await page.getByRole("button", { name: "Review package upgrade", exact: true }).click();
   const review = page.getByRole("region", { name: "Package upgrade review" });
   const first = review.getByLabel("Target pad for terminal 1", { exact: true }), second = review.getByLabel("Target pad for terminal 2", { exact: true });
@@ -327,6 +328,7 @@ test("historical models remain renderable and a model-only package upgrade prese
   expect(requests[0]).toContain("screw-terminal-2-kicad9-v1-0.glb");
   await page.getByRole("button", { name: "2D view", exact: true }).click();
   await page.getByLabel("Selected component", { exact: true }).selectOption(componentId);
+  await page.getByText("Component properties", { exact: true }).click();
   await page.getByRole("button", { name: "Review package upgrade", exact: true }).click();
   const review = page.getByRole("region", { name: "Package upgrade review" });
   await expect(review).toContainText("Package version: 3 → 4");

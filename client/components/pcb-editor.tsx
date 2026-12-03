@@ -10,10 +10,12 @@ import {
   useRef,
   useMemo,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import dynamic from "next/dynamic";
+import { CircuitConnection } from "@/components/circuit-connection";
 
 import { clientApi, ClientApiError } from "@/lib/client-api";
 import type {
@@ -200,12 +202,8 @@ export function NewBoardScreen({ projectId }: { projectId: string }) {
   return (
     <main className="pcb-setup">
       <form className="pcb-setup-card" onSubmit={submit}>
-        <p className="eyebrow">New native design</p>
-        <h1>Start with a real board.</h1>
-        <p>
-          A two-layer rectangular stackup is created as a versioned canonical
-          document.
-        </p>
+        <h1>New board</h1>
+        <p>Two-layer rectangular board</p>
         <label className="field">
           <span>Board name</span>
           <input
@@ -274,6 +272,22 @@ function EditorPager({ label, page, pageCount, total, start, visible, onPageChan
   </div>;
 }
 
+const compactToolbarMedia = "(max-width: 800px)";
+
+function subscribeToCompactToolbar(callback: () => void) {
+  const media = window.matchMedia(compactToolbarMedia);
+  media.addEventListener("change", callback);
+  return () => media.removeEventListener("change", callback);
+}
+
+function isCompactToolbar() {
+  return window.matchMedia(compactToolbarMedia).matches;
+}
+
+function isCompactToolbarOnServer() {
+  return false;
+}
+
 export function PcbEditor({
   projectId,
   boardId,
@@ -283,7 +297,11 @@ export function PcbEditor({
 }) {
   const router = useRouter();
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const extraToolsRef = useRef<HTMLDivElement>(null);
+  const compactToolbar = useSyncExternalStore(subscribeToCompactToolbar, isCompactToolbar, isCompactToolbarOnServer);
   const canvasWrapRef = useRef<HTMLElement>(null);
+  const inspectorRef = useRef<HTMLElement>(null);
+  const geometryRef = useRef<HTMLDetailsElement>(null);
   const routeStart = useRef<PointNm | null>(null);
   const routePreviewRef = useRef<{ segments: { start: PointNm; end: PointNm }[]; valid: boolean } | null>(null);
   const outlinePreviewRef = useRef<{ vertices: PointNm[]; valid: boolean } | null>(null);
@@ -766,7 +784,7 @@ export function PcbEditor({
   }, []);
   useEffect(() => {
     const cancelTransientTool = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Escape" || commandPaletteOpen) return;
+      if (event.key !== "Escape" || commandPaletteOpen || extraToolsRef.current?.matches(":popover-open")) return;
       componentDrag.current = null;
       setPreviewPoint(null);
       outlineDrag.current = null;
@@ -1293,6 +1311,14 @@ export function PcbEditor({
     setTool("select");
     setError(zoneDraft.id ? "Zone update queued; preview will verify the new fill." : "Zone queued; preview will verify the new fill.");
   }
+  function selectInspectorComponent(id: string | null) {
+    setSelectedBoardObject(null);
+    setSelectedComponentId(id);
+    setSelectedComponentIds(new Set(id ? [id] : []));
+    setFocusedPinId(null);
+    setPackageUpgradeOpen(false);
+  }
+
   function selectBoardObject(boardObject: BoardObjectSelection) {
     setSelectedBoardObject(boardObject);
     setSelectedComponentId(null);
@@ -2361,6 +2387,7 @@ export function PcbEditor({
         : await clientApi.validateBoard(boardId).then(async run => (await clientApi.validationRun(run.validation_run_id)).violations);
       if (pendingRef.current.map(operation => operation.operation_id).join(":") !== signature) return;
       setIssues(violations);
+      revealInspectorSection("#pcb-inspector-validation");
       setValidationState(violations.length ? "issues" : "valid");
       setError(
         violations.length
@@ -2380,6 +2407,7 @@ export function PcbEditor({
     const runId = simulationRunRef.current + 1;
     simulationRunRef.current = runId;
     setSimulationState("running");
+    revealInspectorSection("#pcb-inspector-dc");
     setSimulation(null);
     try {
       const result = await clientApi.simulateDc(boardId);
@@ -2487,6 +2515,21 @@ export function PcbEditor({
   function confirmLeave() {
     return pendingRef.current.length === 0 || window.confirm("This board has unsaved edits. Leave the editor and keep the browser draft?");
   }
+  function closeExtraTools() {
+    const tools = extraToolsRef.current;
+    if (tools?.matches(":popover-open")) tools.hidePopover();
+  }
+  function revealInspectorSection(selector: string) {
+    setShowMobileProperties(true);
+    window.requestAnimationFrame(() => {
+      const inspector = inspectorRef.current;
+      const section = inspector?.querySelector(selector);
+      if (!inspector || !section) return;
+      const headerHeight = inspector.querySelector("header")?.offsetHeight ?? 0;
+      inspector.scrollTop += section.getBoundingClientRect().top - inspector.getBoundingClientRect().top - headerHeight;
+    });
+  }
+
   function runEditorCommand(id: EditorCommandId) {
     switch (id) {
       case "tool.select": setTool("select"); break;
@@ -2495,7 +2538,13 @@ export function PcbEditor({
       case "tool.erase": activateEraser(); break;
       case "tool.via": setTool("via"); break;
       case "tool.zone": startZone(); break;
-      case "tool.outline": setViewMode("2d"); setTool("outline"); setLeftTab("board"); break;
+      case "tool.outline":
+        setViewMode("2d");
+        setTool("outline");
+        setLeftTab("board");
+        if (geometryRef.current) geometryRef.current.open = true;
+        revealInspectorSection("#pcb-inspector-geometry");
+        break;
       case "tool.measure": setMeasurement(null); setTool("measure"); break;
       case "board.save": void save(); break;
       case "board.validate": void validate(); break;
@@ -2510,8 +2559,13 @@ export function PcbEditor({
   }
   if (!envelope)
     return (
-      <main className="pcb-loading">
-        {error ? <div role="alert"><h1>Board unavailable</h1><p>{error}</p></div> : <p role="status">Loading board…</p>}
+      <main className={error ? "pcb-loading" : "pcb-loading pcb-board-loading"}>
+        {error ? <div role="alert"><h1>Board unavailable</h1><p>{error}</p></div> : (
+          <>
+            <CircuitConnection />
+            <p role="status">Loading board…</p>
+          </>
+        )}
       </main>
     );
   const netResults = pagedResults(matchingNets, netPage);
@@ -2552,6 +2606,26 @@ export function PcbEditor({
     ),
     run: () => runEditorCommand(command.id),
   }));
+  const workspaceControls = (
+    <>
+      <Link className="pcb-tool" href="/settings" onClick={event => { if (!confirmLeave()) event.preventDefault(); }}>Settings</Link>
+      <button className="pcb-tool" type="button" onClick={() => setCommandPaletteOpen(true)} aria-keyshortcuts="Control+K Meta+K">Commands <kbd>Ctrl/⌘ K</kbd></button>
+    </>
+  );
+  const boardChecks = (
+    <>
+      <button className={`pcb-tool pcb-validate is-${validationState}`} onClick={() => { closeExtraTools(); void validate(); }}>
+        {validationState === "valid" ? "Validated" : validationState === "issues" ? "Issues found" : "Validate"}
+      </button>
+      <button
+        className={`pcb-tool pcb-simulate is-${simulationState}`}
+        onClick={() => { closeExtraTools(); void runDcSimulation(); }}
+        disabled={saving || simulationState === "running"}
+      >
+        {simulationState === "running" ? "Solving…" : "Run DC"}
+      </button>
+    </>
+  );
   return (
     <main className="pcb-editor" data-properties-open={showMobileProperties} data-assistant-open={leftTab === "assistant"}>
       <a className="pcb-skip-link" href="#pcb-editor-canvas">Skip to board canvas</a>
@@ -2562,11 +2636,10 @@ export function PcbEditor({
           type="button"
           onClick={() => { if (confirmLeave()) router.push("/"); }}
         >
-          Daedalus
+          Daedulus
         </button>
-        <h1>{envelope.name}</h1>
-        <Link className="pcb-tool" href="/settings" onClick={event => { if (!confirmLeave()) event.preventDefault(); }}>Settings</Link>
-        <button className="pcb-tool" type="button" onClick={() => setCommandPaletteOpen(true)} aria-keyshortcuts="Control+K Meta+K">Commands <kbd>Ctrl/⌘ K</kbd></button>
+        <h1 title={envelope.name}>{envelope.name}</h1>
+        {!compactToolbar ? <>{workspaceControls}{boardChecks}</> : null}
         <button
           className="button button-primary pcb-toolbar-save"
           onClick={() => void save()}
@@ -2578,9 +2651,11 @@ export function PcbEditor({
               ? `Save ${pending.length}`
               : "Saved"}
         </button>
-        <div className="pcb-toolbar-actions" role="group" aria-label="Editor tools and controls" tabIndex={0}>
+        <div className="pcb-toolbar-actions" role="group" aria-label="Editor tools and controls">
           <button
             className={tool === "select" ? "pcb-tool active" : "pcb-tool"}
+            type="button"
+            aria-pressed={tool === "select"}
             onClick={() => setTool("select")}
           >
             Select
@@ -2597,209 +2672,219 @@ export function PcbEditor({
           </button>
           <button
             className={tool === "place" ? "pcb-tool active" : "pcb-tool"}
+            type="button"
+            aria-pressed={tool === "place"}
             onClick={() => setTool("place")}
           >
             Place
           </button>
-          {catalogComponents.length && catalogFootprints.length ? (
-            <>
-              <label className="pcb-component-select">
-                <span>Library component</span>
-                <select
-                  aria-label="Project library component version"
-                  value={catalogComponentVersionId}
-                  onChange={(event) => {
-                    setCatalogComponentVersionId(event.target.value);
-                    setPlaceFromCatalog(true);
-                    setTool("place");
-                  }}
-                >
-                  {catalogComponents.map((component) => (
-                    <option
-                      key={component.component_definition_version_id}
-                      value={component.component_definition_version_id}
-                    >
-                      {component.name} v{component.version}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="pcb-component-select">
-                <span>Footprint</span>
-                <select
-                  aria-label="Project library footprint version"
-                  value={catalogFootprintVersionId}
-                  onChange={(event) => {
-                    setCatalogFootprintVersionId(event.target.value);
-                    setPlaceFromCatalog(true);
-                    setTool("place");
-                  }}
-                >
-                  {catalogFootprints.map((footprint) => (
-                    <option
-                      key={footprint.footprint_definition_version_id}
-                      value={footprint.footprint_definition_version_id}
-                    >
-                      {footprint.name} v{footprint.version}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button
-                className={placeFromCatalog ? "pcb-tool active" : "pcb-tool"}
-                type="button"
-                aria-pressed={placeFromCatalog}
-                onClick={() => {
-                  setPlaceFromCatalog(true);
-                  setTool("place");
-                }}
-              >
-                Library
-              </button>
-            </>
-          ) : null}
           <button
             className={tool === "route" ? "pcb-tool active" : "pcb-tool"}
+            type="button"
+            aria-pressed={tool === "route"}
             onClick={() => setTool("route")}
           >
             Route
           </button>
-          <label className="pcb-route-width">
-            <span>mm</span>
-            <input
-              aria-label="Route width in millimetres"
-              inputMode="decimal"
-              value={routeWidthMm}
-              onChange={(event) => setRouteWidthMm(event.target.value)}
-            />
-          </label>
-          <button
-            className="pcb-tool"
-            aria-label={`Routing angle: ${routeAngle} degrees. Switch to ${routeAngle === "45" ? "90" : "45"} degrees`}
-            onClick={() => {
-              setRouteAngle(routeAngle === "45" ? "90" : "45");
-              routePreviewRef.current = null;
-              schedulePreviewRender();
-            }}
-          >
-            {routeAngle}°
-          </button>
-          <button
-            className="pcb-tool"
-            aria-pressed={alternateRouteBend}
-            title="Use the other bend direction for the next route segment"
-            onClick={() => {
-              setAlternateRouteBend(!alternateRouteBend);
-              routePreviewRef.current = null;
-              schedulePreviewRender();
-            }}
-          >
-            Flip bend
-          </button>
-          <button
-            className={tool === "via" ? "pcb-tool active" : "pcb-tool"}
-            title={tool === "route" && routeAnchor ? "Place a via at the last waypoint and continue on the next copper layer (V)" : "Place a through-via"}
-            onClick={() => {
-              if (tool === "route" && routeAnchor) {
-                const layers = enabledCopperLayers(envelope.board);
-                const index = layers.findIndex(layer => layer.id === activeCopperLayerId);
-                if (layers.length > 1) changeRoutingLayer(layers[(index + 1) % layers.length].id);
-                else setError("A via requires at least two enabled copper layers.");
-              } else setTool("via");
-            }}
-          >
-            {tool === "route" && routeAnchor ? "Via + layer" : "Via"}
-          </button>
-          <button
-            className={tool === "graphic" ? "pcb-tool active" : "pcb-tool"}
-            onClick={() => setTool("graphic")}
-          >
-            Graphic
-          </button>
-          <button
-            className={tool === "zone" ? "pcb-tool active" : "pcb-tool"}
-            type="button"
-            aria-pressed={tool === "zone"}
-            onClick={() => startZone()}
-          >
-            Zone
-          </button>
-          <button
-            className={tool === "outline" ? "pcb-tool active" : "pcb-tool"}
-            aria-pressed={tool === "outline"}
-            onClick={() => { setViewMode("2d"); setTool("outline"); setLeftTab("board"); }}
-          >
-            Outline
-          </button>
-          <button
-            className={tool === "measure" ? "pcb-tool active" : "pcb-tool"}
-            onClick={() => {
-              measureStart.current = null;
-              setMeasurement(null);
-              setTool("measure");
-            }}
-          >
-            Measure
-          </button>
-          <label className="pcb-via-dimensions">
-            <span>Ø</span>
-            <input
-              aria-label="Via diameter in millimetres"
-              inputMode="decimal"
-              value={viaDiameterMm}
-              onChange={(event) => setViaDiameterMm(event.target.value)}
-            />
-            <span>drill</span>
-            <input
-              aria-label="Via drill in millimetres"
-              inputMode="decimal"
-              value={viaDrillMm}
-              onChange={(event) => setViaDrillMm(event.target.value)}
-            />
-          </label>
-          <button
-            className={viewMode === "2_5d" ? "pcb-tool active" : "pcb-tool"}
-            aria-pressed={viewMode === "2_5d"}
-            onClick={() => { setViewMode((mode) => (mode === "2d" ? "2_5d" : "2d")); if (tool === "erase" || tool === "zone") setTool("select"); }}
-          >
-            {viewMode === "2d" ? "3D view" : "2D view"}
-          </button>
-          <label className="pcb-grid-control">
-            <span>Grid mm</span>
-            <input type="number" name="grid_mm" min="0.001" max="10" step="0.000001" value={gridMm} onChange={event => setGridMm(event.target.value)} aria-label="Snap grid in millimetres" />
-          </label>
-          <div className="pcb-zoom-controls" role="group" aria-label="Canvas zoom">
-            <button className="pcb-tool" type="button" onClick={() => changeZoom(1 / 1.25)} aria-label="Zoom out" disabled={zoom <= 0.25}>−</button>
-            <button className="pcb-tool" type="button" onClick={fitBoard}>Fit</button>
-            <button className="pcb-tool" type="button" onClick={() => changeZoom(1.25)} aria-label="Zoom in" disabled={zoom >= 5}>+</button>
+          <button className="pcb-tool pcb-tools-trigger" type="button" popoverTarget="pcb-extra-tools">Tools</button>
+          <button className="pcb-tool pcb-properties-toggle" id="pcb-inspector-toggle" type="button" aria-label={showMobileProperties ? "Hide details" : "Board details"} aria-controls="pcb-board-properties" aria-expanded={showMobileProperties} onClick={() => setShowMobileProperties(current => !current)}>Details</button>
+          <div className="pcb-route-settings" role="group" aria-label="Routing settings" data-routing={tool === "route"}>
+            <label className="pcb-route-width">
+              <span>mm</span>
+              <input
+                aria-label="Route width in millimetres"
+                inputMode="decimal"
+                value={routeWidthMm}
+                onChange={(event) => setRouteWidthMm(event.target.value)}
+              />
+            </label>
+            <button
+              className="pcb-tool"
+              aria-label={`Routing angle: ${routeAngle} degrees. Switch to ${routeAngle === "45" ? "90" : "45"} degrees`}
+              onClick={() => {
+                setRouteAngle(routeAngle === "45" ? "90" : "45");
+                routePreviewRef.current = null;
+                schedulePreviewRender();
+              }}
+            >
+              {routeAngle}°
+            </button>
+            <button
+              className="pcb-tool"
+              aria-pressed={alternateRouteBend}
+              title="Use the other bend direction for the next route segment"
+              onClick={() => {
+                setAlternateRouteBend(!alternateRouteBend);
+                routePreviewRef.current = null;
+                schedulePreviewRender();
+              }}
+            >
+              Flip bend
+            </button>
           </div>
-          <button className="pcb-tool pcb-properties-toggle" type="button" aria-controls="pcb-board-properties" aria-expanded={showMobileProperties} onClick={() => setShowMobileProperties(current => !current)}>{showMobileProperties ? "Hide details" : "Board details"}</button>
-          <button
-            className="pcb-tool"
-            onClick={undoEdit}
-            disabled={saving || commitRecoveryPending || Boolean(conflict) || undo.length === 0}
-            aria-describedby={commitRecoveryPending ? "pcb-commit-recovery" : undefined}
+          <div
+            className="pcb-tools-extra"
+            id="pcb-extra-tools"
+            ref={extraToolsRef}
+            popover={compactToolbar && !conflict ? "auto" : undefined}
+            role="group"
+            aria-label="More board tools"
           >
-            Undo
-          </button>
-          <button
-            className="pcb-tool"
-            onClick={redoEdit}
-            disabled={saving || commitRecoveryPending || Boolean(conflict) || redo.length === 0}
-            aria-describedby={commitRecoveryPending ? "pcb-commit-recovery" : undefined}
-          >
-            Redo
-          </button>
-          <button className={`pcb-tool pcb-validate is-${validationState}`} onClick={() => void validate()}>
-            {validationState === "valid" ? "Validated" : validationState === "issues" ? "Issues found" : "Validate"}
-          </button>
-          <button
-            className={`pcb-tool pcb-simulate is-${simulationState}`}
-            onClick={() => void runDcSimulation()}
-            disabled={saving || simulationState === "running"}
-          >
-            {simulationState === "running" ? "Solving…" : "Run DC"}
-          </button>
+            {catalogComponents.length && catalogFootprints.length ? (
+              <>
+                <label className="pcb-component-select">
+                  <span>Library component</span>
+                  <select
+                    aria-label="Project library component version"
+                    value={catalogComponentVersionId}
+                    onChange={(event) => {
+                      setCatalogComponentVersionId(event.target.value);
+                      setPlaceFromCatalog(true);
+                      setTool("place");
+                    }}
+                  >
+                    {catalogComponents.map((component) => (
+                      <option
+                        key={component.component_definition_version_id}
+                        value={component.component_definition_version_id}
+                      >
+                        {component.name} v{component.version}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="pcb-component-select">
+                  <span>Footprint</span>
+                  <select
+                    aria-label="Project library footprint version"
+                    value={catalogFootprintVersionId}
+                    onChange={(event) => {
+                      setCatalogFootprintVersionId(event.target.value);
+                      setPlaceFromCatalog(true);
+                      setTool("place");
+                    }}
+                  >
+                    {catalogFootprints.map((footprint) => (
+                      <option
+                        key={footprint.footprint_definition_version_id}
+                        value={footprint.footprint_definition_version_id}
+                      >
+                        {footprint.name} v{footprint.version}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  className={placeFromCatalog ? "pcb-tool active" : "pcb-tool"}
+                  type="button"
+                  aria-pressed={placeFromCatalog}
+                  onClick={() => {
+                    setPlaceFromCatalog(true);
+                    setTool("place");
+                    closeExtraTools();
+                  }}
+                >
+                  Library
+                </button>
+              </>
+            ) : null}
+            <button
+              className={tool === "via" ? "pcb-tool active" : "pcb-tool"}
+              title={tool === "route" && routeAnchor ? "Place a via at the last waypoint and continue on the next copper layer (V)" : "Place a through-via"}
+              onClick={() => {
+                closeExtraTools();
+                if (tool === "route" && routeAnchor) {
+                  const layers = enabledCopperLayers(envelope.board);
+                  const index = layers.findIndex(layer => layer.id === activeCopperLayerId);
+                  if (layers.length > 1) changeRoutingLayer(layers[(index + 1) % layers.length].id);
+                  else setError("A via requires at least two enabled copper layers.");
+                } else setTool("via");
+              }}
+            >
+              {tool === "route" && routeAnchor ? "Via + layer" : "Via"}
+            </button>
+            <button
+              className={tool === "graphic" ? "pcb-tool active" : "pcb-tool"}
+              onClick={() => { setTool("graphic"); closeExtraTools(); }}
+            >
+              Graphic
+            </button>
+            <button
+              className={tool === "zone" ? "pcb-tool active" : "pcb-tool"}
+              type="button"
+              aria-pressed={tool === "zone"}
+              onClick={() => { startZone(); closeExtraTools(); }}
+            >
+              Zone
+            </button>
+            <button
+              className={tool === "outline" ? "pcb-tool active" : "pcb-tool"}
+              aria-pressed={tool === "outline"}
+              onClick={() => { runEditorCommand("tool.outline"); closeExtraTools(); }}
+            >
+              Outline
+            </button>
+            <button
+              className={tool === "measure" ? "pcb-tool active" : "pcb-tool"}
+              onClick={() => {
+                measureStart.current = null;
+                setMeasurement(null);
+                setTool("measure");
+                closeExtraTools();
+              }}
+            >
+              Measure
+            </button>
+            <label className="pcb-via-dimensions">
+              <span>Ø</span>
+              <input
+                aria-label="Via diameter in millimetres"
+                inputMode="decimal"
+                value={viaDiameterMm}
+                onChange={(event) => setViaDiameterMm(event.target.value)}
+              />
+              <span>drill</span>
+              <input
+                aria-label="Via drill in millimetres"
+                inputMode="decimal"
+                value={viaDrillMm}
+                onChange={(event) => setViaDrillMm(event.target.value)}
+              />
+            </label>
+            <button
+              className={viewMode === "2_5d" ? "pcb-tool active" : "pcb-tool"}
+              aria-pressed={viewMode === "2_5d"}
+              onClick={() => { setViewMode((mode) => (mode === "2d" ? "2_5d" : "2d")); if (tool === "erase" || tool === "zone") setTool("select"); closeExtraTools(); }}
+            >
+              {viewMode === "2d" ? "3D view" : "2D view"}
+            </button>
+            <label className="pcb-grid-control">
+              <span>Grid mm</span>
+              <input type="number" name="grid_mm" min="0.001" max="10" step="0.000001" value={gridMm} onChange={event => setGridMm(event.target.value)} aria-label="Snap grid in millimetres" />
+            </label>
+            <div className="pcb-zoom-controls" role="group" aria-label="Canvas zoom">
+              <button className="pcb-tool" type="button" onClick={() => changeZoom(1 / 1.25)} aria-label="Zoom out" disabled={zoom <= 0.25}>−</button>
+              <button className="pcb-tool" type="button" onClick={fitBoard}>Fit</button>
+              <button className="pcb-tool" type="button" onClick={() => changeZoom(1.25)} aria-label="Zoom in" disabled={zoom >= 5}>+</button>
+            </div>
+            <button
+              className="pcb-tool"
+              onClick={undoEdit}
+              disabled={saving || commitRecoveryPending || Boolean(conflict) || undo.length === 0}
+              aria-describedby={commitRecoveryPending ? "pcb-commit-recovery" : undefined}
+            >
+              Undo
+            </button>
+            <button
+              className="pcb-tool"
+              onClick={redoEdit}
+              disabled={saving || commitRecoveryPending || Boolean(conflict) || redo.length === 0}
+              aria-describedby={commitRecoveryPending ? "pcb-commit-recovery" : undefined}
+            >
+              Redo
+            </button>
+            {compactToolbar ? <div className="pcb-tools-board-actions">{boardChecks}{workspaceControls}</div> : null}
+          </div>
         </div>
       </header>
       <aside aria-label="Editor sidebar" className="pcb-sidebar" inert={Boolean(conflict)}>
@@ -2812,7 +2897,7 @@ export function PcbEditor({
               selectEditorPanel(next);
               document.getElementById(`pcb-tab-${next}`)?.focus();
             }}>
-              {tab === "parts" ? "Parts" : tab === "connectivity" ? "Nets" : tab === "assistant" ? leftTab === "assistant" ? "Assistant" : "AI" : "Board"}
+              {tab === "parts" ? "Parts" : tab === "connectivity" ? "Nets" : tab === "assistant" ? "Assistant" : "Board"}
             </button>
           ))}
         </div>
@@ -2831,7 +2916,6 @@ export function PcbEditor({
           }}
         /></div></div> : null}
         {leftTab === "connectivity" ? <div id="pcb-panel-connectivity" role="tabpanel" aria-labelledby="pcb-tab-connectivity" className="pcb-sidebar-panel">
-        <h2>Connectivity</h2>
         <form className="pcb-net-create" onSubmit={event => { event.preventDefault(); addNet(); }}>
           <input
             name="new_net_name"
@@ -3043,7 +3127,7 @@ export function PcbEditor({
       </aside>
       <section id="pcb-editor-canvas" ref={canvasWrapRef} className="pcb-canvas-wrap" aria-label="Board canvas" tabIndex={-1} inert={Boolean(conflict)}>
         {viewMode === "2_5d" ? (
-          <PcbThreeView board={envelope.board} selectedId={selectedComponentId} onSelect={(id) => { setSelectedComponentId(id); setSelectedComponentIds(new Set(id ? [id] : [])); }} onMove={moveComponent} onPlace={placeAt} onSurfaceAction={tool !== "select" && tool !== "place" && tool !== "erase" ? continuePointerTool : undefined} routeAnchor={routeAnchor ?? measureStart.current} placementFootprint={tool === "place" ? previewFootprint : undefined} />
+          <PcbThreeView board={envelope.board} selectedId={selectedComponentId} onSelect={selectInspectorComponent} onMove={moveComponent} onPlace={placeAt} onSurfaceAction={tool !== "select" && tool !== "place" && tool !== "erase" ? continuePointerTool : undefined} routeAnchor={routeAnchor ?? measureStart.current} placementFootprint={tool === "place" ? previewFootprint : undefined} />
         ) : (
           <canvas
             tabIndex={0}
@@ -3074,36 +3158,14 @@ export function PcbEditor({
         {commitRecoveryPending ? <p className="pcb-status" id="pcb-commit-recovery" role="status">The last save has not been confirmed. Use Save to retry safely before Undo or Redo. Keep this tab open until the save is confirmed.</p> : null}
         </div>
       </section>
-      <aside aria-label="Board properties" className="pcb-properties" id="pcb-board-properties" inert={Boolean(conflict)}>
-        <h2>Board</h2>
-        <dl>
-          <dt>Revision</dt>
-          <dd>{envelope.revision}</dd>
-          <dt>Tracks</dt>
-          <dd>{envelope.board.traces.length}</dd>
-          <dt>Vias</dt>
-          <dd>{envelope.board.vias.length}</dd>
-          <dt>Components</dt>
-          <dd>{envelope.board.components.length}</dd>
-          <dt>Graphics</dt>
-          <dd>{(envelope.board.graphics ?? []).length}</dd>
-          <dt>Zones</dt>
-          <dd>{(envelope.board.zones ?? []).length}</dd>
-        </dl>
-        {envelope.board.traces.length || envelope.board.vias.length || (envelope.board.graphics ?? []).length || (envelope.board.zones ?? []).length ? (
-          <>
-            <p className="pcb-object-hint">Use Erase to remove a track, via, graphic, or zone edge directly on the 2D board. Undo restores it. Select an object to inspect it first.</p>
-            <details className="pcb-object-finder">
-              <summary>Find board object</summary>
-              <label htmlFor="pcb-object-query">Search by type, number, net, layer, or ID</label>
-              <input id="pcb-object-query" type="search" value={objectQuery} onChange={event => setObjectQuery(event.target.value)} autoComplete="off" />
-              {objectQuery.trim() ? objectMatches.length ? (
-                <ul>{objectMatches.map(result => <li key={`${result.kind}:${result.id}`}><button type="button" onClick={() => focusBoardObject(result)}>{result.label}</button></li>)}</ul>
-              ) : <p>No matching board objects.</p> : <p>Type to find an object without opening a full list.</p>}
-              {objectMatches.length === 20 ? <p>Showing up to 20 matches. Refine the search to narrow the list.</p> : null}
-            </details>
-          </>
-        ) : null}
+      <aside aria-label="Board properties" className="pcb-properties" id="pcb-board-properties" ref={inspectorRef} inert={Boolean(conflict)}>
+        <header className="pcb-inspector-header">
+          <h2>Inspector</h2>
+          <button className="pcb-tool pcb-inspector-close" type="button" onClick={() => {
+            setShowMobileProperties(false);
+            document.getElementById("pcb-inspector-toggle")?.focus({ preventScroll: true });
+          }}>Close</button>
+        </header>
         {selectedTrack || selectedVia || selectedGraphic || selectedZone ? (
           <section className="pcb-object-inspector" aria-label="Selected board object">
             <h2>{selectedTrack ? "Selected track" : selectedVia ? "Selected via" : selectedGraphic ? "Selected graphic" : "Selected zone"}</h2>
@@ -3144,98 +3206,29 @@ export function PcbEditor({
           </div>
           {zoneDraft.ring === "ready" && zoneDraft.holes.length ? <ul className="pcb-zone-hole-list">{zoneDraft.holes.map((hole, index) => <li key={index}><span>Hole {index + 1} · {hole.length} vertices</span><button type="button" className="pcb-tool" onClick={() => setZoneDraft({ ...zoneDraft, holes: zoneDraft.holes.filter((_, holeIndex) => holeIndex !== index) })}>Remove hole {index + 1}</button></li>)}</ul> : null}
         </section> : null}
-        <h2>Geometry</h2>
-        <div className="pcb-geometry">
+        {envelope.board.components.length > 0 ? (
           <label className="field">
-            <span>Outline vertex</span>
+            <span>Component</span>
             <select
-              aria-label="Selected outline vertex"
-              value={selectedOutlineVertex ?? ""}
-              onChange={(event) => { setSelectedOutlineVertex(event.target.value === "" ? null : Number(event.target.value)); setTool("outline"); setViewMode("2d"); }}
+              aria-label="Selected component"
+              value={selectedComponentId ?? ""}
+              onChange={event => selectInspectorComponent(event.target.value || null)}
             >
-              <option value="">Choose a vertex</option>
-              {envelope.board.outline.vertices.map((vertex, index) => (
-                <option key={index} value={index}>{index + 1}: {(vertex.x / NM_PER_MM).toFixed(3)}, {(vertex.y / NM_PER_MM).toFixed(3)} mm</option>
+              <option value="">Choose a component</option>
+              {envelope.board.components.map((component) => (
+                <option key={component.id} value={component.id}>
+                  {component.reference} · {component.value}
+                </option>
               ))}
             </select>
           </label>
-          <div className="pcb-object-actions">
-            <button className="pcb-tool" type="button" disabled={selectedOutlineVertex === null || !envelope.board.outline.vertices[selectedOutlineVertex] || envelope.board.outline.vertices.length >= 1_000} onClick={() => {
-              if (selectedOutlineVertex === null) return;
-              const vertices = envelope.board.outline.vertices;
-              const current = vertices[selectedOutlineVertex], next = vertices[(selectedOutlineVertex + 1) % vertices.length];
-              if (!current || !next) return;
-              const midpoint = { x: Math.round((current.x + next.x) / 2), y: Math.round((current.y + next.y) / 2) };
-              if (queueOutlineVertices([...vertices.slice(0, selectedOutlineVertex + 1), midpoint, ...vertices.slice(selectedOutlineVertex + 1)])) setSelectedOutlineVertex(selectedOutlineVertex + 1);
-            }}>Insert midpoint after vertex</button>
-            <button className="pcb-tool" type="button" disabled={selectedOutlineVertex === null || !envelope.board.outline.vertices[selectedOutlineVertex] || envelope.board.outline.vertices.length <= 3} onClick={() => {
-              if (selectedOutlineVertex === null) return;
-              queueOutlineVertices(envelope.board.outline.vertices.filter((_, index) => index !== selectedOutlineVertex));
-              setSelectedOutlineVertex(null);
-            }}>Remove vertex</button>
-          </div>
-          <label className="field">
-            <span>
-              Outline vertices <em>integer nm JSON</em>
-            </span>
-            <textarea
-              aria-label="Board outline vertices in nanometres"
-              value={outlineVerticesText}
-              onChange={(event) => { setOutlineVerticesText(event.target.value); setOutlineTextDirty(true); }}
-              spellCheck={false}
-            />
-          </label>
-          <button className="pcb-tool" type="button" onClick={queueOutline}>
-            Queue outline
-          </button>
-        </div>
-        <h2>Component</h2>
-        <label className="field">
-          <span>Selected component</span>
-          <select
-            aria-label="Selected component"
-            value={selectedComponentId ?? ""}
-            onChange={(event) => {
-              const componentId = event.target.value || null;
-              setSelectedComponentId(componentId);
-              setSelectedComponentIds(componentId ? new Set([componentId]) : new Set());
-            }}
-          >
-            <option value="">Choose a component</option>
-            {envelope.board.components.map((component) => (
-              <option key={component.id} value={component.id}>
-                {component.reference} · {component.value}
-              </option>
-            ))}
-          </select>
-        </label>
+        ) : null}
         {selectedComponent ? (
           <form
             className="pcb-property-form"
             key={selectedComponent.id}
             onSubmit={updateComponentProperties}
           >
-            <p>{selectedComponent.reference}</p>
-            {selectedFootprint && <div aria-label="Package information" style={{ overflowWrap: "anywhere", fontSize: ".75rem" }}>
-              <p>{selectedFootprint.display_name ?? selectedFootprint.name} · v{selectedFootprint.version ?? 1}</p>
-              <p>{selectedFootprint.models?.length || selectedDefinition?.asset_3d ? "3D model available" : "Footprint-derived 3D fallback"}</p>
-              {selectedFootprint.license && <p>{selectedFootprint.license} · {selectedFootprint.attribution}</p>}
-              {selectedFootprint.source_url?.startsWith("https://") && <a href={selectedFootprint.source_url} target="_blank" rel="noreferrer">Footprint source</a>}
-              {selectedFootprint.models?.map(model => <p key={model.id}>{model.license} · {model.attribution}{model.source_url?.startsWith("https://") && <> · <a href={model.source_url} target="_blank" rel="noreferrer">Model source</a></>}</p>)}
-            </div>}
-            <button className="pcb-tool" type="button" disabled={saving || Boolean(conflict) || selectedComponent.locked} onClick={() => setPackageUpgradeOpen(true)}>Review package upgrade</button>
-            {packageUpgradeOpen && <PackageUpgradeReview
-              key={`${selectedComponent.id}:${draftKey(envelope.revision_id, pending.map(item => item.operation_id))}`}
-              board={envelope.board} componentId={selectedComponent.id}
-              signature={draftKey(envelope.revision_id, pending.map(item => item.operation_id))}
-              loadPackages={loadUpgradePackages}
-              onPreview={operations => clientApi.previewBoard(boardId, envelope.revision_id, [...pending, ...operations])}
-              onApply={(operations, board, signature) => {
-                if (saving || conflict || signature !== draftKey(envelope.revision_id, pending.map(item => item.operation_id))) { setError("The draft changed or is saving. Review the package again before applying."); return; }
-                enqueue(operations, board); setPackageUpgradeOpen(false);
-              }}
-              onClose={() => setPackageUpgradeOpen(false)}
-            />}
             <div className="pcb-component-actions" role="group" aria-label="Selected component actions">
               <button className="pcb-tool" type="button" onClick={() => applySelectedComponentAction("rotate")}>Rotate 90°</button>
               <button className="pcb-tool" type="button" onClick={() => applySelectedComponentAction("flip")}>Flip side</button>
@@ -3246,76 +3239,104 @@ export function PcbEditor({
                 {selectedComponentIds.size > 1 ? "Delete selected" : "Delete component"}
               </button>
             </div>
-            <label className="field">
-              <span>Value</span>
-              <input
-                name="value"
-                defaultValue={selectedComponent.value}
-                maxLength={1000}
-              />
-            </label>
-            <label className="field">
-              <span>
-                Manufacturer <em>Optional</em>
-              </span>
-              <input
-                name="manufacturer"
-                defaultValue={selectedComponent.properties.manufacturer ?? ""}
-                maxLength={1000}
-              />
-            </label>
-            <label className="field">
-              <span>
-                Simulation model <em>Optional</em>
-              </span>
-              <input
-                name="simulation_model"
-                defaultValue={selectedComponent.properties.simulation_model ?? ""}
-                placeholder="resistor or voltage_source"
-                maxLength={160}
-              />
-            </label>
-            <label className="field">
-              <span>
-                DC value <em>Optional override</em>
-              </span>
-              <input
-                name="dc_value"
-                defaultValue={selectedComponent.properties.dc_value ?? ""}
-                placeholder="5V or 1k"
-                maxLength={160}
-              />
-            </label>
-            <button className="pcb-tool" type="submit">
-              Queue properties
-            </button>
-            <div className="pcb-terminal-list">
-              {envelope.board.terminals
-                .filter(
-                  (terminal) => terminal.component_id === selectedComponent.id,
-                )
-                .map((terminal, index) => (
-                  <label key={terminal.id} className="field">
-                    <span>Pad {index + 1} net</span>
-                    <select
-                      value={terminal.net_id ?? ""}
-                      onChange={(event) =>
-                        assignTerminalNet(terminal.id, event.target.value)
-                      }
-                    >
-                      <option value="">Unassigned</option>
-                      {envelope.board.nets.map((net) => (
-                        <option key={net.id} value={net.id}>
-                          {net.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ))}
-            </div>
+            <details className="pcb-inspector-section">
+              <summary>Component properties</summary>
+              <div className="pcb-property-form">
+                <label className="field">
+                  <span>Value</span>
+                  <input
+                    name="value"
+                    defaultValue={selectedComponent.value}
+                    maxLength={1000}
+                  />
+                </label>
+                <label className="field">
+                  <span>
+                    Manufacturer <em>Optional</em>
+                  </span>
+                  <input
+                    name="manufacturer"
+                    defaultValue={selectedComponent.properties.manufacturer ?? ""}
+                    maxLength={1000}
+                  />
+                </label>
+                <label className="field">
+                  <span>
+                    Simulation model <em>Optional</em>
+                  </span>
+                  <input
+                    name="simulation_model"
+                    defaultValue={selectedComponent.properties.simulation_model ?? ""}
+                    placeholder="resistor or voltage_source"
+                    maxLength={160}
+                  />
+                </label>
+                <label className="field">
+                  <span>
+                    DC value <em>Optional override</em>
+                  </span>
+                  <input
+                    name="dc_value"
+                    defaultValue={selectedComponent.properties.dc_value ?? ""}
+                    placeholder="5V or 1k"
+                    maxLength={160}
+                  />
+                </label>
+                <button className="pcb-tool" type="submit">
+                  Queue properties
+                </button>
+                {selectedFootprint && <div aria-label="Package information" style={{ overflowWrap: "anywhere", fontSize: ".75rem" }}>
+                  <p>{selectedFootprint.display_name ?? selectedFootprint.name} · v{selectedFootprint.version ?? 1}</p>
+                  <p>{selectedFootprint.models?.length || selectedDefinition?.asset_3d ? "3D model available" : "Footprint-derived 3D fallback"}</p>
+                  {selectedFootprint.license && <p>{selectedFootprint.license} · {selectedFootprint.attribution}</p>}
+                  {selectedFootprint.source_url?.startsWith("https://") && <a href={selectedFootprint.source_url} target="_blank" rel="noreferrer">Footprint source</a>}
+                  {selectedFootprint.models?.map(model => <p key={model.id}>{model.license} · {model.attribution}{model.source_url?.startsWith("https://") && <> · <a href={model.source_url} target="_blank" rel="noreferrer">Model source</a></>}</p>)}
+                </div>}
+                <button className="pcb-tool" type="button" disabled={saving || Boolean(conflict) || selectedComponent.locked} onClick={() => setPackageUpgradeOpen(true)}>Review package upgrade</button>
+                {packageUpgradeOpen && <PackageUpgradeReview
+                  key={`${selectedComponent.id}:${draftKey(envelope.revision_id, pending.map(item => item.operation_id))}`}
+                  board={envelope.board} componentId={selectedComponent.id}
+                  signature={draftKey(envelope.revision_id, pending.map(item => item.operation_id))}
+                  loadPackages={loadUpgradePackages}
+                  onPreview={operations => clientApi.previewBoard(boardId, envelope.revision_id, [...pending, ...operations])}
+                  onApply={(operations, board, signature) => {
+                    if (saving || conflict || signature !== draftKey(envelope.revision_id, pending.map(item => item.operation_id))) { setError("The draft changed or is saving. Review the package again before applying."); return; }
+                    enqueue(operations, board); setPackageUpgradeOpen(false);
+                  }}
+                  onClose={() => setPackageUpgradeOpen(false)}
+                />}
+              </div>
+            </details>
+            <details className="pcb-inspector-section">
+              <summary>Pad nets</summary>
+              <div className="pcb-terminal-list">
+                {envelope.board.terminals
+                  .filter(
+                    (terminal) => terminal.component_id === selectedComponent.id,
+                  )
+                  .map((terminal, index) => (
+                    <label key={terminal.id} className="field">
+                      <span>Pad {index + 1} net</span>
+                      <select
+                        value={terminal.net_id ?? ""}
+                        onChange={(event) =>
+                          assignTerminalNet(terminal.id, event.target.value)
+                        }
+                      >
+                        <option value="">Unassigned</option>
+                        {envelope.board.nets.map((net) => (
+                          <option key={net.id} value={net.id}>
+                            {net.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ))}
+              </div>
+            </details>
             {selectedDefinition?.generic_type.endsWith("_v1") || selectedDefinition?.generic_type === "raspberry_pi_pico" || selectedDefinition?.generic_type === "arduino_nano" ? (
-              <section className="pcb-pinout-inspector" aria-label="MCU pinout inspector">
-                <h2>MCU pinout</h2>
+              <details className="pcb-inspector-section pcb-pinout-inspector" aria-label="MCU pinout inspector">
+                <summary>MCU pinout</summary>
                 <input
                   aria-label="Filter MCU pins"
                   type="search"
@@ -3332,50 +3353,133 @@ export function PcbEditor({
                     </button>;
                   })}
                 </div>
-              </section>
+              </details>
             ) : null}
           </form>
-        ) : (
-          <p>Select a component to edit its properties.</p>
-        )}
-        <h2>Project library</h2>
-        <form className="pcb-property-form" onSubmit={createLibraryComponent}>
-          <label className="field">
-            <span>Component name</span>
-            <input name="name" maxLength={160} required />
-          </label>
-          <label className="field">
-            <span>Generic type</span>
-            <input
-              name="generic_type"
-              maxLength={160}
-              placeholder="connector"
-              required
-            />
-          </label>
-          <button className="pcb-tool" type="submit">
-            Create two-pin component
-          </button>
-        </form>
-        <form className="pcb-property-form" onSubmit={createLibraryFootprint}>
-          <label className="field">
-            <span>Footprint name</span>
-            <input
-              name="name"
-              maxLength={160}
-              placeholder="Connector-TH-2"
-              required
-            />
-          </label>
-          <button className="pcb-tool" type="submit">
-            Create 2.54 mm two-pad footprint
-          </button>
-        </form>
+        ) : !selectedBoardObject && tool !== "zone" ? (
+          <p className="pcb-inspector-empty">Select a part or board object to inspect it.</p>
+        ) : null}
+        <details className="pcb-inspector-section">
+          <summary>Board summary</summary>
+          <dl>
+            <dt>Revision</dt>
+            <dd>{envelope.revision}</dd>
+            <dt>Tracks</dt>
+            <dd>{envelope.board.traces.length}</dd>
+            <dt>Vias</dt>
+            <dd>{envelope.board.vias.length}</dd>
+            <dt>Components</dt>
+            <dd>{envelope.board.components.length}</dd>
+            <dt>Graphics</dt>
+            <dd>{(envelope.board.graphics ?? []).length}</dd>
+            <dt>Zones</dt>
+            <dd>{(envelope.board.zones ?? []).length}</dd>
+          </dl>
+        </details>
+        {envelope.board.traces.length || envelope.board.vias.length || (envelope.board.graphics ?? []).length || (envelope.board.zones ?? []).length ? (
+            <details className="pcb-object-finder pcb-inspector-section">
+              <summary>Find board object</summary>
+              <label htmlFor="pcb-object-query">Search by type, number, net, layer, or ID</label>
+              <input id="pcb-object-query" type="search" value={objectQuery} onChange={event => setObjectQuery(event.target.value)} autoComplete="off" />
+              {objectQuery.trim() ? objectMatches.length ? (
+                <ul>{objectMatches.map(result => <li key={`${result.kind}:${result.id}`}><button type="button" onClick={() => focusBoardObject(result)}>{result.label}</button></li>)}</ul>
+              ) : <p>No matching board objects.</p> : <p>Type to find an object without opening a full list.</p>}
+              {objectMatches.length === 20 ? <p>Showing up to 20 matches. Refine the search to narrow the list.</p> : null}
+            </details>
+        ) : null}
+        <details className="pcb-inspector-section" id="pcb-inspector-geometry" ref={geometryRef}>
+          <summary>Geometry</summary>
+          <div className="pcb-geometry">
+            <label className="field">
+              <span>Outline vertex</span>
+              <select
+                aria-label="Selected outline vertex"
+                value={selectedOutlineVertex ?? ""}
+                onChange={(event) => { setSelectedOutlineVertex(event.target.value === "" ? null : Number(event.target.value)); setTool("outline"); setViewMode("2d"); }}
+              >
+                <option value="">Choose a vertex</option>
+                {envelope.board.outline.vertices.map((vertex, index) => (
+                  <option key={index} value={index}>{index + 1}: {(vertex.x / NM_PER_MM).toFixed(3)}, {(vertex.y / NM_PER_MM).toFixed(3)} mm</option>
+                ))}
+              </select>
+            </label>
+            <div className="pcb-object-actions">
+              <button className="pcb-tool" type="button" disabled={selectedOutlineVertex === null || !envelope.board.outline.vertices[selectedOutlineVertex] || envelope.board.outline.vertices.length >= 1_000} onClick={() => {
+                if (selectedOutlineVertex === null) return;
+                const vertices = envelope.board.outline.vertices;
+                const current = vertices[selectedOutlineVertex], next = vertices[(selectedOutlineVertex + 1) % vertices.length];
+                if (!current || !next) return;
+                const midpoint = { x: Math.round((current.x + next.x) / 2), y: Math.round((current.y + next.y) / 2) };
+                if (queueOutlineVertices([...vertices.slice(0, selectedOutlineVertex + 1), midpoint, ...vertices.slice(selectedOutlineVertex + 1)])) setSelectedOutlineVertex(selectedOutlineVertex + 1);
+              }}>Insert midpoint after vertex</button>
+              <button className="pcb-tool" type="button" disabled={selectedOutlineVertex === null || !envelope.board.outline.vertices[selectedOutlineVertex] || envelope.board.outline.vertices.length <= 3} onClick={() => {
+                if (selectedOutlineVertex === null) return;
+                queueOutlineVertices(envelope.board.outline.vertices.filter((_, index) => index !== selectedOutlineVertex));
+                setSelectedOutlineVertex(null);
+              }}>Remove vertex</button>
+            </div>
+            <details className="pcb-advanced-geometry">
+              <summary>Advanced outline</summary>
+              <div className="pcb-geometry">
+                <label className="field">
+                  <span>
+                    Outline vertices <em>integer nm JSON</em>
+                  </span>
+                  <textarea
+                    aria-label="Board outline vertices in nanometres"
+                    value={outlineVerticesText}
+                    onChange={(event) => { setOutlineVerticesText(event.target.value); setOutlineTextDirty(true); }}
+                    spellCheck={false}
+                  />
+                </label>
+                <button className="pcb-tool" type="button" onClick={queueOutline}>
+                  Queue outline
+                </button>
+              </div>
+            </details>
+          </div>
+        </details>
+        <details className="pcb-inspector-section">
+          <summary>Project library</summary>
+          <form className="pcb-property-form" onSubmit={createLibraryComponent}>
+            <label className="field">
+              <span>Component name</span>
+              <input name="name" maxLength={160} required />
+            </label>
+            <label className="field">
+              <span>Generic type</span>
+              <input
+                name="generic_type"
+                maxLength={160}
+                placeholder="connector"
+                required
+              />
+            </label>
+            <button className="pcb-tool" type="submit">
+              Create two-pin component
+            </button>
+          </form>
+          <form className="pcb-property-form" onSubmit={createLibraryFootprint}>
+            <label className="field">
+              <span>Footprint name</span>
+              <input
+                name="name"
+                maxLength={160}
+                placeholder="Connector-TH-2"
+                required
+              />
+            </label>
+            <button className="pcb-tool" type="submit">
+              Create 2.54 mm two-pad footprint
+            </button>
+          </form>
+        </details>
+        {validationState !== "idle" || issues.length > 0 ? <section className="pcb-inspector-results" id="pcb-inspector-validation" aria-label="Validation results">
         <h2>Validation</h2>
         {issues.length ? (
           <>
             <p className="pcb-validation-summary" role="status">
-              {issues.length} issue{issues.length === 1 ? "" : "s"} need attention. Copper faults glow red; connectivity work stays visible in green.
+              {issues.length} validation {issues.length === 1 ? "issue" : "issues"}
             </p>
             <input className="pcb-list-search" type="search" name="issue_filter" autoComplete="off" aria-label="Search validation issues" placeholder="Find an issue, e.g. clearance…" value={issueQuery} onChange={event => { setIssueQuery(event.target.value); setIssuePage(0); }} />
             <ul className="pcb-issues">
@@ -3392,7 +3496,8 @@ export function PcbEditor({
         ) : (
           <p>{validationState === "valid" ? pending.length ? "The current draft has no validation issues." : "The saved revision has no validation issues." : "Run validation to inspect the authoritative results."}</p>
         )}
-        <section className="pcb-simulation-panel" aria-label="DC operating-point results">
+        </section> : null}
+        {simulationState !== "idle" ? <section className="pcb-simulation-panel" id="pcb-inspector-dc" aria-label="DC operating-point results">
           <h2>Electric flow</h2>
           <p className="pcb-simulation-copy">
             {simulationState === "completed"
@@ -3437,8 +3542,7 @@ export function PcbEditor({
               </ul>
             </>
           ) : null}
-        </section>
-        <p>{saveMode === "auto" ? "Edits are backed up locally, then autosaved as immutable revisions." : "Edits are backed up locally until you save an immutable revision."}</p>
+        </section> : null}
       </aside>
       {conflict ? <div className="pcb-conflict-backdrop">
         <div ref={conflictDialogRef} className="pcb-conflict-dialog" role="alertdialog" aria-modal="true" aria-labelledby="pcb-conflict-title" tabIndex={-1}>
