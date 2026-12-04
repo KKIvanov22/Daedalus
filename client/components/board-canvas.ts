@@ -64,6 +64,7 @@ export function drawBoardCanvas(
   preview: { point: PointNm; footprint: CanonicalBoard["footprint_definitions"][number]; rotation: number } | null,
   assistantHighlights: readonly AssistantHighlight[],
   cameraBounds?: {minX:number;minY:number;maxX:number;maxY:number},
+  issuePulse?: { componentIds: ReadonlySet<string>; opacity: number },
 ) {
   const rect = canvas.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
@@ -409,6 +410,20 @@ export function drawBoardCanvas(
       context.strokeStyle = invalid ? "#ff4d5e" : "#ffd166";
       context.lineWidth = invalid ? 3 : 2;
       context.strokeRect(bodyBounds.minX * scale - 3, bodyBounds.minY * scale - 3, (bodyBounds.maxX - bodyBounds.minX) * scale + 6, (bodyBounds.maxY - bodyBounds.minY) * scale + 6);
+    }
+    if (issuePulse?.opacity && issuePulse.componentIds.has(component.id)) {
+      context.save();
+      context.globalAlpha = issuePulse.opacity;
+      context.strokeStyle = "#ff3b4e";
+      context.lineWidth = 3;
+      const left = bodyBounds.minX * scale - 7;
+      const top = bodyBounds.minY * scale - 7;
+      const width = (bodyBounds.maxX - bodyBounds.minX) * scale + 14;
+      const height = (bodyBounds.maxY - bodyBounds.minY) * scale + 14;
+      context.fillStyle = "rgba(255, 59, 78, .18)";
+      context.fillRect(left, top, width, height);
+      context.strokeRect(left, top, width, height);
+      context.restore();
     }
     if (!footprint?.graphics?.some(graphic => graphic.kind === "text" && !graphic.hidden && graphic.text?.includes("REFERENCE"))) {
       context.fillStyle = "#edf7f1";

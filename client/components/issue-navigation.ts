@@ -76,3 +76,18 @@ export function resolveIssueTarget(targets: ReadonlyMap<string, IssueTarget>, is
   if (issue.location?.length === 2 && issue.location.every(Number.isFinite)) return { ...target, position: { x: issue.location[0], y: issue.location[1] }, layerIds: target?.layerIds ?? [] };
   return target ?? null;
 }
+
+export function issueComponentIds(
+  targets: ReadonlyMap<string, IssueTarget>,
+  issues: readonly { severity: string; entity_ids?: readonly string[] }[],
+): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const issue of issues) {
+    if (issue.severity !== "error" && issue.severity !== "fatal") continue;
+    for (const id of issue.entity_ids ?? []) {
+      const componentId = targets.get(id)?.componentId;
+      if (componentId) ids.add(componentId);
+    }
+  }
+  return ids;
+}

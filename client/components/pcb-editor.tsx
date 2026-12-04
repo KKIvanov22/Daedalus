@@ -46,7 +46,7 @@ import { searchBoardObjects, type BoardObjectSearchResult } from "./board-object
 import { hasPlatedLayerTransition, routeClearanceIssue, viaClearanceIssue } from "./routing-clearance";
 import { netHasBoardReferences } from "./net-references.ts";
 import { outlineOperationPayload } from "./outline-operation.ts";
-import { buildIssueTargets, resolveIssueTarget, type IssueTarget } from "./issue-navigation";
+import { buildIssueTargets, issueComponentIds, resolveIssueTarget, type IssueTarget } from "./issue-navigation";
 import { EditorCommandPalette } from "./editor-command-palette";
 import { editorCommands, type EditorCommandId } from "./editor-commands";
 import { previewMatchesDraft } from "./editor-preview-state";
@@ -74,6 +74,7 @@ const PcbThreeView = dynamic(() => import("@/components/pcb-three-view").then(mo
 const AssistantPanel = dynamic(() => import("./assistant-panel").then(module => module.AssistantPanel), { ssr: false, loading: () => <p role="status">Loading assistant…</p> });
 const NM_PER_MM = 1_000_000;
 const PREVIEW_RATE_LIMIT_MESSAGE = "Live validation is rate-limited; retrying automatically. Your local draft is safe.";
+const ISSUE_PULSE_DURATION_MS = 10_000;
 
 function uuid() {
   return crypto.randomUUID();
@@ -313,6 +314,7 @@ export function PcbEditor({
   const measureStart = useRef<PointNm | null>(null);
   const selectionDrag = useRef<PointNm | null>(null);
   const simulationRunRef = useRef(0);
+  const issueCheckRef = useRef(0);
   const pendingRef = useRef<PcbOperation[]>([]);
   const draftBoardRef = useRef<CanonicalBoard | null>(null);
   const baseBoardRef = useRef<CanonicalBoard | null>(null);
@@ -412,6 +414,7 @@ export function PcbEditor({
   const [leftTab, setLeftTab] = useState<EditorPanelTab>("parts");
   const [assistantOverlay, setAssistantOverlay] = useState<{ revision: number; highlights: AssistantHighlight[] } | null>(null);
   const [validationState, setValidationState] = useState<"idle" | "valid" | "issues">("idle");
+  const [issuePulse, setIssuePulse] = useState<{ componentIds: ReadonlySet<string>; startedAt: number } | null>(null);
   const [previewRetryAt, setPreviewRetryAt] = useState(0);
   const [previewQueue] = useState(createLatestPreviewQueue);
   const [focusedPinId, setFocusedPinId] = useState<string | null>(null);
@@ -656,6 +659,14 @@ export function PcbEditor({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !envelope) return;
+    const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
+    function pulseOpacity(time: number) {
+      if (!issuePulse) return 0;
+      const progress = Math.max(0, (time - issuePulse.startedAt) / ISSUE_PULSE_DURATION_MS);
+      if (progress >= 1) return 0;
+      if (motionPreference.matches) return 1;
+      return Math.sin(Math.PI * 3 * progress) ** 2;
+    }
     const render = (time = performance.now()) =>
       draw(
         canvas,
@@ -685,21 +696,30 @@ export function PcbEditor({
         focusedPinId,
         previewPoint && previewFootprint && (tool === "place" || componentDrag.current) ? { point: previewPoint, footprint: previewFootprint, rotation: dragComponent?.rotation_degrees ?? 0 } : null,
         assistantOverlay?.revision === envelope.revision && !pending.length ? assistantOverlay.highlights : [],
+        undefined,
+        issuePulse ? { componentIds: issuePulse.componentIds, opacity: pulseOpacity(time) } : undefined,
       );
     renderCanvasRef.current = render;
     const observer = new ResizeObserver(() => render());
     observer.observe(canvas);
     render();
     let frame = 0;
+    const shouldAnimate = () => simulation?.status === "completed" || Boolean(issuePulse && !motionPreference.matches);
     const animate = (time: number) => {
       render(time);
       frame = window.requestAnimationFrame(animate);
     };
-    if (simulation?.status === "completed")
-      frame = window.requestAnimationFrame(animate);
+    const syncAnimation = () => {
+      window.cancelAnimationFrame(frame);
+      render();
+      if (shouldAnimate()) frame = window.requestAnimationFrame(animate);
+    };
+    if (shouldAnimate()) frame = window.requestAnimationFrame(animate);
+    if (issuePulse) motionPreference.addEventListener("change", syncAnimation);
     return () => {
       observer.disconnect();
       window.cancelAnimationFrame(frame);
+      motionPreference.removeEventListener("change", syncAnimation);
       if (renderCanvasRef.current === render) renderCanvasRef.current = null;
     };
   }, [
@@ -720,6 +740,7 @@ export function PcbEditor({
     measurement,
     issues,
     issueTargets,
+    issuePulse,
     simulation,
     viewMode,
     hiddenLayerIds,
@@ -730,6 +751,14 @@ export function PcbEditor({
     assistantOverlay,
     pending.length,
   ]);
+  useEffect(() => {
+    if (!issuePulse) return;
+    const timeout = window.setTimeout(
+      () => setIssuePulse(current => current === issuePulse ? null : current),
+      Math.max(0, ISSUE_PULSE_DURATION_MS - (performance.now() - issuePulse.startedAt)),
+    );
+    return () => window.clearTimeout(timeout);
+  }, [issuePulse]);
   useEffect(() => () => {
     if (previewFrameRef.current !== null) window.cancelAnimationFrame(previewFrameRef.current);
   }, []);
@@ -1312,6 +1341,7 @@ export function PcbEditor({
     setError(zoneDraft.id ? "Zone update queued; preview will verify the new fill." : "Zone queued; preview will verify the new fill.");
   }
   function selectInspectorComponent(id: string | null) {
+    if (id && issuePulse?.componentIds.has(id)) setIssuePulse(null);
     setSelectedBoardObject(null);
     setSelectedComponentId(id);
     setSelectedComponentIds(new Set(id ? [id] : []));
@@ -1446,6 +1476,11 @@ export function PcbEditor({
           : best;
       }, null);
       if (closest) {
+        if (issuePulse?.componentIds.has(closest.id)) {
+          selectInspectorComponent(closest.id);
+          setPreviewPoint(null);
+          return;
+        }
         setSelectedBoardObject(null);
         setPreviewPoint(null);
         const hit = envelope.board.components.find(c => c.id === closest.id)!;
@@ -2374,6 +2409,15 @@ export function PcbEditor({
     } catch { setError("Unable to clear the local draft. It remains intact."); }
     finally { setResolvingConflict(false); }
   }
+  function showIssuePulse(findings: readonly { severity: string; entity_ids?: readonly string[] }[]) {
+    const componentIds = issueComponentIds(issueTargets, findings);
+    if (!componentIds.size) return;
+    setViewMode("2d");
+    setTool("select");
+    componentDrag.current = null;
+    setPreviewPoint(null);
+    setIssuePulse({ componentIds, startedAt: performance.now() });
+  }
   async function validate() {
     try {
       if (!envelope) return;
@@ -2381,12 +2425,15 @@ export function PcbEditor({
         setError(`This draft exceeds the ${MAX_PREVIEW_OPERATIONS.toLocaleString()}-operation live-validation limit. Save it in batches to resume validation.`);
         return;
       }
+      const checkId = ++issueCheckRef.current;
+      setIssuePulse(null);
       const signature = pendingRef.current.map(operation => operation.operation_id).join(":");
       const violations = pendingRef.current.length
         ? (await clientApi.previewBoard(boardId, envelope.revision_id, pendingRef.current)).issues
         : await clientApi.validateBoard(boardId).then(async run => (await clientApi.validationRun(run.validation_run_id)).violations);
       if (pendingRef.current.map(operation => operation.operation_id).join(":") !== signature) return;
       setIssues(violations);
+      if (issueCheckRef.current === checkId) showIssuePulse(violations);
       revealInspectorSection("#pcb-inspector-validation");
       setValidationState(violations.length ? "issues" : "valid");
       setError(
@@ -2406,6 +2453,8 @@ export function PcbEditor({
     if (pending.length && !(await save())) return;
     const runId = simulationRunRef.current + 1;
     simulationRunRef.current = runId;
+    const checkId = ++issueCheckRef.current;
+    setIssuePulse(null);
     setSimulationState("running");
     revealInspectorSection("#pcb-inspector-dc");
     setSimulation(null);
@@ -2415,6 +2464,7 @@ export function PcbEditor({
       setSimulation(result);
       setSimulationState(result.status);
       const errors = result.diagnostics.filter((item) => item.severity === "error");
+      if (issueCheckRef.current === checkId) showIssuePulse(errors);
       setError(
         result.status === "completed"
           ? `DC operating point complete: ${result.nodes.length} nodes, ${result.branches.length} measured branches.`
