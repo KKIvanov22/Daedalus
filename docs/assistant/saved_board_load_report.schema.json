@@ -1,0 +1,197 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Saved board load evaluation report",
+  "description": "Closed report formats for authenticated 10k saved-board API and browser load evaluations.",
+  "oneOf": [
+    { "$ref": "#/$defs/api" },
+    { "$ref": "#/$defs/browser" }
+  ],
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "uuid": { "type": "string", "format": "uuid" },
+    "nonnegativeMs": { "type": "number", "minimum": 0 },
+    "apiMetric": {
+      "type": "object",
+      "properties": {
+        "status_code": { "type": "integer", "minimum": 100, "maximum": 599 },
+        "latency_ms": { "$ref": "#/$defs/nonnegativeMs" },
+        "response_bytes": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["status_code", "latency_ms", "response_bytes"],
+      "additionalProperties": false
+    },
+    "distribution": {
+      "type": "object",
+      "properties": {
+        "samples_ms": { "type": "array", "minItems": 1, "maxItems": 1000, "items": { "$ref": "#/$defs/nonnegativeMs" } },
+        "median_ms": { "$ref": "#/$defs/nonnegativeMs" },
+        "p95_ms": { "$ref": "#/$defs/nonnegativeMs" },
+        "max_ms": { "$ref": "#/$defs/nonnegativeMs" }
+      },
+      "required": ["samples_ms", "median_ms", "p95_ms", "max_ms"],
+      "additionalProperties": false
+    },
+    "api": {
+      "type": "object",
+      "properties": {
+        "schema": { "const": "assistant_saved_board_api_load/1" },
+        "generated_at": { "type": "string", "format": "date-time" },
+        "interpretation": { "type": "string", "minLength": 1 },
+        "manifest_sha256": { "$ref": "#/$defs/sha256" },
+        "dataset": {
+          "type": "object",
+          "properties": {
+            "components": { "const": 10000 },
+            "terminals_expected": { "const": 20000 },
+            "topology": { "enum": ["local_islands", "shared_return"] },
+            "seed": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+            "source_filename": { "type": "string", "minLength": 1 },
+            "source_bytes": { "type": "integer", "minimum": 1 },
+            "source_sha256": { "$ref": "#/$defs/sha256" }
+          },
+          "required": ["components", "terminals_expected", "topology", "seed", "source_filename", "source_bytes", "source_sha256"],
+          "additionalProperties": false
+        },
+        "scope": {
+          "type": "object",
+          "properties": {
+            "owner_user_id": { "$ref": "#/$defs/uuid" },
+            "owner_kind": { "enum": ["registered_evaluation_account", "existing_bearer"] },
+            "project_id": { "$ref": "#/$defs/uuid" },
+            "board_id": { "$ref": "#/$defs/uuid" },
+            "revision": { "type": "integer", "minimum": 1 },
+            "saved_component_count": { "const": 10000 },
+            "selected_reference": { "type": "string", "pattern": "^R[1-9][0-9]*$" },
+            "membership_target": { "enum": ["Shared_Return", "Input_0"] },
+            "membership_members": { "type": "integer", "minimum": 1, "maximum": 10000 },
+            "membership_pages": { "type": "integer", "minimum": 1, "maximum": 100 }
+          },
+          "required": ["owner_user_id", "owner_kind", "project_id", "board_id", "revision", "saved_component_count", "selected_reference", "membership_target", "membership_members", "membership_pages"],
+          "additionalProperties": false
+        },
+        "measurements": {
+          "type": "object",
+          "properties": {
+            "import": { "$ref": "#/$defs/apiMetric" },
+            "saved_board_workflow": {
+              "type": "object",
+              "properties": {
+                "sample_latency_ms": { "$ref": "#/$defs/nonnegativeMs" },
+                "from_import_request_through_complete_membership_paging": { "const": true }
+              },
+              "required": ["sample_latency_ms", "from_import_request_through_complete_membership_paging"],
+              "additionalProperties": false
+            },
+            "initial_owned_board_read": { "$ref": "#/$defs/apiMetric" },
+            "etag_conditional_reload": { "$ref": "#/$defs/apiMetric" },
+            "editor_board_load": { "$ref": "#/$defs/apiMetric" },
+            "L0_context": { "$ref": "#/$defs/apiMetric" },
+            "selected_L1_context": { "$ref": "#/$defs/apiMetric" },
+            "overview_tool": { "$ref": "#/$defs/apiMetric" },
+            "membership_page_latency": { "$ref": "#/$defs/distribution" },
+            "api_container_memory": {
+              "type": "object",
+              "properties": {
+                "container": { "type": "string", "minLength": 1 },
+                "image_id": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" },
+                "projection_cache_mib": { "type": "integer", "minimum": 0, "maximum": 4096 },
+                "sample_count": { "type": "integer", "minimum": 1 },
+                "samples_bytes": { "type": "array", "minItems": 1, "items": { "type": "integer", "minimum": 1 } },
+                "peak_bytes": { "type": "integer", "minimum": 1 }
+              },
+              "required": ["container", "image_id", "projection_cache_mib", "sample_count", "samples_bytes", "peak_bytes"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["import", "saved_board_workflow", "initial_owned_board_read", "etag_conditional_reload", "editor_board_load", "L0_context", "selected_L1_context", "overview_tool", "membership_page_latency", "api_container_memory"],
+          "additionalProperties": false
+        },
+        "correctness": {
+          "type": "object",
+          "properties": {
+            "saved_count": { "const": true },
+            "saved_terminal_count": { "const": true },
+            "etag_empty_304": { "const": true },
+            "editor_snapshot_matches": { "const": true },
+            "context_revision_and_selection": { "const": true },
+            "exact_membership_once": { "const": true },
+            "membership_pages": { "const": true },
+            "browser_ui_exercised": { "const": false },
+            "routing_claimed": { "const": false }
+          },
+          "required": ["saved_count", "saved_terminal_count", "etag_empty_304", "editor_snapshot_matches", "context_revision_and_selection", "exact_membership_once", "membership_pages", "browser_ui_exercised", "routing_claimed"],
+          "additionalProperties": false
+        },
+        "provider_calls": { "const": 0 },
+        "solver_calls": { "const": 0 },
+        "cleanup": {
+          "type": "object",
+          "properties": {
+            "project_retained": { "type": "boolean" },
+            "project_deleted": { "type": "boolean" },
+            "registered_evaluation_account_retained": { "type": "boolean" }
+          },
+          "required": ["project_retained", "project_deleted", "registered_evaluation_account_retained"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["schema", "generated_at", "interpretation", "manifest_sha256", "dataset", "scope", "measurements", "correctness", "provider_calls", "solver_calls", "cleanup"],
+      "additionalProperties": false
+    },
+    "browser": {
+      "type": "object",
+      "properties": {
+        "schema": { "const": "assistant_saved_board_browser_load/1" },
+        "generated_at": { "type": "string", "format": "date-time" },
+        "interpretation": { "type": "string", "minLength": 1 },
+        "fixture": {
+          "type": "object",
+          "properties": {
+            "components": { "const": 10000 },
+            "terminals": { "const": 20000 },
+            "topology": { "const": "shared_return" },
+            "seed": { "const": 809 },
+            "source_bytes": { "type": "integer", "minimum": 1 },
+            "source_sha256": { "$ref": "#/$defs/sha256" }
+          },
+          "required": ["components", "terminals", "topology", "seed", "source_bytes", "source_sha256"],
+          "additionalProperties": false
+        },
+        "browser": {
+          "type": "object",
+          "properties": {
+            "origin": { "type": "string", "format": "uri" },
+            "engine": { "type": "string", "minLength": 1 },
+            "actual_ui_import_and_editor_reload": { "const": true },
+            "board_id": { "$ref": "#/$defs/uuid" },
+            "components": { "const": 10000 },
+            "terminals": { "const": 20000 },
+            "component_definitions": { "const": 1 },
+            "footprint_definitions": { "const": 1 },
+            "board_response_bytes": { "type": "integer", "minimum": 1 },
+            "import_to_editor_ready_ms": { "$ref": "#/$defs/nonnegativeMs" },
+            "reload_to_editor_ready_latency": { "$ref": "#/$defs/distribution" },
+            "board_api_read_ms": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/nonnegativeMs" } },
+            "axe_violations": { "const": 0 }
+          },
+          "required": ["origin", "engine", "actual_ui_import_and_editor_reload", "board_id", "components", "terminals", "component_definitions", "footprint_definitions", "board_response_bytes", "import_to_editor_ready_ms", "reload_to_editor_ready_latency", "board_api_read_ms", "axe_violations"],
+          "additionalProperties": false
+        },
+        "provider_calls": { "const": 0 },
+        "solver_calls": { "const": 0 },
+        "cleanup": {
+          "type": "object",
+          "properties": {
+            "project_deleted": { "const": true },
+            "session_logged_out": { "const": true },
+            "registered_evaluation_account_retained": { "const": true }
+          },
+          "required": ["project_deleted", "session_logged_out", "registered_evaluation_account_retained"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["schema", "generated_at", "interpretation", "fixture", "browser", "provider_calls", "solver_calls", "cleanup"],
+      "additionalProperties": false
+    }
+  }
+}

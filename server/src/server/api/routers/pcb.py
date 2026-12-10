@@ -112,10 +112,12 @@ def list_boards(project_id: uuid.UUID, current_user: CurrentUser, db: DbSession)
 @router.get("/boards/{board_id}")
 def get_board(board_id: uuid.UUID, request: Request, current_user: CurrentUser, db: DbSession):
     service = PcbService(db); board = service.board_for_owner(board_id, current_user.user_id)
-    revision = service.revision_for_board(board) if board else None
-    if revision is None: raise HTTPException(status.HTTP_404_NOT_FOUND, "Board not found")
-    etag = f'"{revision.revision_id}"'
+    revision_id = service.current_revision_id_for_board(board) if board else None
+    if revision_id is None: raise HTTPException(status.HTTP_404_NOT_FOUND, "Board not found")
+    etag = f'"{revision_id}"'
     if request.headers.get("if-none-match") == etag: return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers={"ETag": etag, "Cache-Control": "private, max-age=0, must-revalidate"})
+    revision = service.revision_by_id_for_board(board, revision_id)
+    if revision is None: raise HTTPException(status.HTTP_404_NOT_FOUND, "Board not found")
     from fastapi.responses import JSONResponse
     try: connectivity = connectivity_payload(from_payload(revision.canonical_payload))
     except CanonicalPayloadError as error: raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "Stored board revision is invalid") from error

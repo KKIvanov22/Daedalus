@@ -3,7 +3,7 @@ from shapely.geometry import Point
 from server.domain.geometry import Point2D
 from server.domain.pad_geometry import terminal_shapes
 
-from server.domain.validation import validate_board
+from server.domain.validation import StructuralRule, validate_board
 from server.domain.serialization import from_payload, to_payload
 from server.importers.kicad import KicadImportError, _parse, import_kicad_pcb
 
@@ -56,6 +56,36 @@ class KicadImporterTests(unittest.TestCase):
         self.assertEqual(dict((item.name, item.status) for item in report.features)["complex_graphics"], "unsupported")
         self.assertFalse(any(item.message_code == "malformed_outline" for item in validate_board(board).violations))
 
+    def test_identical_embedded_footprints_share_immutable_definitions(self):
+        original_first = PCB[PCB.index(b"(footprint"):PCB.index(b"\n (segment")]
+        first = original_first
+        first = first.replace(b'(property "Reference" "R1")', b'(property "Reference" "R1" (at 5 4 0) (layer "F.SilkS"))')
+        first = first.replace(b'(pad "1"', b'(property "Value" "10k" (at 5 6 0) (layer "F.Fab"))\n  (pad "1"')
+        second = first.replace(b"(at 5 5)", b"(at 7 5)").replace(b"(at 5 4 0)", b"(at 7 4 0)").replace(b"(at 5 6 0)", b"(at 7 6 0)").replace(b'"R1"', b'"R2"')
+        source = PCB.replace(original_first, first).replace(b"\n (segment", b"\n " + second + b"\n (segment")
+        board, _ = import_kicad_pcb(source)
+
+        self.assertEqual(len(board.components), 2)
+        self.assertEqual(len(board.component_definitions), 1)
+        self.assertEqual(len(board.footprint_definitions), 1)
+        self.assertEqual(len({item.id for item in board.components}), 2)
+        self.assertEqual(len({item.id for item in board.terminals}), 4)
+        self.assertEqual({item.definition_id for item in board.components}, {board.component_definitions[0].id})
+        self.assertEqual({item.footprint_id for item in board.components}, {board.footprint_definitions[0].id})
+        self.assertEqual(len({item.pin_id for item in board.terminals}), 2)
+        self.assertEqual(len({item.pad_id for item in board.terminals}), 2)
+        self.assertEqual(sum(len(net.terminal_ids) for net in board.nets), 4)
+        reference = next(item for item in board.footprint_definitions[0].graphics if item.text == "${REFERENCE}")
+        value = next(item for item in board.footprint_definitions[0].graphics if item.text == "${VALUE}")
+        self.assertEqual(reference.points, (Point2D(0, -1_000_000),))
+        self.assertEqual(value.points, (Point2D(0, 1_000_000),))
+        self.assertEqual(StructuralRule().evaluate(board), [])
+
+        restored = from_payload(to_payload(board))
+        self.assertEqual(len(restored.component_definitions), 1)
+        self.assertEqual(len(restored.footprint_definitions), 1)
+        self.assertEqual(len({item.id for item in restored.terminals}), 4)
+
     def test_rejects_non_kicad_and_unbounded_outline(self):
         with self.assertRaises(KicadImportError): import_kicad_pcb(b"(not-kicad)")
 
@@ -73,6 +103,15 @@ class KicadImporterTests(unittest.TestCase):
         self.assertEqual(board.components[0].rotation_degrees, 270)
         self.assertEqual(board.terminals[0].position.x, 5_000_000)
         self.assertEqual(board.terminals[0].position.y, 6_000_000)
+
+    def test_board_absolute_property_positions_become_rotation_aware_local_geometry(self):
+        for side, expected_x in (("F.Cu", 1_000_000), ("B.Cu", -1_000_000)):
+            with self.subTest(side=side):
+                source = PCB.replace(b'(at 5 5)', b'(at 5 5 90) (layer "' + side.encode() + b'")')
+                source = source.replace(b'(property "Reference" "R1")', b'(property "Reference" "R1" (at 5 4 90) (layer "F.SilkS"))')
+                board, _ = import_kicad_pcb(source)
+                reference = next(item for item in board.footprint_definitions[0].graphics if item.text == "${REFERENCE}")
+                self.assertEqual(reference.points, (Point2D(expected_x, 0),))
 
     def test_embedded_packages_preserve_drills_shapes_graphics_duplicate_pins_and_value(self):
         source = PCB.replace(b'(property "Reference" "R1")', b'''(property "Reference" "R1") (property "Value" "47k") (property "Manufacturer" "Fixture")

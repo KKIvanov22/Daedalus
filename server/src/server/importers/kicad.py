@@ -58,6 +58,15 @@ def _footprint_position(local: Point2D, origin: Point2D, rotation_degrees: int, 
     return Point2D(origin.x + round(x * cos(angle) - local.y * sin(angle)), origin.y + round(x * sin(angle) + local.y * cos(angle)))
 
 
+def _footprint_local_position(board_point: Point2D, origin: Point2D, rotation_degrees: int, side: str) -> Point2D:
+    """Convert KiCad's board-absolute property coordinates to canonical local coordinates."""
+    dx, dy = board_point.x - origin.x, board_point.y - origin.y
+    angle = radians(rotation_degrees)
+    x = round(dx * cos(angle) + dy * sin(angle))
+    y = round(-dx * sin(angle) + dy * cos(angle))
+    return Point2D(-x if side == "bottom" else x, y)
+
+
 def _layer_kind(name: str, kind: str) -> LayerKind:
     if name == "Edge.Cuts": return LayerKind.EDGE
     if "Cu" in name: return LayerKind.COPPER_PLANE if kind == "power" else LayerKind.COPPER_SIGNAL
@@ -367,6 +376,9 @@ def _outline(tree: list[object]) -> tuple[Polygon, list[Polygon], int]:
 def _footprints(tree: list[object], namespace: uuid.UUID, layers: dict[str, uuid.UUID], nets: dict[str, Net]) -> tuple[list[ComponentInstance], list[ComponentDefinition], list[FootprintDefinition], list[PadTerminal], tuple[str, ...]]:
     components: list[ComponentInstance] = []; definitions: list[ComponentDefinition] = []; footprints: list[FootprintDefinition] = []; terminals: list[PadTerminal] = []
     warnings: list[str] = []
+    signature_id = uuid.UUID(int=0)
+    component_by_signature: dict[ComponentDefinition, ComponentDefinition] = {}
+    footprint_by_signature: dict[FootprintDefinition, FootprintDefinition] = {}
     # KiCad called footprint instances ``module`` through v5.  They are not
     # obsolete design data: normalize both spellings through one path.
     footprint_nodes = _entries(tree, "footprint") + _entries(tree, "module")
@@ -380,7 +392,7 @@ def _footprints(tree: list[object], namespace: uuid.UUID, layers: dict[str, uuid
             reference = next((str(text[2]) for text in _entries(item, "fp_text") if len(text) > 2 and text[1] == "reference"), f"REF{index + 1}")
         component_id, definition_id, footprint_id = _id(namespace, "component", str(index)), _id(namespace, "definition", str(index)), _id(namespace, "footprint", str(index))
         try:
-            parsed = footprint_from_tree(item, footprint_id, layers, strict=False)
+            parsed = footprint_from_tree(item, footprint_id, layers, strict=False, board_instance=True)
         except (ValueError, IndexError, TypeError, OverflowError) as error:
             raise KicadImportError(f"{reference}: invalid embedded footprint: {error}") from error
 
@@ -401,13 +413,20 @@ def _footprints(tree: list[object], namespace: uuid.UUID, layers: dict[str, uuid
             return tuple(copper_ids[-1] if layer == copper_ids[0] else copper_ids[0] if layer == copper_ids[-1] else layer for layer in ids)
         pads = tuple(replace(pad, local_position=local_point(pad.local_position), rotation_degrees=local_angle(pad.rotation_degrees),
                              copper_layer_ids=local_layers(pad.copper_layer_ids), custom_outline=tuple(local_point(point) for point in pad.custom_outline)) for pad in parsed.footprint.pads)
-        graphics = tuple(replace(graphic, points=tuple(local_point(point) for point in graphic.points),
-                                 rotation_degrees=local_angle(graphic.rotation_degrees) if graphic.kind == FootprintGraphicKind.TEXT else graphic.rotation_degrees) for graphic in parsed.footprint.graphics)
+        property_graphic_indices = set(parsed.board_property_graphic_indices)
+        graphics = tuple(replace(graphic,
+                                 points=tuple(point if graphic_index in property_graphic_indices else local_point(point) for point in graphic.points),
+                                 rotation_degrees=local_angle(graphic.rotation_degrees) if graphic.kind == FootprintGraphicKind.TEXT else graphic.rotation_degrees)
+                         for graphic_index, graphic in enumerate(parsed.footprint.graphics))
+        graphics = tuple(replace(graphic, points=(_footprint_local_position(graphic.points[0], position, rotation, side),))
+                         if graphic_index in property_graphic_indices and graphic.points else graphic
+                         for graphic_index, graphic in enumerate(graphics))
         models, model_warnings = resolve_models(parsed.model_references)
         footprint = replace(parsed.footprint, pads=pads, graphics=graphics, models=models,
                             courtyard=Polygon(tuple(local_point(point) for point in parsed.footprint.courtyard.vertices)) if parsed.footprint.courtyard else None)
         warnings.extend(f"{reference}: {warning}" for warning in (*parsed.warnings, *model_warnings))
         pins: dict[str, PinDefinition] = {}
+        component_terminals: list[PadTerminal] = []
         for pad_index, (pad, raw_pad) in enumerate(zip(pads, _entries(item, "pad"), strict=True)):
             if not pad.copper_layer_ids:
                 continue
@@ -419,13 +438,32 @@ def _footprints(tree: list[object], namespace: uuid.UUID, layers: dict[str, uuid
             if net_number != "0" and net is None:
                 raise KicadImportError(f"{reference}: pad references an unknown net")
             # KiCad net 0 means unassigned copper, not a shared empty-name net.
-            terminals.append(PadTerminal(_id(namespace, "terminal", str(index), str(pad_index)), component_id, pin.id, pad.id,
+            component_terminals.append(PadTerminal(_id(namespace, "terminal", str(index), str(pad_index)), component_id, pin.id, pad.id,
                 net.id if net_number != "0" and net else None, _footprint_position(pad.local_position, position, rotation, side),
                 local_layers(pad.copper_layer_ids), max(pad.size_x_nm, pad.size_y_nm) // 2))
         properties = {str(prop[1]): str(prop[2]) for prop in _entries(item, "property") if len(prop) > 2}
         value = properties.pop("Value", next((str(text[2]) for text in _entries(item, "fp_text") if len(text) > 2 and text[1] == "value"), ""))
         properties.pop("Reference", None)
-        definitions.append(ComponentDefinition(definition_id, name, tuple(pins.values())))
-        footprints.append(footprint)
-        components.append(ComponentInstance(component_id, definition_id, footprint_id, reference, position, rotation, side, value=value, properties=properties))
+        candidate_definition = ComponentDefinition(definition_id, name, tuple(pins.values()))
+        definition_signature = replace(candidate_definition, id=signature_id,
+                                        pins=tuple(replace(pin, id=signature_id) for pin in candidate_definition.pins))
+        definition = component_by_signature.get(definition_signature)
+        if definition is None:
+            definition = candidate_definition
+            component_by_signature[definition_signature] = definition
+            definitions.append(definition)
+        pin_ids = {candidate.id: shared.id for candidate, shared in zip(candidate_definition.pins, definition.pins, strict=True)}
+
+        footprint_signature = replace(footprint, id=signature_id,
+                                      pads=tuple(replace(pad, id=signature_id) for pad in footprint.pads))
+        shared_footprint = footprint_by_signature.get(footprint_signature)
+        if shared_footprint is None:
+            shared_footprint = footprint
+            footprint_by_signature[footprint_signature] = shared_footprint
+            footprints.append(shared_footprint)
+        pad_ids = {candidate.id: shared.id for candidate, shared in zip(footprint.pads, shared_footprint.pads, strict=True)}
+
+        terminals.extend(replace(terminal, pin_id=pin_ids[terminal.pin_id], pad_id=pad_ids[terminal.pad_id])
+                         for terminal in component_terminals)
+        components.append(ComponentInstance(component_id, definition.id, shared_footprint.id, reference, position, rotation, side, value=value, properties=properties))
     return components, definitions, footprints, terminals, tuple(warnings)

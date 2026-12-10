@@ -35,6 +35,7 @@ class ParsedFootprint:
     footprint: FootprintDefinition
     model_references: tuple[ModelReference, ...]
     warnings: tuple[str, ...]
+    board_property_graphic_indices: tuple[int, ...] = ()
 
 
 def _point(node: list[object] | None) -> Point2D:
@@ -79,7 +80,7 @@ def parse_footprint(source: bytes, namespace: uuid.UUID, copper_layers: dict[str
         raise KicadImportError(f"Invalid footprint: {error}") from error
 
 
-def footprint_from_tree(tree: list[object], namespace: uuid.UUID, copper_layers: dict[str, uuid.UUID], *, strict: bool = True) -> ParsedFootprint:
+def footprint_from_tree(tree: list[object], namespace: uuid.UUID, copper_layers: dict[str, uuid.UUID], *, strict: bool = True, board_instance: bool = False) -> ParsedFootprint:
     if len(tree) < 2 or tree[0] not in {"footprint", "module"}:
         raise KicadImportError("Expected a KiCad footprint")
     warnings: list[str] = []
@@ -152,6 +153,7 @@ def footprint_from_tree(tree: list[object], namespace: uuid.UUID, copper_layers:
                                   to_nm(str(mask[1])) if mask else None, any("Paste" in str(layer) for layer in layer_node), ratio, custom_outline))
 
     graphics: list[FootprintGraphic] = []
+    board_property_graphic_indices: list[int] = []
     graphic_nodes = [node for node in tree[2:] if isinstance(node, list) and node and (str(node[0]).startswith("fp_") or node[0] == "property")]
     if len(graphic_nodes) > MAX_GRAPHICS:
         raise KicadImportError("Footprint has too many graphics")
@@ -204,6 +206,8 @@ def footprint_from_tree(tree: list[object], namespace: uuid.UUID, copper_layers:
             text = "${REFERENCE}" if str(node[1]).lower() == "reference" else "${VALUE}" if str(node[1]).lower() == "value" else str(node[2])
             graphics.append(FootprintGraphic(FootprintGraphicKind.TEXT, layer, (_point(at),), width_nm, text=text,
                                              rotation_degrees=_angle(at), text_size_nm=to_nm(str(size[1])) if size else 1_000_000, hidden=hidden))
+            if board_instance and kind == "property":
+                board_property_graphic_indices.append(len(graphics) - 1)
         else:
             unsupported(f"Unsupported footprint graphic: {kind}")
     if len(graphics) > MAX_GRAPHICS:
@@ -230,4 +234,4 @@ def footprint_from_tree(tree: list[object], namespace: uuid.UUID, copper_layers:
         models.append(ModelReference(str(node[1]), _vector(node, "offset", (0.0, 0.0, 0.0)), _vector(node, "rotate", (0.0, 0.0, 0.0)), scale, _one(node, "hide") == ["hide", "yes"]))
     if len(models) > 32:
         raise KicadImportError("Too many footprint model references")
-    return ParsedFootprint(FootprintDefinition(namespace, str(tree[1]), tuple(pads), courtyard=courtyard, graphics=tuple(graphics), source_type="kicad"), tuple(models), tuple(warnings))
+    return ParsedFootprint(FootprintDefinition(namespace, str(tree[1]), tuple(pads), courtyard=courtyard, graphics=tuple(graphics), source_type="kicad"), tuple(models), tuple(warnings), tuple(board_property_graphic_indices))

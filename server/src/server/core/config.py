@@ -34,6 +34,7 @@ class Settings:
     project_file_complete_rate_limit: int
     project_file_download_rate_limit: int
     project_file_delete_rate_limit: int
+    assistant_projection_cache_mib: int
     admin_enabled: bool
     admin_username: str | None
     admin_password_hash: str | None
@@ -62,6 +63,9 @@ class Settings:
         self.assistant_max_total_tokens = int(os.environ.get("ASSISTANT_MAX_TOTAL_TOKENS", "40000"))
         self.assistant_max_context_bytes = int(os.environ.get("ASSISTANT_MAX_CONTEXT_BYTES", "100000"))
         self.assistant_max_tool_bytes = int(os.environ.get("ASSISTANT_MAX_TOOL_BYTES", "32000"))
+        self.assistant_projection_cache_mib = int(os.environ.get("ASSISTANT_PROJECTION_CACHE_MIB", "128"))
+        if not 0 <= self.assistant_projection_cache_mib <= 4096:
+            raise RuntimeError("ASSISTANT_PROJECTION_CACHE_MIB must be between 0 and 4096")
         if not 0 <= self.assistant_max_analysis_jobs <= 20:
             raise ValueError("ASSISTANT_MAX_ANALYSIS_JOBS must be between 0 and 20")
         self.assistant_turn_seconds = int(os.environ.get("ASSISTANT_TURN_SECONDS", "120"))

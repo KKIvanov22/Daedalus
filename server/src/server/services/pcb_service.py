@@ -291,6 +291,25 @@ class PcbService:
     def revision_for_board(self, board: PcbBoard) -> PcbBoardRevision | None:
         return self.db.scalar(select(PcbBoardRevision).where(PcbBoardRevision.board_id == board.board_id, PcbBoardRevision.revision == board.current_revision))
 
+    def current_revision_id_for_board(self, board: PcbBoard) -> uuid.UUID | None:
+        return self.db.scalar(select(PcbBoardRevision.revision_id).where(
+            PcbBoardRevision.board_id == board.board_id,
+            PcbBoardRevision.revision == board.current_revision,
+        ))
+
+    def current_revision_metadata_for_board(self, board: PcbBoard) -> tuple[uuid.UUID, int] | None:
+        row = self.db.execute(select(PcbBoardRevision.revision_id, PcbBoardRevision.revision).where(
+            PcbBoardRevision.board_id == board.board_id,
+            PcbBoardRevision.revision == board.current_revision,
+        )).one_or_none()
+        return (row.revision_id, row.revision) if row is not None else None
+
+    def revision_by_id_for_board(self, board: PcbBoard, revision_id: uuid.UUID) -> PcbBoardRevision | None:
+        return self.db.scalar(select(PcbBoardRevision).where(
+            PcbBoardRevision.board_id == board.board_id,
+            PcbBoardRevision.revision_id == revision_id,
+        ))
+
     def revisions_for_board(self, board: PcbBoard) -> list[PcbBoardRevision]:
         return list(self.db.scalars(select(PcbBoardRevision).where(PcbBoardRevision.board_id == board.board_id).order_by(PcbBoardRevision.revision.desc())))
 

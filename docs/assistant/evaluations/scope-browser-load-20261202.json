@@ -1,0 +1,53 @@
+{
+  "schema": "assistant_saved_board_browser_load/1",
+  "generated_at": "2026-12-02T13:15:16.856351+00:00",
+  "interpretation": "One authenticated production-client browser run against a saved synthetic 10k-component board. This is not a representative end-user population or a real engineering design.",
+  "fixture": {
+    "components": 10000,
+    "terminals": 20000,
+    "topology": "shared_return",
+    "seed": 809,
+    "source_bytes": 5240947,
+    "source_sha256": "bef7ad7cdf9372c97dcd0dfacd02a82ef743cc23dee5b4670f6328a46983df80"
+  },
+  "browser": {
+    "origin": "http://127.0.0.1:3000",
+    "engine": "Playwright Chromium using the configured Chrome channel",
+    "actual_ui_import_and_editor_reload": true,
+    "board_id": "ed9c1a51-7368-48b9-94b9-ebe5f15ac5cf",
+    "components": 10000,
+    "terminals": 20000,
+    "component_definitions": 1,
+    "footprint_definitions": 1,
+    "board_response_bytes": 12578940,
+    "import_to_editor_ready_ms": 64499,
+    "reload_to_editor_ready_latency": {
+      "samples_ms": [
+        11894,
+        16036,
+        9986,
+        12608,
+        11026
+      ],
+      "median_ms": 11894,
+      "p95_ms": 16036,
+      "max_ms": 16036
+    },
+    "board_api_read_ms": [
+      8174,
+      9122,
+      13484,
+      7727,
+      10188,
+      8658
+    ],
+    "axe_violations": 0
+  },
+  "provider_calls": 0,
+  "solver_calls": 0,
+  "cleanup": {
+    "project_deleted": true,
+    "session_logged_out": true,
+    "registered_evaluation_account_retained": true
+  }
+}

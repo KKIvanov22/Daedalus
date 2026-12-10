@@ -15,6 +15,7 @@ from pydantic import Field, field_validator
 from server.api.dependencies import CurrentUser, DbSession, RateLimiterDependency
 from server.assistant.context import BoardProjection
 from server.assistant.dcp import DcpModel, Rect, Revision, packet
+from server.assistant.projection_cache import RevisionProjectionCache
 from server.assistant.reads import CursorCodec, ReadRequest, ReadTools
 from server.core.config import settings
 from server.domain.serialization import from_payload
@@ -35,6 +36,7 @@ from server.assistant.conversation_retention import RetentionStore
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
 retention_policy = RetentionSettings.from_environment()
+projection_cache = RevisionProjectionCache(settings.assistant_projection_cache_mib * 1024 * 1024)
 
 
 class ContextRequest(DcpModel):
@@ -57,13 +59,23 @@ def read_limit(current_user, limiter):
 def authorized_snapshot(board_id, current_user, db, limiter, expected_rev):
     service = PcbService(db)
     board = service.board_for_owner(board_id, current_user.user_id)
-    revision = service.revision_for_board(board) if board else None
-    if revision is None:
+    metadata = service.current_revision_metadata_for_board(board) if board else None
+    if metadata is None:
         raise HTTPException(404, "Board not found")
+    revision_id, revision_number = metadata
     read_limit(current_user, limiter)
-    if revision.revision != expected_rev:
-        raise HTTPException(409, {"code": "stale_revision", "current_rev": revision.revision})
-    return BoardProjection(from_payload(revision.canonical_payload))
+    if revision_number != expected_rev:
+        raise HTTPException(409, {"code": "stale_revision", "current_rev": revision_number})
+
+    def build_projection():
+        revision = service.revision_by_id_for_board(board, revision_id)
+        if revision is None:
+            raise HTTPException(404, "Board revision no longer exists")
+        projection = BoardProjection(from_payload(revision.canonical_payload))
+        canonical_bytes = len(json.dumps(revision.canonical_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+        return projection, canonical_bytes * 8
+
+    return projection_cache.get_or_build(board.board_id, revision_id, build_projection)
 
 
 @router.post("/boards/{board_id}/context")
@@ -79,10 +91,10 @@ def get_context(board_id: uuid.UUID, body: ContextRequest, current_user: Current
 @router.post("/boards/{board_id}/tools")
 def read_tool(board_id: uuid.UUID, body: ReadRequest, current_user: CurrentUser, db: DbSession, limiter: RateLimiterDependency):
     projection = authorized_snapshot(board_id, current_user, db, limiter, body.expected_rev)
-    revision = db.scalar(select(PcbBoardRevision).where(PcbBoardRevision.board_id == board_id, PcbBoardRevision.revision == body.expected_rev))
-    if revision is None:
+    revision_id = db.scalar(select(PcbBoardRevision.revision_id).where(PcbBoardRevision.board_id == board_id, PcbBoardRevision.revision == body.expected_rev))
+    if revision_id is None:
         raise HTTPException(404, "Board revision no longer exists")
-    return packet(ReadTools(projection, CursorCodec(settings.jwt_secret_key), scenario_snapshot(db, revision.revision_id),
+    return packet(ReadTools(projection, CursorCodec(settings.jwt_secret_key), scenario_snapshot(db, revision_id),
         owner_user_id=current_user.user_id,max_bytes=settings.assistant_max_tool_bytes).execute(body))
 
 

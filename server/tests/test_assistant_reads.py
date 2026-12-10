@@ -3,12 +3,16 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+from time import sleep
 
 from fastapi import HTTPException
 
 from server.api.routers.assistant import authorized_snapshot
 from server.assistant.context import BoardProjection
 from server.assistant.dcp import envelope_adapter, packet
+from server.assistant.projection_cache import RevisionProjectionCache
 from server.assistant.reads import CursorCodec, ReadRequest, ReadTools
 from server.domain.board import Layer, LayerKind, Trace, Via, ViaType, Zone
 from server.domain.geometry import LineSegment, Point2D, Polygon
@@ -106,10 +110,12 @@ class AssistantReadTests(unittest.TestCase):
         limiter = Mock()
         with patch("server.api.routers.assistant.PcbService") as service:
             service.return_value.board_for_owner.return_value = None
-            with self.assertRaises(HTTPException) as error:
-                authorized_snapshot(uuid.uuid4(), SimpleNamespace(user_id=uuid.uuid4()), Mock(), limiter, 1)
+            with patch("server.api.routers.assistant.projection_cache.get_or_build") as get_or_build:
+                with self.assertRaises(HTTPException) as error:
+                    authorized_snapshot(uuid.uuid4(), SimpleNamespace(user_id=uuid.uuid4()), Mock(), limiter, 1)
             self.assertEqual(error.exception.status_code, 404)
             limiter.check.assert_not_called()
+            get_or_build.assert_not_called()
 
     def test_geometry_uses_actual_zone_fill_not_outline_area(self):
         front = Layer(uuid.uuid4(), 0, "F.Cu", LayerKind.COPPER_SIGNAL)
@@ -129,7 +135,7 @@ class AssistantReadTests(unittest.TestCase):
         limiter = Mock()
         with patch("server.api.routers.assistant.PcbService") as service:
             service.return_value.board_for_owner.return_value = object()
-            service.return_value.revision_for_board.return_value = SimpleNamespace(revision=2, canonical_payload=to_payload(self.board))
+            service.return_value.current_revision_metadata_for_board.return_value = (uuid.uuid4(), 2)
             with self.assertRaises(HTTPException) as error:
                 authorized_snapshot(self.board.id, SimpleNamespace(user_id=uuid.uuid4()), Mock(), limiter, 1)
             self.assertEqual(error.exception.status_code, 409)
@@ -138,3 +144,42 @@ class AssistantReadTests(unittest.TestCase):
                 authorized_snapshot(self.board.id, SimpleNamespace(user_id=uuid.uuid4()), Mock(), limiter, 2)
             self.assertEqual(error.exception.status_code, 429)
             self.assertEqual(error.exception.headers["Retry-After"], "9")
+
+    def test_revision_projection_cache_reuses_and_replaces_board_snapshots(self):
+        cache = RevisionProjectionCache(100)
+        board_id, first_revision, second_revision = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+        calls = []
+
+        def loader(size):
+            def build():
+                calls.append(size)
+                return BoardProjection(self.board), size
+            return build
+
+        first = cache.get_or_build(board_id, first_revision, loader(60))
+        self.assertIs(cache.get_or_build(board_id, first_revision, loader(60)), first)
+        self.assertEqual(calls, [60])
+        second = cache.get_or_build(board_id, second_revision, loader(60))
+        self.assertIsNot(second, first)
+        self.assertEqual(cache.entries, 1)
+        self.assertEqual(cache.estimated_bytes, 60)
+
+    def test_revision_projection_cache_coalesces_concurrent_cold_reads(self):
+        cache = RevisionProjectionCache(100)
+        board_id, revision_id = uuid.uuid4(), uuid.uuid4()
+        started = Event()
+        calls = []
+
+        def build():
+            calls.append(1)
+            started.set()
+            sleep(0.02)
+            return BoardProjection(self.board), 60
+
+        with ThreadPoolExecutor(max_workers=8) as workers:
+            futures = [workers.submit(cache.get_or_build, board_id, revision_id, build) for _ in range(8)]
+            self.assertTrue(started.wait(timeout=2))
+            projections = [future.result(timeout=2) for future in futures]
+
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(all(item is projections[0] for item in projections))

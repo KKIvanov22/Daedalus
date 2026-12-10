@@ -4,7 +4,9 @@ from __future__ import annotations
 import re
 from typing import Iterator
 
-MAX_NODES = 250_000
+# A 10k-component, two-pad KiCad board is already close to one million S-expression
+# tokens. Keep a finite parser budget, but allow ordinary board-scale designs.
+MAX_NODES = 2_000_000
 MAX_DEPTH = 200
 _TOKEN = re.compile(r'\s*(?:;[^\r\n]*|("(?:\\.|[^"\\])*")|([^\s()"]+)|(\()|(\)))')
 
