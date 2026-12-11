@@ -3,7 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { BoardEnvelope } from "../lib/contracts";
 
-test("operating scenario form persists explicit inputs and exposes real thermal evidence", async ({ page }) => {
+test("operating scenario recovers an exact save across reload and exposes real thermal evidence", async ({ page }) => {
   test.setTimeout(120_000);
   page.setDefaultTimeout(15_000);
   const origin = new URL(test.info().project.use.baseURL as string).origin;
@@ -45,12 +45,29 @@ test("operating scenario form persists explicit inputs and exposes real thermal 
   await dialog.getByRole("button", { name: "Add operating point", exact: true }).click();
   await dialog.getByText("Review input values", { exact: true }).click();
   await expect(dialog.locator("pre")).toContainText('"current_a": 0.2');
-  const posted = page.waitForResponse(response => response.url().endsWith("/scenarios") && response.request().method() === "POST");
+  let admittedScenarioId = "";
+  await page.route(`**/api/assistant/boards/${board.board_id}/scenarios`, async route => {
+    const response = await route.fetch();
+    expect(response.status()).toBe(201);
+    admittedScenarioId = (await response.json()).scenario_id;
+    await route.abort("failed");
+  }, { times: 1 });
   await dialog.getByRole("button", { name: "Save immutable scenario", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  expect(admittedScenarioId).toBeTruthy();
+  await page.reload();
+  await page.getByRole("tab", { name: "Assistant", exact: true }).click();
+  await page.getByRole("button", { name: "Operating scenarios", exact: true }).click();
+  await expect(dialog.getByRole("button", { name: "Retry saved scenario", exact: true })).toBeVisible();
+  await dialog.getByText("Review exact saved request inputs", { exact: true }).click();
+  await expect(dialog.locator("pre")).toContainText('"current_a": 0.2');
+  const posted = page.waitForResponse(response => response.url().endsWith("/scenarios") && response.request().method() === "POST");
+  await dialog.getByRole("button", { name: "Retry saved scenario", exact: true }).click();
   const response = await posted;
   expect(response.status()).toBe(201);
   const scenario = await response.json();
-  await expect(dialog.getByRole("status").filter({ hasText: "Saved “Specified load test”" })).toBeVisible();
+  expect(scenario.scenario_id).toBe(admittedScenarioId);
+  await expect(dialog.getByRole("status").filter({ hasText: "Recovered “Specified load test”" })).toBeVisible();
   const calculation = await page.request.post(`/api/assistant/boards/${board.board_id}/tools`, { headers, data: { expected_rev: savedBoard.revision, tool: "analyze_thermal", scenario_id: scenario.scenario_id, anchors: [uid] } });
   expect(calculation.status()).toBe(200);
   const result = (await calculation.json()).data.results[0];

@@ -26,7 +26,7 @@ export function AnalysisEntityPicker({ label, action, choices, value, onChange, 
   </fieldset>;
 }
 
-export function AnalysisQuantity({ name, label, value, min, max = 1e12, required = true, integer = false }: { name: string; label: string; value?: number; min?: number; max?: number; required?: boolean; integer?: boolean }) {
+export function AnalysisQuantity({ name, label, value, min, max = 1e12, required = true, integer = false }: { name: string; label: string; value?: number | string; min?: number; max?: number; required?: boolean; integer?: boolean }) {
   return <label className="field">{label}<input name={name} type="number" step={integer ? 1 : "any"} min={min} max={max} defaultValue={value} required={required} /></label>;
 }
 

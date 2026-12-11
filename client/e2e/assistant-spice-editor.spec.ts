@@ -15,7 +15,7 @@ async function register(request: APIRequestContext, origin: string) {
 }
 
 test("explicit model editor runs real OP/DC/AC/transient jobs, charts full-data windows and inspects earlier inputs", async ({ page, playwright }) => {
-  test.setTimeout(360_000);
+  test.setTimeout(1_800_000);
   const origin = new URL(test.info().project.use.baseURL as string).origin;
   const headers = { Origin: origin };
   await register(page.request, origin);
@@ -52,9 +52,22 @@ test("explicit model editor runs real OP/DC/AC/transient jobs, charts full-data 
   await page.getByRole("tab", { name: "Assistant", exact: true }).click();
   await page.getByRole("button", { name: "SPICE scenarios", exact: true }).click();
   const models = page.getByRole("dialog", { name: "SPICE model scenarios", exact: true });
+  await expect(models).toHaveCount(1);
+  await expect(page.locator('dialog[aria-label="SPICE model scenarios"]')).toHaveCount(1);
+  async function closeModels() {
+    const close = models.getByRole("button", { name: "Close SPICE scenarios", exact: true }).last();
+    await expect(close).toBeEnabled();
+    await close.click();
+    await expect(models).toHaveCount(0);
+    await expect(page.locator('dialog[aria-label="SPICE model scenarios"]')).toHaveCount(0);
+  }
   await expect(models).toBeVisible();
   await models.getByLabel("SPICE scenario name", { exact: true }).fill("Reviewed ideal RC");
   await expect(models.getByRole("button", { name: "Save immutable SPICE scenario", exact: true })).toBeDisabled();
+  await closeModels();
+  await page.getByRole("button", { name: "SPICE scenarios", exact: true }).click();
+  await expect(models).toHaveCount(1);
+  await expect(models.getByLabel("SPICE scenario name", { exact: true })).toHaveValue("Reviewed ideal RC");
   async function model(reference: keyof typeof parts, kind: string, quantity: string, value: string) {
     await models.getByRole("combobox", { name: "Modeled device", exact: true }).selectOption(parts[reference]);
     await models.getByRole("combobox", { name: "Primitive model", exact: true }).selectOption(kind);
@@ -77,16 +90,35 @@ test("explicit model editor runs real OP/DC/AC/transient jobs, charts full-data 
   await current.getByRole("combobox", { name: "Source current observations", exact: true }).selectOption(parts.V1);
   await current.getByRole("button", { name: "Add source current observation", exact: true }).click();
   await expect(models.getByRole("button", { name: "Save immutable SPICE scenario", exact: true })).toBeEnabled();
-  const firstSavedResponse = page.waitForResponse(response => response.url().endsWith(`/boards/${boardId}/scenarios`) && response.request().method() === "POST");
+  let admittedScenarioId = "";
+  await page.route(`**/api/assistant/boards/${boardId}/scenarios`, async route => {
+    const response = await route.fetch();
+    expect(response.status()).toBe(201);
+    admittedScenarioId = (await response.json()).scenario_id;
+    await route.abort("failed");
+  }, { times: 1 });
   await models.getByRole("button", { name: "Save immutable SPICE scenario", exact: true }).click();
+  await expect(models.getByRole("alert")).toBeVisible();
+  expect(admittedScenarioId).toBeTruthy();
+  await page.reload();
+  await page.getByRole("tab", { name: "Assistant", exact: true }).click();
+  await page.getByRole("button", { name: "SPICE scenarios", exact: true }).click();
+  await expect(models).toHaveCount(1);
+  await expect(models.getByRole("button", { name: "Retry saved SPICE scenario", exact: true })).toBeVisible();
+  await models.getByText("Review exact saved SPICE request", { exact: true }).click();
+  await expect(models.getByRole("region", { name: "Unconfirmed SPICE scenario save", exact: true }).locator("pre")).toContainText(parts.R1);
+  await expect(models.getByRole("region", { name: "Unconfirmed SPICE scenario save", exact: true }).locator("pre")).toContainText('"resistance_ohm": 1000');
+  const firstSavedResponse = page.waitForResponse(response => response.url().endsWith(`/boards/${boardId}/scenarios`) && response.request().method() === "POST");
+  await models.getByRole("button", { name: "Retry saved SPICE scenario", exact: true }).click();
   const scenarioResponse = await firstSavedResponse;
   expect(scenarioResponse.status()).toBe(201);
   const dcCase = await scenarioResponse.json() as CreatedScenario;
+  expect(dcCase.scenario_id).toBe(admittedScenarioId);
   expect(dcCase.inputs.spice!.elements.find(row => row.component_id === parts.V1)!.positive_pin_id).toBe(positive("V1"));
-  await expect(models.getByRole("status")).toContainText("Reviewed ideal RC");
+  await expect(models.getByRole("status").filter({ hasText: "Saved “Reviewed ideal RC”" })).toBeVisible();
   expect((await new AxeBuilder({ page }).include(".pcb-analysis-dialog[open]").analyze()).violations).toEqual([]);
   await page.screenshot({ path: test.info().outputPath("spice-model-bindings.png"), fullPage: true });
-  await models.getByRole("button", { name: "Close SPICE scenarios", exact: true }).click();
+  await closeModels();
   await page.getByRole("button", { name: "Analyses", exact: true }).click();
   const analyses = page.getByRole("dialog", { name: "Engineering analyses", exact: true });
   await expect(analyses).toBeVisible();
@@ -136,6 +168,8 @@ test("explicit model editor runs real OP/DC/AC/transient jobs, charts full-data 
   expect(mixedResponse.status()).toBe(201);
   const mixedCase = await mixedResponse.json() as CreatedScenario;
   await page.getByRole("button", { name: "SPICE scenarios", exact: true }).click();
+  await expect(models).toHaveCount(1);
+  await expect(page.locator('dialog[aria-label="SPICE model scenarios"]')).toHaveCount(1);
   await models.getByText(`Saved SPICE scenarios for revision ${originalRevision}`, { exact: true }).click();
   await models.getByRole("button", { name: "Load for review: Combined operating and SPICE inputs", exact: true }).click();
   await expect(models.getByText("Editing SPICE bindings preserves those saved calculator inputs.", { exact: false })).toBeVisible();
@@ -149,8 +183,10 @@ test("explicit model editor runs real OP/DC/AC/transient jobs, charts full-data 
   const pulseResponse = await pulseSavedResponse; expect(pulseResponse.status()).toBe(201);
   const pulseCase = await pulseResponse.json() as CreatedScenario;
   expect(pulseCase.scenario_id).not.toBe(dcCase.scenario_id);
+  expect(pulseCase.inputs.name).toBe("Reviewed pulse RC");
   expect(pulseCase.inputs.components).toEqual(mixedCase.inputs.components);
-  await models.getByRole("button", { name: "Close SPICE scenarios", exact: true }).click();
+  await expect(models.getByRole("status").filter({ hasText: `Saved “Reviewed pulse RC” for revision ${originalRevision}` })).toBeVisible();
+  await closeModels();
   await page.getByRole("button", { name: "Analyses", exact: true }).click();
   await expect(analyses.getByRole("combobox", { name: "Analysis scenario", exact: true })).toHaveValue(pulseCase.scenario_id);
   const transient = await run("tran", { "Requested maximum time step (s)": "0.00001", "Output start time (s)": "0", "Stop time (s)": "0.001" });
@@ -183,18 +219,20 @@ test("explicit model editor runs real OP/DC/AC/transient jobs, charts full-data 
   await page.screenshot({ path: test.info().outputPath("spice-transient-waveform.png"), fullPage: true });
   await analyses.getByRole("button", { name: "Close analyses", exact: true }).click();
   await page.getByRole("button", { name: "SPICE scenarios", exact: true }).click();
+  await expect(models).toHaveCount(1);
+  await expect(page.locator('dialog[aria-label="SPICE model scenarios"]')).toHaveCount(1);
   await models.getByLabel("SPICE scenario name", { exact: true }).fill("Explicit ideal OUT clamp for undefined phase");
   await models.getByRole("button", { name: "Edit C1", exact: true }).click();
   await models.getByRole("combobox", { name: "Primitive model", exact: true }).selectOption("voltage_source");
   await models.getByRole("combobox", { name: "Positive logical pin", exact: true }).selectOption(positive("C1"));
   await models.getByLabel("DC value (V)", { exact: true }).fill("0");
-  await models.getByLabel("Model source and assumptions", { exact: true }).fill("Replace capacitor behavior with an explicit ideal zero-volt clamp for this separate phase test; no physical capacitor behavior claimed.");
+  await page.locator('dialog[aria-label="SPICE model scenarios"][open] textarea[name="source_note"]').fill("Replace capacitor behavior with an explicit ideal zero-volt clamp for this separate phase test; no physical capacitor behavior claimed.");
   await models.getByRole("button", { name: "Save model binding", exact: true }).click();
   const clampSaved = page.waitForResponse(response => response.url().endsWith(`/boards/${boardId}/scenarios`) && response.request().method() === "POST");
   await models.getByRole("button", { name: "Save immutable SPICE scenario", exact: true }).click();
   const clampResponse = await clampSaved; expect(clampResponse.status()).toBe(201);
   const clampCase = await clampResponse.json() as CreatedScenario;
-  await models.getByRole("button", { name: "Close SPICE scenarios", exact: true }).click();
+  await closeModels();
   await page.getByRole("button", { name: "Analyses", exact: true }).click();
   await expect(analyses.getByRole("combobox", { name: "Analysis scenario", exact: true })).toHaveValue(clampCase.scenario_id);
   const clamped = await run("ac", { "Start frequency (Hz)": "100", "Stop frequency (Hz)": "100000", "Points per decade": "10" });

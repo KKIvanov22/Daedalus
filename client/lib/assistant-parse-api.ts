@@ -1,7 +1,7 @@
 import { assistantRequest as request } from "./assistant-request";
 
 export type ParseLimits = { document_pages: number; selected_pages: number };
-export type ParseIntent = { key: string; id: string; mode: "all" | "selected"; text: string };
+export type ParseIntent = { key: string; id: string; mode: "all" | "selected"; text: string; pages: number[] | null };
 export type ParseIntents = Map<string, ParseIntent>;
 export type ParseJob = {
   parse_id: string; document_id: string; project_id: string; pdf_sha256: string; pdf_size_bytes: number; parser_sha256: string;

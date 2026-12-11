@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { assistantApi, streamAssistantEvents } from "@/lib/assistant-api";
-import { ClientApiError } from "@/lib/client-api";
+import { ClientApiError, clientApi } from "@/lib/client-api";
 import { catalogEvidenceLabel, catalogEvidenceRecords, type CatalogEvidenceRecord } from "@/lib/assistant-catalog-evidence";
 import type { PreferredCatalogRecord } from "./assistant-catalog-library";
 import { assistantErrorMessage, mergeAssistantMessages } from "@/lib/assistant-state";
@@ -36,6 +36,7 @@ type Props = {
 const terminal = new Set(["completed", "cancelled", "failed", "stale"]);
 
 export function AssistantPanel({ boardId, revisionId, revision, dirty, saving, selectionCount, prepareContext, onFocus, onHighlight, entities, spiceBoard, onRefresh }: Props) {
+  const [ownerId, setOwnerId] = useState("");
   const [capabilities, setCapabilities] = useState<AssistantCapabilities | null>(null);
   const [sessions, setSessions] = useState<AssistantSession[]>([]);
   const [sessionId, setSessionIdValue] = useState("");
@@ -61,6 +62,7 @@ export function AssistantPanel({ boardId, revisionId, revision, dirty, saving, s
   const [observedRevision, setObservedRevision] = useState(revision);
   const [spiceOpen, setSpiceOpen] = useState(false);
   const [spiceInitialized, setSpiceInitialized] = useState(false);
+  const spiceOpenInFlight = useRef(false);
   const [spiceInitialRevision, setSpiceInitialRevision] = useState(revision);
   const [spiceSelected, setSpiceSelected] = useState<string[]>([]);
   const [preparingSpice, setPreparingSpice] = useState(false);
@@ -85,20 +87,22 @@ export function AssistantPanel({ boardId, revisionId, revision, dirty, saving, s
   const active = messages.some(message => !terminal.has(message.status));
   const storageKey = `pcb-assistant-session-v1:${boardId}`;
   async function openSpice() {
-    if (!spiceBoard || preparingSpice) return;
+    if (!spiceBoard || spiceOpenInFlight.current) return;
+    spiceOpenInFlight.current = true;
     setPreparingSpice(true); setError("");
     try { const context = await prepareContext(); if (!spiceInitialized) setSpiceInitialRevision(context.revision); setSpiceSelected(context.selected); setSpiceInitialized(true); setSpiceOpen(true); }
     catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to prepare the model scenario."); }
-    finally { setPreparingSpice(false); }
+    finally { spiceOpenInFlight.current = false; setPreparingSpice(false); }
   }
   function openCatalogEvidence(record:CatalogEvidenceRecord) { setEvidence(null);setPreferredCatalog({...record,requestId:crypto.randomUUID()});setCatalogInitialized(true);setCatalogOpen(true); }
   function openAnalysis(jobId: string | null = null) { setPreferredJob(jobId); setAnalysisInitialized(true); setAnalysisOpen(true); }
 
   useEffect(() => {
     const controller = new AbortController();
-    void Promise.all([assistantApi.capabilities(controller.signal), assistantApi.sessions(boardId, controller.signal)]).then(([config, list]) => {
+    void Promise.all([assistantApi.capabilities(controller.signal), assistantApi.sessions(boardId, controller.signal), clientApi.session()]).then(([config, list, user]) => {
       if (controller.signal.aborted) return;
       setCapabilities(config);
+      setOwnerId(user.user_id);
       setDraftRetention(String(config.retention_policy.default_days));
       setSessions(list.sessions);
       let stored = "";
@@ -283,14 +287,14 @@ export function AssistantPanel({ boardId, revisionId, revision, dirty, saving, s
   return <section className="pcb-assistant" aria-label="Board assistant">
     <div className="pcb-assistant-heading"><h2>Assistant</h2><button ref={newConversationButton} type="button" className="pcb-tool" onClick={() => chooseSession("")} disabled={submitting}>New conversation</button><button type="button" className="pcb-tool" disabled={saving || submitting} onClick={() => { void onRefresh().catch(cause => setError(cause instanceof Error ? cause.message : "Unable to refresh the board.")); }}>Refresh board</button></div>
     {sessionId ? <button type="button" className="pcb-tool" disabled={submitting} onClick={() => setPrivacyOpen(true)}>Conversation privacy</button> : null}
-    {privacyOpen && sessionId ? <ConversationPrivacy key={sessionId} sessionId={sessionId} onClose={() => setPrivacyOpen(false)} onSaved={updated => setSessions(current => current.map(item => item.session_id === updated.session_id ? updated : item))} onDeleted={() => { setSessions(current => current.filter(item => item.session_id !== sessionId)); if (currentSession.current && currentSession.current !== sessionId) return; setEvidence(null); chooseSession(""); try { sessionStorage.removeItem(storageKey); } catch { /* Tab storage is optional. */ } setPrivacyNotice("Conversation deletion requested."); window.requestAnimationFrame(() => newConversationButton.current?.focus()); }} /> : null}
+    {privacyOpen && sessionId ? <ConversationPrivacy key={`conversation-privacy:${sessionId}`} sessionId={sessionId} onClose={() => setPrivacyOpen(false)} onSaved={updated => setSessions(current => current.map(item => item.session_id === updated.session_id ? updated : item))} onDeleted={() => { setSessions(current => current.filter(item => item.session_id !== sessionId)); if (currentSession.current && currentSession.current !== sessionId) return; setEvidence(null); chooseSession(""); try { sessionStorage.removeItem(storageKey); } catch { /* Tab storage is optional. */ } setPrivacyNotice("Conversation deletion requested."); window.requestAnimationFrame(() => newConversationButton.current?.focus()); }} /> : null}
     <p className="pcb-assistant-context">Revision {revision}{selectionCount ? ` · ${selectionCount} selected` : ""}</p>
-    {editsOpen ? <EditLibrary key={boardId} boardId={boardId} revisionId={revisionId} revision={revision} dirty={dirty} saving={saving} disabled={active || submitting || observedRevision > revision} preferredId={preferredEdit} onRefresh={onRefresh} onClose={() => { setEditsOpen(false); editsButton.current?.focus(); }} /> : null}
-    {documentsInitialized ? <DocumentLibrary key={boardId} boardId={boardId} open={documentsOpen} onClose={() => { setDocumentsOpen(false); documentsButton.current?.focus(); }} /> : null}
-    {catalogInitialized ? <CatalogLibrary key={boardId} boardId={boardId} open={catalogOpen} preferredRecord={preferredCatalog} onClose={() => { setCatalogOpen(false); catalogButton.current?.focus(); }} /> : null}
-    {spiceInitialized && spiceBoard ? <SpiceScenarioEditor boardId={boardId} revision={revision} initialRevision={spiceInitialRevision} board={spiceBoard} open={spiceOpen} disabled={active || submitting || saving || observedRevision > revision} dirty={dirty} selected={spiceSelected} prepareContext={prepareContext} onClose={() => setSpiceOpen(false)} onSaved={scenario => setPreferredScenario(scenario.scenario_id)} /> : null}
-    {rebindInitialized ? <ScenarioRebinding boardId={boardId} revision={revision} open={rebindOpen} dirty={dirty} disabled={active || submitting || saving || observedRevision > revision} prepareContext={prepareContext} onClose={() => setRebindOpen(false)} onSaved={scenario => { if (scenario.inputs.spice) setPreferredScenario(scenario.scenario_id); }} /> : null}
-    {analysisInitialized ? <AnalysisDialog boardId={boardId} revision={revision} board={spiceBoard} open={analysisOpen} dirty={dirty} disabled={active || submitting || saving || observedRevision > revision} preferredScenarioId={preferredScenario} preferredJobId={preferredJob} prepareContext={prepareContext} onClose={() => { setAnalysisOpen(false); analysisButton.current?.focus(); }} onFocus={(kind, id, rev) => { setAnalysisOpen(false); onFocus(kind, id, rev); }} /> : null}
+    {editsOpen ? <EditLibrary key={`edit-library:${boardId}`} boardId={boardId} revisionId={revisionId} revision={revision} dirty={dirty} saving={saving} disabled={active || submitting || observedRevision > revision} preferredId={preferredEdit} onRefresh={onRefresh} onClose={() => { setEditsOpen(false); editsButton.current?.focus(); }} /> : null}
+    {documentsInitialized && ownerId ? <DocumentLibrary key={`document-library:${ownerId}:${boardId}`} boardId={boardId} ownerId={ownerId} open={documentsOpen} onClose={() => { setDocumentsOpen(false); documentsButton.current?.focus(); }} /> : null}
+    {catalogInitialized ? <CatalogLibrary key={`catalog-library:${boardId}`} boardId={boardId} open={catalogOpen} preferredRecord={preferredCatalog} onClose={() => { setCatalogOpen(false); catalogButton.current?.focus(); }} /> : null}
+    {spiceOpen && spiceBoard && ownerId ? <SpiceScenarioEditor key={`spice-scenario-editor:${ownerId}:${boardId}`} boardId={boardId} ownerId={ownerId} revision={revision} initialRevision={spiceInitialRevision} board={spiceBoard} open={spiceOpen} disabled={active || submitting || saving || observedRevision > revision} dirty={dirty} selected={spiceSelected} prepareContext={prepareContext} onClose={() => setSpiceOpen(false)} onSaved={scenario => setPreferredScenario(scenario.scenario_id)} /> : null}
+    {rebindInitialized ? <ScenarioRebinding key={`scenario-rebinding:${boardId}`} boardId={boardId} revision={revision} open={rebindOpen} dirty={dirty} disabled={active || submitting || saving || observedRevision > revision} prepareContext={prepareContext} onClose={() => setRebindOpen(false)} onSaved={scenario => { if (scenario.inputs.spice) setPreferredScenario(scenario.scenario_id); }} /> : null}
+    {analysisInitialized && ownerId ? <AnalysisDialog key={`analysis-dialog:${ownerId}:${boardId}`} boardId={boardId} ownerId={ownerId} revision={revision} board={spiceBoard} open={analysisOpen} dirty={dirty} disabled={active || submitting || saving || observedRevision > revision} preferredScenarioId={preferredScenario} preferredJobId={preferredJob} prepareContext={prepareContext} onClose={() => { setAnalysisOpen(false); analysisButton.current?.focus(); }} onFocus={(kind, id, rev) => { setAnalysisOpen(false); onFocus(kind, id, rev); }} /> : null}
     {dirty ? <p className="pcb-assistant-notice">Your pending changes will be saved before asking. Earlier board actions are paused while you edit.</p> : null}
     {observedRevision > revision ? <div className="pcb-assistant-notice"><p>The saved board is now revision {observedRevision}. Refresh before asking or using earlier board actions.</p><button type="button" className="pcb-tool" onClick={() => { void onRefresh().catch(cause => setError(cause instanceof Error ? cause.message : "Unable to refresh the saved board.")); }}>Refresh saved board</button></div> : null}
     {sessions.length ? <label className="field"><span>Recent conversations</span><select aria-label="Assistant conversation" value={sessionId} onChange={event => chooseSession(event.target.value)} disabled={submitting}><option value="">New conversation</option>{sessions.map((session, index) => <option key={session.session_id} value={session.session_id}>{session.created_at ? new Date(session.created_at).toLocaleString() : `Conversation ${index + 1}`}</option>)}</select></label> : null}
@@ -331,7 +335,7 @@ export function AssistantPanel({ boardId, revisionId, revision, dirty, saving, s
     <section className="pcb-assistant-board-tools" aria-labelledby="pcb-assistant-board-tools">
       <h3 id="pcb-assistant-board-tools">Board tools</h3>
       <div className="pcb-assistant-engineering-tools">
-        <AssistantScenarioEditor boardId={boardId} revision={revision} entities={entities} prepareContext={prepareContext} disabled={active || submitting || saving || observedRevision > revision} />
+        {ownerId ? <AssistantScenarioEditor key={`${ownerId}:${boardId}`} boardId={boardId} ownerId={ownerId} revision={revision} entities={entities} prepareContext={prepareContext} disabled={active || submitting || saving || observedRevision > revision} /> : null}
         <button type="button" className="pcb-tool" disabled={!spiceBoard || preparingSpice || active || submitting || saving || observedRevision > revision} onClick={() => void openSpice()}>{preparingSpice ? "Preparing models…" : "SPICE scenarios"}</button>
         <button ref={analysisButton} type="button" className="pcb-tool" onClick={() => openAnalysis()}>Analyses</button>
         <button ref={documentsButton} type="button" className="pcb-tool" onClick={() => { setDocumentsInitialized(true); setDocumentsOpen(true); }}>Documents</button>

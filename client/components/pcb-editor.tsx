@@ -71,7 +71,7 @@ type HistoryItem = { board: CanonicalBoard; operations: PcbOperation[]; forward?
 type DraftConflict = { latest: BoardEnvelope; overlappingIds: string[]; message?: string };
 type SimulationState = "idle" | "running" | "completed" | "blocked" | "failed";
 const PcbThreeView = dynamic(() => import("@/components/pcb-three-view").then(module => module.PcbThreeView), { ssr: false, loading: () => <p role="status">Loading 3D editor...</p> });
-const AssistantPanel = dynamic(() => import("./assistant-panel").then(module => module.AssistantPanel), { ssr: false, loading: () => <p role="status">Loading assistant…</p> });
+const AssistantPanel = dynamic(() => import("./assistant-panel").then((module) => module.AssistantPanel), { ssr: false, loading: () => <p role="status">Loading assistant…</p> });
 const NM_PER_MM = 1_000_000;
 const PREVIEW_RATE_LIMIT_MESSAGE = "Live validation is rate-limited; retrying automatically. Your local draft is safe.";
 const ISSUE_PULSE_DURATION_MS = 10_000;

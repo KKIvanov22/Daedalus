@@ -3,7 +3,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 
 from server.domain.serialization import from_payload
-from server.models import AssistantScenario
+from server.models import AssistantScenario, PcbBoardRevision
 from server.services.pcb_service import PcbService
 from .engineering import ScenarioInput, scenario_digest, scenario_payload, validate_targets
 
@@ -64,6 +64,18 @@ def create_scenario(db, board_id, user_id, expected_rev, inputs, *, commit=True)
         raise HTTPException(404, "Board not found")
     # Serialize scenario creation against editor commits and quota checks.
     db.refresh(board, with_for_update=True)
+    # A content-identical retry resolves a previously committed scenario even
+    # when the editor has since advanced. New content remains head-revision
+    # only; this read is strictly owner/board/revision scoped.
+    requested_revision = db.scalar(select(PcbBoardRevision).where(
+        PcbBoardRevision.board_id == board_id, PcbBoardRevision.revision == expected_rev))
+    if requested_revision is not None:
+        digest = scenario_digest(inputs)
+        existing = db.scalar(select(AssistantScenario).where(
+            AssistantScenario.board_revision_id == requested_revision.revision_id,
+            AssistantScenario.input_sha256 == digest))
+        if existing:
+            return existing
     if board.current_revision != expected_rev:
         raise HTTPException(409, {"code": "stale_revision", "current_rev": board.current_revision})
     revision = service.revision_for_board(board)

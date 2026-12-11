@@ -1,4 +1,5 @@
 import { browserSessionFetch, SessionCoordinationError } from "./session-coordinator";
+import { clearAssistantRecoveryForBoard } from "./assistant-command-recovery";
 import type {
   BoardEnvelope,
   DcSimulationResult,
@@ -98,7 +99,11 @@ export const clientApi = {
     }),
   projectContents: (projectId: string) => request<ProjectContents>(`/api/projects/${projectId}/contents`),
   renameBoard: (boardId: string, name: string) => request<{ name: string }>(`/api/boards/${boardId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) }),
-  deleteBoard: (boardId: string) => request<Record<string, never>>(`/api/boards/${boardId}`, { method: "DELETE" }),
+  deleteBoard: async (boardId: string) => {
+    const result = await request<Record<string, never>>(`/api/boards/${boardId}`, { method: "DELETE" });
+    try { clearAssistantRecoveryForBoard(window.sessionStorage, boardId); } catch { /* The server deletion remains authoritative when tab storage is unavailable. */ }
+    return result;
+  },
   uploadProjectFile: async (projectId: string, file: File) => {
     const intent = await request<{ file: ProjectFile; upload_url: string }>(`/api/projects/${projectId}/files`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ filename: file.name, content_type: file.type || "application/octet-stream", size_bytes: file.size }) });
     const upload = await fetch(intent.upload_url, { method: "PUT", headers: { "Content-Type": intent.file.content_type }, body: file });

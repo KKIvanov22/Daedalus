@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { documentActive, documentApi, type DocumentEvent, type DocumentJob, type DocumentPage, type DocumentReceipt, type DocumentRegistry } from "@/lib/assistant-document-api";
 import type { ParseIntent, ParseIntents } from "@/lib/assistant-parse-api";
+import { clearAssistantRecovery, readAssistantRecovery, removeAssistantRecovery, saveAssistantRecovery, type AssistantRecoveryRecord } from "@/lib/assistant-command-recovery";
 import dynamic from "next/dynamic";
 
 const DocumentParses = dynamic(() => import("./assistant-document-parses").then(module => module.AssistantDocumentParses), { ssr: false });
@@ -16,10 +17,20 @@ const wait = (signal: AbortSignal) => new Promise<void>(resolve => {
   if (signal.aborted) finish();
 });
 
-export function AssistantDocumentLibrary({ boardId, open, onClose }: { boardId: string; open: boolean; onClose: () => void }) {
+export function AssistantDocumentLibrary({ boardId, ownerId, open, onClose }: { boardId: string; ownerId: string; open: boolean; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [parseIntents, setParseIntents] = useState<ParseIntents>(() => new Map());
+  const [recoveryReady, setRecoveryReady] = useState(false);
+  const [recoveryError, setRecoveryError] = useState("");
+  const [pendingDocument, setPendingDocument] = useState<AssistantRecoveryRecord | null>(null);
   function saveParseIntent(documentId: string, intent: ParseIntent | null) {
+    if (intent) {
+      try { saveAssistantRecovery(window.sessionStorage, ownerId, boardId, { kind: "parse", key: documentId, request_id: intent.id, revision: null, input: { pages: intent.pages, mode: intent.mode, text: intent.text } }); }
+      catch (cause) { setRecoveryError(message(cause)); throw cause; }
+    } else {
+      try { removeAssistantRecovery(window.sessionStorage, ownerId, boardId, "parse", documentId); }
+      catch (cause) { setRecoveryError(message(cause)); throw cause; }
+    }
     setParseIntents(current => { const updated = new Map(current); if (intent) updated.set(documentId, intent); else updated.delete(documentId); return updated; });
   }
   const [registry, setRegistry] = useState<DocumentRegistry | null>(null);
@@ -35,13 +46,35 @@ export function AssistantDocumentLibrary({ boardId, open, onClose }: { boardId: 
   const [submitting, setSubmitting] = useState(false);
   // A failed or interrupted POST retains its identity, including after closing
   // and reopening this dialog. A retry cannot admit a second logical request.
-  const intent = useRef<{ key: string; id: string } | null>(null);
   const lifetime = useRef<AbortController | null>(null);
   const before = cursors.at(-1);
   const scope = before ?? "";
   const page = snapshot?.scope === scope ? snapshot.page : null;
   const listError = historyError?.scope === scope ? historyError.message : "";
   const source = registry?.sources.find(row => row.source_id === sourceId);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        const records = readAssistantRecovery(window.sessionStorage, ownerId, boardId);
+        const documentRecord = records.find(record => record.kind === "document" && record.key === "create") ?? null;
+        if (documentRecord) {
+          const input = documentRecord.input as { source_id?: unknown; url?: unknown };
+          if (typeof input.source_id !== "string" || typeof input.url !== "string" || documentRecord.request_id === null) throw new Error("Saved retrieval recovery is incomplete. Remove it before continuing.");
+          setPendingDocument(documentRecord); setSourceId(input.source_id); setUrl(input.url);
+        }
+        const intents = new Map<string, ParseIntent>();
+        for (const record of records.filter(row => row.kind === "parse")) {
+          const input = record.input as { pages?: unknown; mode?: unknown; text?: unknown };
+          if (record.request_id === null || !(input.pages === null || Array.isArray(input.pages) && input.pages.every(page => Number.isSafeInteger(page) && (page as number) > 0)) || (input.mode !== "all" && input.mode !== "selected") || typeof input.text !== "string") throw new Error("Saved extraction recovery is incomplete. Remove it before continuing.");
+          intents.set(record.key, { key: JSON.stringify(input.pages), id: record.request_id, mode: input.mode, text: input.text, pages: input.pages as number[] | null });
+        }
+        setParseIntents(intents);
+      } catch (cause) { setRecoveryError(message(cause)); }
+      finally { setRecoveryReady(true); }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [ownerId, boardId]);
 
   useEffect(() => {
     if (!open) { dialog.current?.close(); return; }
@@ -78,14 +111,17 @@ export function AssistantDocumentLibrary({ boardId, open, onClose }: { boardId: 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const signal = lifetime.current?.signal;
-    if (submitting || !source || !signal) return;
-    const target = url.trim(), key = JSON.stringify([boardId, sourceId, target]);
-    if (intent.current?.key !== key) intent.current = { key, id: crypto.randomUUID() };
+    if (submitting || !source || !signal || !recoveryReady || recoveryError) return;
+    const target = url.trim(), input = { source_id: sourceId, url: target };
+    if (pendingDocument && JSON.stringify(pendingDocument.input) !== JSON.stringify(input)) { setError("Retry or explicitly forget the saved retrieval before editing its request."); return; }
+    const requestId = pendingDocument?.request_id ?? crypto.randomUUID();
     setSubmitting(true); setError("");
     try {
-      const job = await documentApi.create(boardId, sourceId, target, intent.current.id, signal);
+      const saved = saveAssistantRecovery(window.sessionStorage, ownerId, boardId, { kind: "document", key: "create", request_id: requestId, revision: null, input });
+      setPendingDocument(saved.find(record => record.kind === "document" && record.key === "create") ?? null);
+      const job = await documentApi.create(boardId, sourceId, target, requestId, signal);
       if (signal.aborted) return;
-      intent.current = null; setUrl(""); setSelected(job.document_id); setCursors([]); setRefresh(value => value + 1);
+      removeAssistantRecovery(window.sessionStorage, ownerId, boardId, "document", "create"); setPendingDocument(null); setUrl(""); setSelected(job.document_id); setCursors([]); setRefresh(value => value + 1);
     } catch (cause) { if (!signal.aborted) setError(message(cause)); }
     finally { if (!signal.aborted) setSubmitting(false); }
   }
@@ -95,14 +131,17 @@ export function AssistantDocumentLibrary({ boardId, open, onClose }: { boardId: 
     <h2 id="document-library-heading">Project document library</h2>
     <p>Documents are shared across this project’s boards. Retrieval preserves the source and exact PDF bytes. It does not verify part identity, electrical ratings or applicability to a board revision.</p>
     <form onSubmit={event => void submit(event)} aria-label="Retrieve a source document">
-      <fieldset disabled={submitting || !registry?.ready}>
+      <fieldset disabled={submitting || !recoveryReady || Boolean(recoveryError) || !registry?.ready}>
         <legend>Retrieve a PDF</legend>
-        <label className="field">Approved source<select value={sourceId} onChange={event => setSourceId(event.target.value)} required>{registry?.sources.map(row => <option key={row.source_id} value={row.source_id}>{row.label}</option>)}</select></label>
+        <label className="field">Approved source<select value={sourceId} onChange={event => setSourceId(event.target.value)} required disabled={Boolean(pendingDocument)}>{registry?.sources.map(row => <option key={row.source_id} value={row.source_id}>{row.label}</option>)}</select></label>
         {source ? <p className="pcb-analysis-hint">Allowed locations: {source.origins.map(origin => `${origin.host}: ${origin.path_prefixes.join(", ")}`).join("; ")}. {registry ? `Maximum ${(registry.max_document_bytes / 1048576).toLocaleString()} MiB.` : ""}</p> : null}
-        <label className="field">PDF source URL<input type="url" value={url} onChange={event => setUrl(event.target.value)} required maxLength={2048} autoComplete="off" placeholder="https://" /></label>
-        <button type="submit" className="pcb-tool" disabled={!source || !url.trim()}>{submitting ? "Submitting retrieval…" : "Retrieve PDF"}</button>
+        <label className="field">PDF source URL<input type="url" value={url} onChange={event => setUrl(event.target.value)} required maxLength={2048} autoComplete="off" placeholder="https://" disabled={Boolean(pendingDocument)} /></label>
+        {pendingDocument ? <p role="status">Retry this exact saved request to recover its server result. The request keeps the original source and URL.</p> : null}
+        <button type="submit" className="pcb-tool" disabled={!source || !url.trim() || Boolean(recoveryError)}>{submitting ? "Submitting retrieval…" : pendingDocument ? "Retry saved retrieval" : "Retrieve PDF"}</button>
       </fieldset>
     </form>
+    {pendingDocument ? <button type="button" className="pcb-tool" disabled={submitting} onClick={() => { if (!window.confirm("Forget this local request identity? If the server accepted the retrieval, it may continue. Inspect retrieval history before starting another.")) return; try { removeAssistantRecovery(window.sessionStorage, ownerId, boardId, "document", "create"); setPendingDocument(null); setError(""); } catch (cause) { setRecoveryError(message(cause)); } }}>Forget unresolved retrieval identity</button> : null}
+    {recoveryError ? <div role="alert"><p className="pcb-assistant-error">{recoveryError}</p><button type="button" className="pcb-tool" onClick={() => { try { clearAssistantRecovery(window.sessionStorage, ownerId, boardId); setPendingDocument(null); setParseIntents(new Map()); setRecoveryError(""); } catch (cause) { setRecoveryError(message(cause)); } }}>Remove invalid assistant recovery</button></div> : null}
     {registry && !registry.ready ? <p className="pcb-assistant-notice">No approved document sources are configured. An administrator must approve a publisher before retrieval is available.</p> : null}
     {error ? <p role="alert" className="pcb-assistant-error">{error} Retry unchanged input to check the same saved request.</p> : null}
     {readError ? <p role="alert" className="pcb-assistant-error">{readError}</p> : null}
@@ -119,7 +158,7 @@ export function AssistantDocumentLibrary({ boardId, open, onClose }: { boardId: 
         <span>{job.source_id} · {job.status}{documentActive(job) && job.cancel_requested ? " · cancellation requested" : ""} · {time(job.created_at)}</span><span>{job.url}</span>
       </li>)}</ul>
     </section>
-    {open && selected ? <DocumentDetail key={selected} id={selected} parseIntents={parseIntents} saveParseIntent={saveParseIntent} onChanged={() => setRefresh(value => value + 1)} /> : null}
+    {open && selected && recoveryReady ? <DocumentDetail key={selected} id={selected} parseIntents={parseIntents} saveParseIntent={saveParseIntent} onChanged={() => setRefresh(value => value + 1)} /> : null}
   </dialog>;
 }
 

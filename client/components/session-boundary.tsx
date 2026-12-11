@@ -3,6 +3,7 @@
 import {useEffect,useRef,useState,type ReactNode} from "react";
 import {flushSync} from "react-dom";
 import {createSessionBoundary,LOCAL_IDENTITY_CHANGE,SESSION_GENERATION_KEY,SESSION_LOCK} from "@/lib/session-identity";
+import {clearAllAssistantRecovery} from "@/lib/assistant-command-recovery";
 
 export function SessionBoundary({children}:{children:ReactNode}){
   const [phase,setPhase]=useState<"ready"|"changed"|"unavailable">("ready");
@@ -25,9 +26,9 @@ export function SessionBoundary({children}:{children:ReactNode}){
     });
     boundary.current=current;
     const storage=(event:StorageEvent)=>{
-      if(event.key===SESSION_GENERATION_KEY||event.key===null)current.check();
+      if(event.key===SESSION_GENERATION_KEY||event.key===null){try{clearAllAssistantRecovery(window.sessionStorage);}catch{/* Session boundary still invalidates rendered account data. */}current.check();}
     };
-    const check=()=>current.check(),local=()=>current.acknowledgeLocal();
+    const check=()=>current.check(),local=()=>{try{clearAllAssistantRecovery(window.sessionStorage);}catch{/* Session boundary still invalidates rendered account data. */}current.acknowledgeLocal();};
     window.addEventListener("storage",storage);
     window.addEventListener("focus",check);
     window.addEventListener("pageshow",check);

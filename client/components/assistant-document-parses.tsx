@@ -51,7 +51,8 @@ export function AssistantDocumentParses({ documentId, available, intents, saveIn
       const pages = mode === "all" ? null : pageSelection(text, history.limits);
       const key = JSON.stringify(pages);
       let intent = intents.get(documentId);
-      if (intent?.key !== key) { intent = { key, id: crypto.randomUUID(), mode, text }; saveIntent(documentId, intent); }
+      if (intent && intent.key !== key) throw new Error("Retry or explicitly forget the saved extraction before changing its page selection.");
+      if (!intent) { intent = { key, id: crypto.randomUUID(), mode, text, pages }; saveIntent(documentId, intent); }
       setSubmitting(true);
       const job = await parseApi.create(documentId, pages, intent.id, signal);
       if (signal.aborted) return;
@@ -60,17 +61,23 @@ export function AssistantDocumentParses({ documentId, available, intents, saveIn
     finally { if (!signal.aborted) setSubmitting(false); }
   }
 
+  function forgetIntent() {
+    if (!window.confirm("Forget this extraction request identity? If the server accepted it, the extraction may continue. Recover it before starting a different extraction.")) return;
+    try { saveIntent(documentId, null); setError(""); }
+    catch (cause) { setError(message(cause)); }
+  }
+
   return <section aria-labelledby="document-extractions-heading">
     <h4 id="document-extractions-heading">Page extraction</h4>
     <p>Extract source text for inspection. Page order and tables require review against the retained PDF. Extracted text does not verify part identity or ratings.</p>
-    {intents.has(documentId) && !submitting ? <p className="pcb-analysis-hint">An earlier submission is unconfirmed. Retry unchanged pages to check the same saved request.</p> : null}
+    {intents.has(documentId) && !submitting ? <div className="pcb-assistant-notice"><p>An earlier extraction request is unconfirmed. Retry its exact page selection to recover the same server job.</p><button type="button" className="pcb-tool" onClick={forgetIntent}>Forget unresolved extraction identity</button></div> : null}
     <form aria-label="Extract document pages" onSubmit={event => void submit(event)}>
       <fieldset disabled={submitting || !available || !history}>
         <legend>Extraction scope</legend>
-        <label className="field">Pages to extract<select value={mode} onChange={event => setMode(event.target.value as "all" | "selected")}><option value="all">All pages</option><option value="selected">Selected pages</option></select></label>
-        {mode === "selected" ? <label className="field">Page numbers or ranges<input value={text} onChange={event => setText(event.target.value)} maxLength={4096} required placeholder="1, 3-5" autoComplete="off" /></label> : null}
+        <label className="field">Pages to extract<select value={mode} disabled={intents.has(documentId)} onChange={event => setMode(event.target.value as "all" | "selected")}><option value="all">All pages</option><option value="selected">Selected pages</option></select></label>
+        {mode === "selected" ? <label className="field">Page numbers or ranges<input value={text} disabled={intents.has(documentId)} onChange={event => setText(event.target.value)} maxLength={4096} required placeholder="1, 3-5" autoComplete="off" /></label> : null}
         {history ? <p className="pcb-analysis-hint">Each request allows up to {history.limits.selected_pages} selected pages. Use a selection for longer PDFs.</p> : null}
-        <button type="submit" className="pcb-tool">{submitting ? "Submitting extraction…" : "Extract pages"}</button>
+        <button type="submit" className="pcb-tool">{submitting ? "Submitting extraction…" : intents.has(documentId) ? "Retry saved extraction" : "Extract pages"}</button>
       </fieldset>
     </form>
     {!available ? <p>A retained PDF is required for a new extraction. Earlier extraction records remain inspectable.</p> : null}

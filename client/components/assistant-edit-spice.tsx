@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { assistantApi } from "@/lib/assistant-api";
 import { analysisApi } from "@/lib/assistant-analysis-api";
 import type { AnalysisRun, ScenarioSummary, SavedScenario, WaveformQuery, WaveformWindow } from "@/lib/assistant-analysis-contracts";
 import type { EditReceipt, ProposalSpiceJobEvidence, ProposalSpicePair } from "@/lib/assistant-proposal-contracts";
 import { editApi } from "@/lib/assistant-proposal-api";
+import { clearAssistantRecovery, readAssistantRecovery, removeAssistantRecovery, saveAssistantRecovery, type AssistantRecoveryRecord } from "@/lib/assistant-command-recovery";
 import { AssistantAnalysisRunForm } from "./assistant-analysis-run-form";
 import { AssistantWaveformChart } from "./assistant-waveform-chart";
 import { engineeringNumber, formNumber } from "./assistant-analysis-fields";
@@ -20,8 +21,9 @@ const wait = (signal: AbortSignal) => new Promise<void>(resolve => {
 });
 const message = (cause: unknown) => cause instanceof Error ? cause.message : "Unable to inspect proposal SPICE results.";
 
-export function EditProposalSpice({ receipt, disabled, acknowledged, onAcknowledge, onReadiness, onStarted }: {
+export function EditProposalSpice({ receipt, ownerId, disabled, acknowledged, onAcknowledge, onReadiness, onStarted }: {
   receipt: EditReceipt;
+  ownerId: string;
   disabled: boolean;
   acknowledged: string[];
   onAcknowledge: (hash: string, checked: boolean) => void;
@@ -38,7 +40,18 @@ export function EditProposalSpice({ receipt, disabled, acknowledged, onAcknowled
   const [submitting, setSubmitting] = useState(false);
   const [scenarioRefresh, setScenarioRefresh] = useState(0);
   const [pairRefresh, setPairRefresh] = useState(0);
-  const requestAttempt = useRef<{ key: string; id: string } | null>(null);
+  const [pendingAttempt, setPendingAttempt] = useState<AssistantRecoveryRecord | null>(null);
+  const [recoveryReady, setRecoveryReady] = useState(false);
+  const [recoveryError, setRecoveryError] = useState("");
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try { setPendingAttempt(readAssistantRecovery(window.sessionStorage, ownerId, receipt.board_id).find(record => record.kind === "proposal_spice" && record.key === receipt.proposal_id) ?? null); }
+      catch (cause) { setRecoveryError(message(cause)); }
+      finally { setRecoveryReady(true); }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [ownerId, receipt.board_id, receipt.proposal_id]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -89,6 +102,14 @@ export function EditProposalSpice({ receipt, disabled, acknowledged, onAcknowled
           }
           setPairs(page.pairs);
           setMaxPairs(page.max_pairs);
+          if (pendingAttempt?.request_id) {
+            const recovered = page.pairs.find(pair => pair.client_request_id === pendingAttempt.request_id);
+            if (recovered) {
+              const input = pendingAttempt.input as { proposal_id?: unknown; payload_sha256?: unknown; scenario_id?: unknown; run?: unknown };
+              if (input.proposal_id !== receipt.proposal_id || input.payload_sha256 !== receipt.payload_sha256 || input.scenario_id !== recovered.scenario_id || JSON.stringify(input.run) !== JSON.stringify(recovered.run)) throw new Error("The recovered comparison differs from its saved proposal request.");
+              removeAssistantRecovery(window.sessionStorage, ownerId, receipt.board_id, "proposal_spice", receipt.proposal_id); setPendingAttempt(null);
+            }
+          }
           setError("");
           failures = 0;
           const hashes = page.pairs.flatMap(pair => pair.preview_result_sha256 ? [pair.preview_result_sha256] : []);
@@ -104,20 +125,21 @@ export function EditProposalSpice({ receipt, disabled, acknowledged, onAcknowled
       }
     })();
     return () => controller.abort();
-  }, [receipt.proposal_id, receipt.payload_sha256, pairRefresh, onReadiness]);
+  }, [receipt.proposal_id, receipt.payload_sha256, receipt.board_id, pairRefresh, onReadiness, pendingAttempt, ownerId]);
 
   async function run(value: AnalysisRun) {
-    if (disabled || submitting || !scenario || scenario.scenario_id !== scenarioId || pairs.length >= maxPairs) return;
+    if (disabled || submitting || pendingAttempt || !recoveryReady || recoveryError || !scenario || scenario.scenario_id !== scenarioId || pairs.length >= maxPairs) return;
     setSubmitting(true);
     setError("");
-    const key = JSON.stringify({ proposal_id: receipt.proposal_id, payload_sha256: receipt.payload_sha256, scenario_id: scenarioId, run: value });
-    if (requestAttempt.current?.key !== key) requestAttempt.current = { key, id: crypto.randomUUID() };
     try {
-      const pair = await editApi.runSpice(receipt, scenarioId, value, requestAttempt.current.id, new AbortController().signal);
+      const requestId = crypto.randomUUID();
+      const saved = saveAssistantRecovery(window.sessionStorage, ownerId, receipt.board_id, { kind: "proposal_spice", key: receipt.proposal_id, request_id: requestId, revision: receipt.base_revision, input: { proposal_id: receipt.proposal_id, payload_sha256: receipt.payload_sha256, scenario_id: scenarioId, run: value } });
+      setPendingAttempt(saved.find(record => record.kind === "proposal_spice" && record.key === receipt.proposal_id) ?? null);
+      const pair = await editApi.runSpice(receipt, scenarioId, value, requestId, new AbortController().signal);
       if (pair.proposal_id !== receipt.proposal_id || pair.payload_sha256 !== receipt.payload_sha256 || pair.scenario_id !== scenarioId) {
         throw new Error("The admitted solver comparison differs from this request.");
       }
-      requestAttempt.current = null;
+      removeAssistantRecovery(window.sessionStorage, ownerId, receipt.board_id, "proposal_spice", receipt.proposal_id); setPendingAttempt(null);
       onStarted();
       setPairs(current => current.some(item => item.pair_id === pair.pair_id) ? current : [...current, pair]);
       setPairRefresh(current => current + 1);
@@ -126,6 +148,23 @@ export function EditProposalSpice({ receipt, disabled, acknowledged, onAcknowled
     } finally {
       setSubmitting(false);
     }
+  }
+
+  async function retrySavedAttempt() {
+    if (!pendingAttempt?.request_id || pendingAttempt.revision !== receipt.base_revision || submitting || recoveryError) return;
+    const input = pendingAttempt.input as { proposal_id?: unknown; payload_sha256?: unknown; scenario_id?: unknown; run?: unknown };
+    if (input.proposal_id !== receipt.proposal_id || input.payload_sha256 !== receipt.payload_sha256 || typeof input.scenario_id !== "string" || !input.run || typeof input.run !== "object") { setRecoveryError("Saved proposal comparison recovery does not match this proposal. Remove it before continuing."); return; }
+    const requestId = pendingAttempt.request_id, scenario = input.scenario_id, run = input.run as AnalysisRun;
+    setSubmitting(true); setError("");
+    try {
+      const saved = saveAssistantRecovery(window.sessionStorage, ownerId, receipt.board_id, { kind: "proposal_spice", key: receipt.proposal_id, request_id: requestId, revision: receipt.base_revision, input: pendingAttempt.input });
+      setPendingAttempt(saved.find(record => record.kind === "proposal_spice" && record.key === receipt.proposal_id) ?? pendingAttempt);
+      const pair = await editApi.runSpice(receipt, scenario, run, requestId, new AbortController().signal);
+      if (pair.proposal_id !== receipt.proposal_id || pair.payload_sha256 !== receipt.payload_sha256 || pair.scenario_id !== scenario || JSON.stringify(pair.run) !== JSON.stringify(run)) throw new Error("The recovered comparison does not match the saved proposal request.");
+      removeAssistantRecovery(window.sessionStorage, ownerId, receipt.board_id, "proposal_spice", receipt.proposal_id); setPendingAttempt(null); onStarted();
+      setPairs(current => current.some(item => item.pair_id === pair.pair_id) ? current : [...current, pair]); setPairRefresh(current => current + 1);
+    } catch (cause) { setError(message(cause)); }
+    finally { setSubmitting(false); }
   }
 
   async function cancel(pairId: string) {
@@ -147,10 +186,13 @@ export function EditProposalSpice({ receipt, disabled, acknowledged, onAcknowled
   return <section className="pcb-analysis-result" aria-label="Proposal-bound SPICE comparison">
     <h4>Run a real SPICE comparison</h4>
     <p>The initial preview marked SPICE as not run. You can queue the actual isolated solver against the exact saved base and hypothetical preview. Both phases use the same explicitly saved primitive models and source assumptions. Unsupported or missing model coverage is reported as an error. Solver outputs are not measurements or verified device ratings.</p>
+    {!recoveryReady ? <p role="status">Checking saved proposal comparisons…</p> : null}
+    {recoveryError ? <div role="alert"><p className="pcb-assistant-error">{recoveryError}</p><button type="button" className="pcb-tool" onClick={() => { try { clearAssistantRecovery(window.sessionStorage, ownerId, receipt.board_id); setPendingAttempt(null); setRecoveryError(""); } catch (cause) { setRecoveryError(message(cause)); } }}>Remove invalid assistant recovery</button></div> : null}
+    {pendingAttempt ? <section className="pcb-assistant-notice" aria-label="Unconfirmed proposal comparison"><h5>Recover a saved comparison</h5><p>This exact request may already have reserved the paired solver jobs. Retry it with its original request ID to recover the same comparison.</p><button type="button" className="pcb-tool" disabled={disabled || submitting || !recoveryReady || Boolean(recoveryError)} onClick={() => void retrySavedAttempt()}>{submitting ? "Checking saved comparison…" : "Retry saved comparison"}</button><button type="button" className="pcb-tool" disabled={submitting} onClick={() => { if (!window.confirm("Forget this local comparison request? If the server admitted it, both solver jobs may continue. Inspect this proposal before starting another comparison.")) return; try { removeAssistantRecovery(window.sessionStorage, ownerId, receipt.board_id, "proposal_spice", receipt.proposal_id); setPendingAttempt(null); } catch (cause) { setRecoveryError(message(cause)); } }}>Forget unresolved request identity</button></section> : null}
     {error ? <div><p role="alert" className="pcb-assistant-error">{error}</p><button type="button" className="pcb-tool" disabled={disabled || submitting} onClick={refresh}>Refresh SPICE scenarios and comparisons</button></div> : null}
     {loading ? <p role="status">Loading exact-revision SPICE scenarios…</p> : null}
     {!loading && !scenarios.length ? <p>No explicit SPICE scenario is saved for proposal base revision {receipt.base_revision}. Save a model scenario for that exact revision, then reopen the proposal.</p> : null}
-    {scenarios.length ? <AssistantAnalysisRunForm scenarios={scenarios} scenarioId={scenarioId} onScenario={value => { setScenarioId(value); setScenario(null); }} scenario={scenario?.scenario_id === scenarioId ? scenario : null} board={null} disabled={disabled || submitting || pairs.length >= maxPairs} submitting={submitting} onRun={value => void run(value)} onError={setError} /> : null}
+    {scenarios.length ? <AssistantAnalysisRunForm scenarios={scenarios} scenarioId={scenarioId} onScenario={value => { setScenarioId(value); setScenario(null); }} scenario={scenario?.scenario_id === scenarioId ? scenario : null} board={null} disabled={!recoveryReady || Boolean(recoveryError) || Boolean(pendingAttempt) || disabled || submitting || pairs.length >= maxPairs} submitting={submitting} onRun={value => void run(value)} onError={setError} /> : null}
     {pairs.length >= maxPairs ? <p role="status">This proposal has reached its paired-run limit ({maxPairs}). Each comparison reserves two bounded solver jobs.</p> : null}
     {pairs.map(pair => <article key={pair.pair_id} className="pcb-analysis-result" aria-label={`SPICE comparison ${pair.pair_id}`}>
       <h5>Baseline and hypothetical preview · {pair.run.analysis.kind.toUpperCase()}</h5>

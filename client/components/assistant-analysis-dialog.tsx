@@ -6,6 +6,7 @@ import { assistantApi } from "@/lib/assistant-api";
 import type { AnalysisEvent, AnalysisJob, AnalysisRun, SavedScenario, ScenarioSummary, WaveformQuery, WaveformRepresentation, WaveformWindow } from "@/lib/assistant-analysis-contracts";
 import type { SpiceBoardChoices } from "@/lib/assistant-spice-board";
 import { ClientApiError } from "@/lib/client-api";
+import { clearAssistantRecovery, readAssistantRecovery, removeAssistantRecovery, saveAssistantRecovery, type AssistantRecoveryRecord } from "@/lib/assistant-command-recovery";
 import type { AssistantContext } from "./assistant-panel";
 import type { AssistantEntityType } from "@/lib/assistant-contracts";
 import { AssistantAnalysisRunForm } from "./assistant-analysis-run-form";
@@ -15,7 +16,7 @@ import { ScenarioReuseHistory } from "./assistant-scenario-reuse-history";
 import { AssistantSpiceScenarioReview } from "./assistant-spice-scenario-review";
 import { engineeringNumber, formNumber } from "./assistant-analysis-fields";
 
-type Props = { boardId: string; revision: number; board: SpiceBoardChoices | null; open: boolean; dirty: boolean; disabled: boolean; preferredScenarioId: string | null; preferredJobId: string | null; prepareContext: () => Promise<AssistantContext>; onClose: () => void; onFocus: (type: AssistantEntityType, id: string, revision: number) => void };
+type Props = { boardId: string; ownerId: string; revision: number; board: SpiceBoardChoices | null; open: boolean; dirty: boolean; disabled: boolean; preferredScenarioId: string | null; preferredJobId: string | null; prepareContext: () => Promise<AssistantContext>; onClose: () => void; onFocus: (type: AssistantEntityType, id: string, revision: number) => void };
 const active = (job: AnalysisJob) => job.status === "pending" || job.status === "running";
 const pause = (milliseconds: number, signal: AbortSignal) => new Promise<void>(resolve => {
   const finish = () => { clearTimeout(timer); signal.removeEventListener("abort", finish); resolve(); };
@@ -25,7 +26,7 @@ const pause = (milliseconds: number, signal: AbortSignal) => new Promise<void>(r
 });
 const errorText = (cause: unknown) => cause instanceof ClientApiError && cause.status === 409 ? "The request conflicts with the saved revision or request identity. Refresh the board and review the scenario before retrying." : cause instanceof Error ? cause.message : "Unable to read the analysis.";
 
-export function AssistantAnalysisDialog({ boardId, revision, board, open, dirty, disabled, preferredScenarioId, preferredJobId, prepareContext, onClose, onFocus }: Props) {
+export function AssistantAnalysisDialog({ boardId, ownerId, revision, board, open, dirty, disabled, preferredScenarioId, preferredJobId, prepareContext, onClose, onFocus }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [page, setPage] = useState<{ jobs: AnalysisJob[]; next_cursor: string | null }>({ jobs: [], next_cursor: null });
   const [cursors, setCursors] = useState<string[]>([]);
@@ -51,7 +52,9 @@ export function AssistantAnalysisDialog({ boardId, revision, board, open, dirty,
   const [windowLoading, setWindowLoading] = useState(false);
   const [audit, setAudit] = useState<{ jobId: string; events: AnalysisEvent[]; complete: boolean } | null>(null);
   const [auditLoading, setAuditLoading] = useState(false);
-  const requestAttempt = useRef<{ key: string; id: string } | null>(null);
+  const [pendingAnalysis, setPendingAnalysis] = useState<AssistantRecoveryRecord | null>(null);
+  const [recoveryReady, setRecoveryReady] = useState(false);
+  const [recoveryError, setRecoveryError] = useState("");
   const downloadAbort = useRef<AbortController | null>(null);
   const appliedScenario = useRef<string | null>(null);
   const appliedJob = useRef<string | null>(null);
@@ -145,15 +148,34 @@ export function AssistantAnalysisDialog({ boardId, revision, board, open, dirty,
 
   function chooseJob(id: string) { setJobId(id); setWindowJobId(""); setWindowQuery(null); setWindow(null); setWindowError(""); setWindowLoading(false); setAudit(null); setError(""); setReadError(""); }
   async function run(input: AnalysisRun) {
-    if (submitting || disabled || dirty || !scenario || scenario.scenario_id !== scenarioId || Math.max(scenario.board_current_revision, jobScenario?.board_current_revision ?? revision) > revision) return;
+    if (submitting || disabled || dirty || pendingAnalysis || !scenario || scenario.scenario_id !== scenarioId || Math.max(scenario.board_current_revision, jobScenario?.board_current_revision ?? revision) > revision) return;
     setSubmitting(true); setError("");
     try {
       const context = await prepareContext();
       if (context.revision !== revision || scenario.revision !== revision) throw new Error("The board changed. Review a scenario bound to the current saved revision.");
-      const key = JSON.stringify({ boardId, revision, scenarioId, input });
-      if (requestAttempt.current?.key !== key) requestAttempt.current = { key, id: crypto.randomUUID() };
-      const value = await analysisApi.create(boardId, revision, scenarioId, input, requestAttempt.current.id);
-      requestAttempt.current = null; chooseJob(value.job_id); setDetail(value); setCursors([]); setRefresh(current => current+1); setPollRefresh(current => current+1);
+      const requestId = crypto.randomUUID();
+      const saved = saveAssistantRecovery(globalThis.window.sessionStorage, ownerId, boardId, { kind: "analysis", key: "run", request_id: requestId, revision, input: { scenario_id: scenarioId, run: input } });
+      setPendingAnalysis(saved.find(record => record.kind === "analysis" && record.key === "run") ?? null);
+      const value = await analysisApi.create(boardId, revision, scenarioId, input, requestId);
+      removeAssistantRecovery(globalThis.window.sessionStorage, ownerId, boardId, "analysis", "run"); setPendingAnalysis(null); chooseJob(value.job_id); setDetail(value); setCursors([]); setRefresh(current => current+1); setPollRefresh(current => current+1);
+    } catch (cause) { setError(errorText(cause)); }
+    finally { setSubmitting(false); }
+  }
+  async function retrySavedAnalysis() {
+    if (!pendingAnalysis || pendingAnalysis.kind !== "analysis" || !pendingAnalysis.request_id || pendingAnalysis.revision === null || submitting || recoveryError) return;
+    const requestId = pendingAnalysis.request_id;
+    const input = pendingAnalysis.input as { scenario_id?: unknown; run?: unknown };
+    if (typeof input.scenario_id !== "string" || !input.run || typeof input.run !== "object") { setRecoveryError("Saved analysis recovery is incomplete. Remove it before continuing."); return; }
+    const scenarioId = input.scenario_id;
+    const run = input.run as AnalysisRun;
+    const expected = pendingAnalysis;
+    setSubmitting(true); setError("");
+    try {
+      const saved = saveAssistantRecovery(globalThis.window.sessionStorage, ownerId, boardId, { kind: "analysis", key: "run", request_id: requestId, revision: expected.revision, input: expected.input });
+      setPendingAnalysis(saved.find(record => record.kind === "analysis" && record.key === "run") ?? expected);
+      const value = await analysisApi.create(boardId, expected.revision!, scenarioId, run, requestId);
+      if (value.board_id !== boardId || value.rev !== expected.revision || value.scenario_id !== scenarioId || JSON.stringify(value.run) !== JSON.stringify(run)) throw new Error("The recovered analysis does not match the saved request.");
+      removeAssistantRecovery(globalThis.window.sessionStorage, ownerId, boardId, "analysis", "run"); setPendingAnalysis(null); chooseJob(value.job_id); setDetail(value); setCursors([]); setRefresh(current => current+1); setPollRefresh(current => current+1);
     } catch (cause) { setError(errorText(cause)); }
     finally { setSubmitting(false); }
   }
@@ -203,11 +225,23 @@ export function AssistantAnalysisDialog({ boardId, revision, board, open, dirty,
   const focusable = !!job && job.rev === knownRevision && !dirty && !disabled;
   const windowBusy = windowJobId === jobId && windowLoading;
 
+  useEffect(() => {
+    const timer = globalThis.window.setTimeout(() => {
+      try { setPendingAnalysis(readAssistantRecovery(globalThis.window.sessionStorage, ownerId, boardId).find(record => record.kind === "analysis" && record.key === "run") ?? null); }
+      catch (cause) { setRecoveryError(errorText(cause)); }
+      finally { setRecoveryReady(true); }
+    }, 0);
+    return () => globalThis.window.clearTimeout(timer);
+  }, [ownerId, boardId]);
+
   return <dialog ref={dialog} className="pcb-assistant-evidence-dialog pcb-analysis-dialog" aria-label="Engineering analyses" onCancel={event => { if (submitting) event.preventDefault(); }} onClose={onClose}>
     <button type="button" className="pcb-tool" disabled={submitting} onClick={() => dialog.current?.close()}>Close analyses</button><h2>Engineering analyses</h2><p>Results use immutable saved scenarios and revisions. Inference credentials and model-provider consent are not required for these deterministic runs.</p>
     {error ? <p role="alert" className="pcb-assistant-error">{error}</p> : null}{readError ? <p role="alert" className="pcb-assistant-error">Analysis status: {readError}. Use Refresh analyses to retry.</p> : null}{dirty || disabled ? <p className="pcb-assistant-notice">Finish saving or refreshing the board before starting a new analysis. Earlier results remain available for inspection.</p> : null}{caseError ? <p role="alert" className="pcb-assistant-notice">Scenario list: {caseError}</p> : null}
+    {!recoveryReady ? <p role="status">Checking saved analysis requests…</p> : null}
+    {recoveryError ? <div role="alert"><p className="pcb-assistant-error">{recoveryError}</p><button type="button" className="pcb-tool" onClick={() => { try { clearAssistantRecovery(globalThis.window.sessionStorage, ownerId, boardId); setPendingAnalysis(null); setRecoveryError(""); } catch (cause) { setRecoveryError(errorText(cause)); } }}>Remove invalid assistant recovery</button></div> : null}
+    {pendingAnalysis ? <section className="pcb-assistant-notice" aria-label="Unconfirmed analysis request"><h3>Recover a saved analysis request</h3><p>This exact request may already have reached the server. Retrying with its original request ID returns the existing job when admitted, or submits that same request if it was not admitted.</p><p>Saved revision {pendingAnalysis.revision ?? "unknown"} · request {pendingAnalysis.request_id ?? "invalid"}</p><button type="button" className="pcb-tool" disabled={submitting || !recoveryReady || Boolean(recoveryError)} onClick={() => void retrySavedAnalysis()}>{submitting ? "Checking saved analysis…" : "Retry saved analysis"}</button><button type="button" className="pcb-tool" disabled={submitting} onClick={() => { if (!globalThis.window.confirm("Forget this local analysis request identity? A server job may already exist. Inspect analysis history before starting another run.")) return; try { removeAssistantRecovery(globalThis.window.sessionStorage, ownerId, boardId, "analysis", "run"); setPendingAnalysis(null); setError(""); } catch (cause) { setRecoveryError(errorText(cause)); } }}>Forget unresolved analysis identity</button></section> : null}
     {knownRevision > revision ? <p role="alert" className="pcb-assistant-notice">The saved board is now revision {knownRevision}. Refresh the editor before focusing objects or starting another run.</p> : null}
-    <AssistantAnalysisRunForm scenarios={scenarios} scenarioId={scenarioId} onScenario={setScenarioId} scenario={scenario?.scenario_id === scenarioId && scenario.revision === revision ? scenario : null} board={dirty ? null : board} disabled={disabled || dirty || knownRevision > revision} submitting={submitting} onRun={input => void run(input)} onError={setError} />
+    <AssistantAnalysisRunForm scenarios={scenarios} scenarioId={scenarioId} onScenario={setScenarioId} scenario={scenario?.scenario_id === scenarioId && scenario.revision === revision ? scenario : null} board={dirty ? null : board} disabled={!recoveryReady || Boolean(recoveryError) || Boolean(pendingAnalysis) || disabled || dirty || knownRevision > revision} submitting={submitting} onRun={input => void run(input)} onError={setError} />
     <section aria-label="Analysis history"><h3>Saved analysis history</h3><label className="pcb-assistant-consent"><input type="checkbox" checked={onlyCurrent} onChange={event => { setOnlyCurrent(event.target.checked); setCursors([]); }} />Only saved revision {revision}</label><button type="button" className="pcb-tool" onClick={() => { setRefresh(current => current+1); setPollRefresh(current => current+1); setError(""); }}>Refresh analyses</button>
       {listScope !== scopeKey ? <p role="status">Loading analysis history...</p> : page.jobs.length ? <div className="pcb-analysis-table" tabIndex={0} role="region" aria-label="Saved analysis history table"><table><thead><tr><th>Created / revision</th><th>Analysis</th><th>Status</th><th>Result</th></tr></thead><tbody>{page.jobs.map(row => <tr key={row.job_id}><td>{new Date(row.created_at).toLocaleString()}<br />Revision {row.rev}</td><td>{row.run.analysis.kind.toUpperCase()}{row.cache_hit ? " · cache reused" : ""}</td><td>{row.status}{row.cancel_requested ? " · cancellation requested" : ""}</td><td><button type="button" className="pcb-tool" aria-pressed={jobId === row.job_id} onClick={() => chooseJob(row.job_id)}>Inspect {row.run.analysis.kind.toUpperCase()} {row.job_id.slice(0, 8)}</button></td></tr>)}</tbody></table></div> : <p>No analyses in this history scope.</p>}
       <div className="pcb-assistant-controls"><button type="button" className="pcb-tool" disabled={listScope !== scopeKey || !cursors.length} onClick={() => setCursors(current => current.slice(0, -1))}>Newer analyses</button><button type="button" className="pcb-tool" disabled={listScope !== scopeKey || !page.next_cursor} onClick={() => { if (page.next_cursor) setCursors(current => [...current, page.next_cursor!]); }}>Older analyses</button></div>
