@@ -23,12 +23,32 @@ test("actual paired SPICE jobs are reviewed, acknowledged and rerun on the saved
   await expect(spice.getByRole("combobox",{name:"Analysis scenario",exact:true})).toHaveValue(f.scenario_id);
   const beforeCommit=await (await page.request.get(`/api/boards/${f.board_id}`)).json();
   expect(beforeCommit).toEqual(initial);
-  const admission=page.waitForResponse(response=>response.url().endsWith(`/proposals/${f.proposal_id}/spice`)&&response.request().method()==="POST");
+  const pairPath=`/api/assistant/proposals/${f.proposal_id}/spice`;
+  type AdmittedPair={pair_id:string;baseline:{job_id:string};proposed:{job_id:string};preview_result_sha256:string|null};
+  const admissionCapture:{pair:AdmittedPair|null}={pair:null};
+  let lostPairId="",lostRequestId="";
+  let completeLostResponse!:()=>void;const lostResponse=new Promise<void>(resolve=>{completeLostResponse=resolve;});
+  const dropAdmissionResponse=async(route:import("@playwright/test").Route)=>{
+    if(route.request().method()!=="POST"){await route.continue();return;}
+    const response=await route.fetch();expect(response.status()).toBe(202);
+    const admitted=await response.json() as AdmittedPair;admissionCapture.pair=admitted;
+    lostPairId=admitted.pair_id;lostRequestId=route.request().postDataJSON().client_request_id;
+    await route.abort("failed");completeLostResponse();await page.unroute(`**${pairPath}`,dropAdmissionResponse);
+  };
+  await page.route(`**${pairPath}`,dropAdmissionResponse);
   await spice.getByRole("button",{name:"Run analysis",exact:true}).click();
-  const admitted=await admission;
-  expect(admitted.status()).toBe(202);
-  const pair=await admitted.json() as {pair_id:string;baseline:{job_id:string};proposed:{job_id:string};preview_result_sha256:string|null};
+  await lostResponse;
+  expect(admissionCapture.pair).not.toBeNull();
+  const pair=admissionCapture.pair as AdmittedPair;
+  expect(lostPairId).toBeTruthy();expect(lostRequestId).toBeTruthy();
   expect(pair.baseline.job_id).not.toBe(pair.proposed.job_id);
+  await page.reload();await expect(page.getByRole("application",{name:"PCB editor canvas"})).toBeVisible();
+  await page.getByRole("tab",{name:"Assistant",exact:true}).click();await page.getByRole("button",{name:"Edits",exact:true}).click();
+  await expect(dialog.getByRole("img",{name:"Proposed board geometry"})).toBeVisible();
+  await expect(spice.getByRole("article",{name:`SPICE comparison ${lostPairId}`,exact:true})).toBeVisible({timeout:60_000});
+  const recovered=await (await page.request.get(pairPath)).json() as {pairs:Array<{pair_id:string;client_request_id:string}>};
+  expect(recovered.pairs).toHaveLength(1);expect(recovered.pairs[0].pair_id).toBe(lostPairId);expect(recovered.pairs[0].client_request_id).toBe(lostRequestId);
+  await expect(spice.getByRole("region",{name:"Unconfirmed proposal comparison",exact:true})).toHaveCount(0);
   await expect(spice.getByText("Immutable solver comparison evidence",{exact:true})).toBeVisible({timeout:150_000});
   await expect(spice.getByRole("region",{name:"Actual saved baseline solve",exact:true})).toContainText("completed");
   await expect(spice.getByRole("region",{name:"Actual hypothetical preview solve",exact:true})).toContainText("completed");
