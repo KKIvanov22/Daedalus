@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import {
   ASSISTANT_RECOVERY_PREFIX,
   ASSISTANT_RECOVERY_REQUEST_TTL_MS,
+  LEGACY_ASSISTANT_UNDO_PREFIX,
   clearAllAssistantRecovery,
   clearAssistantRecoveryForBoard,
   readAssistantRecovery,
@@ -61,10 +62,14 @@ test("board and identity cleanup remove only the intended assistant recovery rec
   saveAssistantRecovery(storage, firstOwner, board, { kind: "scenario", key: "draft", request_id: null, revision: 1, input: { name: "Private draft" } }, { now: 10 });
   saveAssistantRecovery(storage, secondOwner, board, { kind: "spice_scenario", key: "draft", request_id: null, revision: 1, input: { name: "Other owner" } }, { now: 10 });
   saveAssistantRecovery(storage, firstOwner, otherBoard, { kind: "scenario", key: "draft", request_id: null, revision: 1, input: { name: "Other board" } }, { now: 10 });
+  storage.setItem(`${LEGACY_ASSISTANT_UNDO_PREFIX}${firstOwner}:${board}`, JSON.stringify({ source: "prior-client" }));
   clearAssistantRecoveryForBoard(storage, board);
   assert.equal(readAssistantRecovery(storage, firstOwner, otherBoard, 20).length, 1);
+  assert.equal(storage.getItem(`${LEGACY_ASSISTANT_UNDO_PREFIX}${firstOwner}:${board}`), null);
   saveAssistantRecovery(storage, firstOwner, board, { kind: "scenario", key: "draft", request_id: null, revision: 1, input: {} }, { now: 30 });
+  storage.setItem(`${LEGACY_ASSISTANT_UNDO_PREFIX}${firstOwner}:${board}`, JSON.stringify({ source: "prior-client" }));
   clearAllAssistantRecovery(storage);
   assert.equal(readAssistantRecovery(storage, firstOwner, board, 40).length, 0);
   assert.equal(readAssistantRecovery(storage, firstOwner, otherBoard, 40).length, 0);
+  assert.equal(storage.getItem(`${LEGACY_ASSISTANT_UNDO_PREFIX}${firstOwner}:${board}`), null);
 });

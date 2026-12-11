@@ -1,4 +1,5 @@
 export const ASSISTANT_RECOVERY_PREFIX = "pcb-assistant-command-recovery-v1:";
+export const LEGACY_ASSISTANT_UNDO_PREFIX = "pcb-assistant-undo-request-v1:";
 export const ASSISTANT_RECOVERY_SCHEMA = "assistant_command_recovery/1";
 export const ASSISTANT_RECOVERY_REQUEST_TTL_MS = 24 * 60 * 60 * 1000;
 export const ASSISTANT_RECOVERY_DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -110,7 +111,7 @@ export function clearAssistantRecoveryForBoard(storage: Storage, boardId: string
   const keys: string[] = [];
   for (let index = 0; index < storage.length; index++) {
     const key = storage.key(index);
-    if (key?.startsWith(ASSISTANT_RECOVERY_PREFIX) && key.endsWith(`:${boardId}`)) keys.push(key);
+    if ((key?.startsWith(ASSISTANT_RECOVERY_PREFIX) || key?.startsWith(LEGACY_ASSISTANT_UNDO_PREFIX)) && key.endsWith(`:${boardId}`)) keys.push(key);
   }
   for (const key of keys) storage.removeItem(key);
 }
@@ -119,7 +120,7 @@ export function clearAllAssistantRecovery(storage: Storage) {
   const keys: string[] = [];
   for (let index = 0; index < storage.length; index++) {
     const key = storage.key(index);
-    if (key?.startsWith(ASSISTANT_RECOVERY_PREFIX)) keys.push(key);
+    if (key?.startsWith(ASSISTANT_RECOVERY_PREFIX) || key?.startsWith(LEGACY_ASSISTANT_UNDO_PREFIX)) keys.push(key);
   }
   for (const key of keys) storage.removeItem(key);
 }

@@ -12,14 +12,14 @@ async function openEdits(page:Page) {
   return dialog;
 }
 
-test("editor review shows exact geometry/checks and explicitly commits and undoes a saved proposal",async({page})=>{
+test("editor review recovers a lost undo preview and explicitly commits the exact inverse",async({page})=>{
   test.setTimeout(240_000);
   const {board}=await setup(page),draft=await preview(page,board);
   const base=await request(page,`${draft.path}/base`);
   expect(base.status).toBe(200);expect(base.etag).toBe(`"${draft.receipt.base_sha256}"`);
   expect(createHash("sha256").update(base.text).digest("hex")).toBe(draft.receipt.base_sha256);
   expect(JSON.parse(base.text)).toEqual(board.board);
-  const dialog=await openEdits(page);
+  let dialog=await openEdits(page);
   await expect(dialog.getByRole("button",{name:"Approve this preview",exact:true})).toBeDisabled();
   await dialog.getByRole("button",{name:/^components · R1 ·/}).click();
   await expect(dialog.getByLabel("Selected exact change").locator("pre").last()).toContainText("30000001");
@@ -41,10 +41,24 @@ test("editor review shows exact geometry/checks and explicitly commits and undoe
   await expect(transaction.getByText("Actual checks on committed revision 2",{exact:true})).toBeVisible({timeout:90_000});
   let current=await (await page.request.get(`/api/boards/${board.board_id}`)).json();expect(current.board).toEqual({...draft.artifact.preview,revision:2});
   await transaction.getByText("Review an undo",{exact:true}).click();
+  const transactionId=(await transaction.locator("dd").nth(0).textContent())!.trim();
   await transaction.getByLabel("Undo rationale",{exact:true}).fill("Reverse this exact inspected placement");
   await transaction.getByLabel("Expected benefit of undo",{exact:true}).fill("Restore the original saved geometry");
   await transaction.getByLabel("Undo risks, one per line",{exact:true}).fill("SPICE and thermal analyses have not run");
+  let undoReceiptId="",undoRequestId="";
+  await page.route(`**/api/assistant/transactions/${transactionId}/undo-proposals`,async route=>{const response=await route.fetch();expect(response.status()).toBe(201);undoReceiptId=(await response.json()).proposal_id;undoRequestId=route.request().postDataJSON().client_request_id;await route.abort("failed");},{times:1});
   await transaction.getByRole("button",{name:"Create undo preview",exact:true}).click();
+  await expect(transaction.getByRole("alert")).toBeVisible();expect(undoReceiptId).toBeTruthy();expect(undoRequestId).toBeTruthy();
+  await expect(transaction.getByRole("region",{name:"Unconfirmed undo request",exact:true})).toBeVisible();
+  await page.reload();await expect(page.getByRole("application",{name:"PCB editor canvas"})).toBeVisible();
+  const recoveredDialog=await openEdits(page);
+  await recoveredDialog.getByRole("region",{name:"Committed edit history",exact:true}).getByRole("button",{name:/^Inspect edit revision 2/}).click();
+  const recoveredTransaction=recoveredDialog.getByRole("region",{name:"Committed assistant transaction",exact:true});
+  await expect(recoveredTransaction.getByRole("region",{name:"Unconfirmed undo request",exact:true})).toBeVisible();
+  const retry=page.waitForResponse(response=>response.url().endsWith(`/transactions/${transactionId}/undo-proposals`)&&response.request().method()==="POST");
+  await recoveredTransaction.getByRole("button",{name:"Retry saved undo",exact:true}).click();
+  const retried=await retry;expect(retried.status()).toBe(201);expect(retried.request().postDataJSON().client_request_id).toBe(undoRequestId);expect((await retried.json()).proposal_id).toBe(undoReceiptId);
+  dialog=recoveredDialog;
   await expect(dialog.getByRole("group",{name:"Explicit edit authorization",exact:true}).getByRole("button",{name:"Approve this preview",exact:true})).toBeVisible();
   await dialog.getByRole("checkbox",{name:acknowledgement,exact:true}).check();await dialog.getByRole("button",{name:"Approve this preview",exact:true}).click();
   await dialog.getByRole("button",{name:"Commit approved undo",exact:true}).click();
