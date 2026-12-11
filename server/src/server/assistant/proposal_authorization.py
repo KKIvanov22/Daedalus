@@ -1,11 +1,11 @@
 """Explicit owner approval and atomic publication of one immutable preview."""
 from dataclasses import replace
 from datetime import timedelta
+import base64
 import hashlib
 import hmac
 import json
 import re
-import secrets
 from typing import Annotated, Literal
 import uuid
 
@@ -15,6 +15,7 @@ from sqlalchemy import delete, func, select, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import undefer
 
+from server.core.config import settings
 from server.models import AssistantEditApproval, AssistantEditAuditEvent, AssistantEditPostCheck, AssistantEditTransaction, AssistantProposalSpicePair, PcbBoard, Project, User
 from server.domain.board_changes import canonical_json, content_hash
 from server.domain.inverse_transactions import make_inverse
@@ -40,6 +41,7 @@ class ApprovalSettings(DcpModel):
 
 
 class ApprovePreviewRequest(DcpModel):
+    client_request_id: uuid.UUID
     expected_revision_id: uuid.UUID
     payload_sha256: Sha256
     checks_sha256: Sha256
@@ -57,6 +59,7 @@ class ApprovePreviewRequest(DcpModel):
 class ApprovalGrant(DcpModel):
     schema_: Literal["edit_approval/1"] = Field(alias="schema",default="edit_approval/1")
     approval_id: uuid.UUID
+    client_request_id: uuid.UUID
     proposal_id: uuid.UUID
     board_id: uuid.UUID
     project_id: uuid.UUID
@@ -71,6 +74,13 @@ class ApprovalGrant(DcpModel):
 
 
 ApprovalCredential=Annotated[SecretStr,WithJsonSchema({"type":"string","minLength":43,"maxLength":43,"pattern":r"^[A-Za-z0-9_-]{43}$","writeOnly":True})]
+
+
+def approval_token_for(approval_id: uuid.UUID) -> str:
+    """Regenerate a short-lived approval credential without storing it in plaintext."""
+    key = hmac.new(settings.jwt_secret_key.encode("utf-8"), b"pcb-assistant-approval-token-v1", hashlib.sha256).digest()
+    token = hmac.new(key, approval_id.bytes, hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(token).rstrip(b"=").decode("ascii")
 
 
 class CommitPreviewRequest(DcpModel):
@@ -279,6 +289,27 @@ class ApprovalStore:
 
     def approve(self,identifier,user,body):
         body=ApprovePreviewRequest.model_validate(body.model_dump(mode="python",warnings=False))
+        request_hash=content_hash({"proposal_id":str(identifier),**body.model_dump(mode="json",exclude={"client_request_id"})})
+        if self.db.scalar(select(User.user_id).where(User.user_id==user).with_for_update()) is None:
+            raise HTTPException(404,"Approval account not found")
+        existing=self.db.scalar(select(AssistantEditApproval).options(undefer(AssistantEditApproval.token_digest)).where(
+            AssistantEditApproval.owner_user_id==user,AssistantEditApproval.client_request_id==body.client_request_id).with_for_update())
+        if existing is not None:
+            if existing.proposal_id!=identifier or not hmac.compare_digest(existing.request_sha256,request_hash):
+                raise HTTPException(409,"Approval request ID was used for different input")
+            now=self.previews.clock()
+            if existing.closed_at is not None:
+                raise HTTPException(409,"This approval request is no longer active; explicitly authorize a new request")
+            if existing.expires_at<=now:
+                close_approval(self.db,existing,"expired",now)
+                self.db.commit()
+                raise HTTPException(410,"Approval request expired; explicitly authorize a new request")
+            token=approval_token_for(existing.approval_id)
+            if not hmac.compare_digest(hashlib.sha256(token.encode("ascii")).hexdigest(),existing.token_digest or ""):
+                raise HTTPException(409,"The approval request cannot be recovered with the current server key; explicitly authorize a new request")
+            result=self.grant(existing,token)
+            self.db.commit()
+            return result
         row=self.previews.owned(identifier,user,body=True,lock=True)
         if body.expected_revision_id!=row.base_revision_id or body.payload_sha256!=row.payload_sha256:
             raise HTTPException(409,"Approval does not match the exact proposal/base")
@@ -294,6 +325,8 @@ class ApprovalStore:
         expected_spice=ProposalSpiceStore(self.db).acknowledgeable(identifier,user)
         if body.spice_acknowledgements!=expected_spice:
             raise HTTPException(409,{"code":"spice_acknowledgement_required","message":"Review and acknowledge every exact terminal baseline/proposed SPICE comparison before approving"})
+        if self.db.scalar(select(Project.project_id).where(Project.project_id==row.project_id).with_for_update()) is None:
+            raise HTTPException(404,"Approval project not found")
         now=self.previews.clock()
         if row.expires_at<=now:raise HTTPException(410,"Proposal preview expired")
         today=now.replace(hour=0,minute=0,second=0,microsecond=0)
@@ -304,22 +337,27 @@ class ApprovalStore:
             raise HTTPException(429,"Daily approval limit reached",headers={"Retry-After":"60"})
         for previous in self.db.scalars(select(table).where(table.proposal_id==identifier,table.closed_at.is_(None)).with_for_update()):
             close_approval(self.db,previous,"replaced",now)
-        token=secrets.token_urlsafe(32)
-        approval=table(approval_id=uuid.uuid4(),owner_user_id=user,project_id=row.project_id,board_id=row.board_id,proposal_id=identifier,
+        approval_id=uuid.uuid4()
+        token=approval_token_for(approval_id)
+        approval=table(approval_id=approval_id,client_request_id=body.client_request_id,owner_user_id=user,project_id=row.project_id,board_id=row.board_id,proposal_id=identifier,
             base_revision_id=row.base_revision_id,payload_sha256=row.payload_sha256,checks_sha256=checks_hash,inverse_sha256=content_hash(inverse.model_dump(mode="json")),
-            token_digest=hashlib.sha256(token.encode("ascii")).hexdigest(),created_at=now,expires_at=min(row.expires_at,now+timedelta(minutes=self.policy.minutes)),
+            request_sha256=request_hash,token_digest=hashlib.sha256(token.encode("ascii")).hexdigest(),created_at=now,expires_at=min(row.expires_at,now+timedelta(minutes=self.policy.minutes)),
             analysis_acknowledgements=expected_analyses,
             spice_acknowledgements=expected_spice,
             receipt_expires_at=row.receipt_expires_at)
         self.db.add(approval);self.db.flush()
         event(self.db,approval,"approved",now)
-        grant={"schema":"edit_approval/1","approval_id":str(approval.approval_id),"proposal_id":str(identifier),"board_id":str(row.board_id),
-            "project_id":str(row.project_id),"base_revision_id":str(row.base_revision_id),"payload_sha256":row.payload_sha256,"checks_sha256":checks_hash,
-            "inverse_sha256":approval.inverse_sha256,"expires_at":approval.expires_at.isoformat(),"approval_token":token}
-        grant["analysis_acknowledgements"]=approval.analysis_acknowledgements
-        grant["spice_acknowledgements"]=approval.spice_acknowledgements
+        grant=self.grant(approval,token)
         self.db.commit()
         return grant
+
+    @staticmethod
+    def grant(approval,token):
+        return {"schema":"edit_approval/1","approval_id":str(approval.approval_id),"client_request_id":str(approval.client_request_id),
+            "proposal_id":str(approval.proposal_id),"board_id":str(approval.board_id),"project_id":str(approval.project_id),
+            "base_revision_id":str(approval.base_revision_id),"payload_sha256":approval.payload_sha256,"checks_sha256":approval.checks_sha256,
+            "inverse_sha256":approval.inverse_sha256,"analysis_acknowledgements":approval.analysis_acknowledgements,
+            "spice_acknowledgements":approval.spice_acknowledgements,"expires_at":approval.expires_at.isoformat(),"approval_token":token}
 
     def stage_commit(self,identifier,user,body):
         body=CommitPreviewRequest.model_validate(body.model_dump(mode="python",warnings=False))

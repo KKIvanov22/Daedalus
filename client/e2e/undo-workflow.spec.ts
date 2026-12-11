@@ -34,7 +34,7 @@ test("approved undo restores exact saved content in a new revision and rejects s
     expect(artifact.source_inverse_sha256).toBe(source.inverse_sha256);
     expect((await request(page,`${proposal}/changes?limit=1`)).status).toBe(200);
     expect((await request(page,`${proposal}/changes/0`)).status).toBe(200);
-    const issued=await request(page,`${proposal}/approve`,{expected_revision_id:source.committed_revision_id,
+    const issued=await request(page,`${proposal}/approve`,{client_request_id:randomUUID(),expected_revision_id:source.committed_revision_id,
       payload_sha256:receipt.payload_sha256,checks_sha256:artifact.checks_sha256,acknowledge_risks:true});
     expect(issued.status).toBe(201);
     const approval=JSON.parse(issued.text);
@@ -65,7 +65,7 @@ test("approved undo restores exact saved content in a new revision and rejects s
     expect(pending.status).toBe(201);
     const next=JSON.parse(pending.text),nextPath=`/api/assistant/proposals/${next.proposal_id}`;
     const nextArtifact=JSON.parse((await request(page,`${nextPath}/artifact`)).text);
-    const nextGrant=JSON.parse((await request(page,`${nextPath}/approve`,{expected_revision_id:reversed.committed_revision_id,payload_sha256:next.payload_sha256,
+    const nextGrant=JSON.parse((await request(page,`${nextPath}/approve`,{client_request_id:randomUUID(),expected_revision_id:reversed.committed_revision_id,payload_sha256:next.payload_sha256,
       checks_sha256:nextArtifact.checks_sha256,acknowledge_risks:true})).text);
     const advanced=await page.request.post(`/api/boards/${board.board_id}/commits`,{headers:{Origin:origin},data:{base_revision_id:reversed.committed_revision_id,
       client_commit_id:randomUUID(),operations:[{operation_id:randomUUID(),operation_version:1,type:"set_rule",payload:{rule:"min_clearance_nm",value_nm:123_457}}]}});

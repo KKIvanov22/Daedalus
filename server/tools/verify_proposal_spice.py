@@ -164,7 +164,7 @@ print(json.dumps(result.data["proposal"],separators=(",",":")))
         api.request(f"/assistant/analyses/{base['job_id']}/window",{"signal_id":signal["signal_id"],"start":axis["start"],"stop":axis["stop"],"max_points":4},foreign,expected=404)
 
         approval=f"/assistant/proposals/{receipt['proposal_id']}/approve"
-        approve={"expected_revision_id":receipt["base_revision_id"],"payload_sha256":receipt["payload_sha256"],"checks_sha256":artifact["checks_sha256"],"acknowledge_risks":True}
+        approve={"client_request_id":str(uuid.uuid4()),"expected_revision_id":receipt["base_revision_id"],"payload_sha256":receipt["payload_sha256"],"checks_sha256":artifact["checks_sha256"],"acknowledge_risks":True}
         api.request(approval,approve,owner,expected=409)
         api.request(approval,{**approve,"spice_acknowledgements":["0"*64]},owner,expected=409)
         approval_status,approval_result=api.request(approval,{**approve,"spice_acknowledgements":[pair["preview_result_sha256"]]},owner,(201,409),with_status=True)

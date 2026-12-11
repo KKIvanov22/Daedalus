@@ -11,7 +11,12 @@ test("approval gateway binds an exact preview, commits once and exposes actual p
   expect(issued.status).toBe(201);
   expect(issued.cache).toBe("no-store");
   const old=JSON.parse(issued.text);
-  const rotated=await request(page,`${path}/approve`,approve);
+  const recovered=await request(page,`${path}/approve`,approve);
+  expect(recovered.status).toBe(201);
+  const recoveredGrant=JSON.parse(recovered.text);
+  expect(recoveredGrant.approval_id).toBe(old.approval_id);
+  expect(recoveredGrant.approval_token).toBe(old.approval_token);
+  const rotated=await request(page,`${path}/approve`,{...approve,client_request_id:randomUUID()});
   expect(rotated.status).toBe(201);
   const grant=JSON.parse(rotated.text);
   const body={client_request_id:randomUUID(),approval_id:grant.approval_id,expected_revision_id:board.revision_id,payload_sha256:receipt.payload_sha256,approval_token:grant.approval_token};
@@ -79,7 +84,7 @@ test("explicit revocation and actual logout invalidate pending approval credenti
   const body={client_request_id:randomUUID(),approval_id:grant.approval_id,expected_revision_id:board.revision_id,payload_sha256:receipt.payload_sha256,approval_token:grant.approval_token};
   expect((await request(page,`${path}/revoke-approval`,{payload_sha256:receipt.payload_sha256})).status).toBe(200);
   expect((await request(page,`${path}/commit`,body)).status).toBe(403);
-  const second=await request(page,`${path}/approve`,approve);
+  const second=await request(page,`${path}/approve`,{...approve,client_request_id:randomUUID()});
   expect(second.status).toBe(201);
   const pending=JSON.parse(second.text);
   expect((await page.request.post("/api/auth/logout",{headers:{Origin:origin}})).status()).toBe(204);

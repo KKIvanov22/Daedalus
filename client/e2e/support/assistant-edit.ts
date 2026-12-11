@@ -36,6 +36,6 @@ export async function preview(page:Page,board:{board_id:string;revision_id:strin
   expect(response.status).toBe(200);
   expect(createHash("sha256").update(response.text).digest("hex")).toBe(receipt.payload_sha256);
   const artifact=JSON.parse(response.text);
-  const approve={expected_revision_id:board.revision_id,payload_sha256:receipt.payload_sha256,checks_sha256:artifact.checks_sha256,acknowledge_risks:true};
+  const approve={client_request_id:randomUUID(),expected_revision_id:board.revision_id,payload_sha256:receipt.payload_sha256,checks_sha256:artifact.checks_sha256,acknowledge_risks:true};
   return {receipt,path,artifact,approve};
 }

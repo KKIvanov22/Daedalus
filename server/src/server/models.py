@@ -709,12 +709,15 @@ class AssistantEditApproval(Base):
         Index("ix_edit_approval_expiry", "closed_at", "expires_at"),
         Index("ix_edit_approval_receipt_expiry", "receipt_expires_at"),
         Index("uq_edit_approval_live_proposal", "proposal_id", unique=True, postgresql_where=text("closed_at IS NULL")),
+        UniqueConstraint("owner_user_id", "client_request_id", name="uq_edit_approval_owner_request"),
         CheckConstraint("expires_at > created_at AND expires_at <= created_at + interval '1 hour' AND receipt_expires_at >= expires_at", name="ck_edit_approval_expiry"),
         CheckConstraint("(closed_at IS NULL AND closed_reason IS NULL AND token_digest IS NOT NULL AND token_digest ~ '^[0-9a-f]{64}$') OR (closed_at IS NOT NULL AND closed_reason IS NOT NULL AND token_digest IS NULL AND closed_reason IN ('consumed','replaced','revoked','dismissed','expired','logout'))", name="ck_edit_approval_state"),
+        CheckConstraint("request_sha256 ~ '^[0-9a-f]{64}$'", name="ck_edit_approval_request_sha256"),
         CheckConstraint("jsonb_typeof(analysis_acknowledgements)='array' AND jsonb_array_length(analysis_acknowledgements)<=16",name="ck_edit_approval_analysis_acknowledgements"),
         CheckConstraint("jsonb_typeof(spice_acknowledgements)='array' AND jsonb_array_length(spice_acknowledgements)<=8",name="ck_edit_approval_spice_acknowledgements"),
     )
     approval_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    client_request_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     owner_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False)
     project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("projects.project_id", ondelete="CASCADE"), nullable=False)
     board_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("pcb_boards.board_id", ondelete="CASCADE"), nullable=False)
@@ -724,6 +727,7 @@ class AssistantEditApproval(Base):
     payload_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     checks_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     inverse_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    request_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     analysis_acknowledgements: Mapped[list] = mapped_column(JSONB,nullable=False,default=list,server_default=text("'[]'::jsonb"))
     spice_acknowledgements: Mapped[list] = mapped_column(JSONB,nullable=False,default=list,server_default=text("'[]'::jsonb"))
     token_digest: Mapped[str | None] = mapped_column(String(64), nullable=True, deferred=True)

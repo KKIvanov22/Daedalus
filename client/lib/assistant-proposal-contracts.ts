@@ -25,7 +25,7 @@ export type EditArtifact = {
   preview:CanonicalBoard; changes:EditChange[]; checks_sha256:string;
   checks:{ phase:"preview"; engine:string; engine_sha256:string; rules:{rule_id:string;category:string}[]; baseline:EditReport; proposed:EditReport; not_run:{analysis:string;reason:string}[]; post_commit:"not_run";bound_analyses?:EditPreviewAnalysis[] };
 };
-export type EditApproval = { approval_id:string; proposal_id:string; board_id:string; project_id:string; base_revision_id:string; payload_sha256:string; checks_sha256:string; inverse_sha256:string; expires_at:string; approval_token:string;analysis_acknowledgements?:string[];spice_acknowledgements?:string[] };
+export type EditApproval = { approval_id:string; client_request_id:string; proposal_id:string; board_id:string; project_id:string; base_revision_id:string; payload_sha256:string; checks_sha256:string; inverse_sha256:string; expires_at:string; approval_token:string;analysis_acknowledgements?:string[];spice_acknowledgements?:string[] };
 export type EditCommitIdentity = { proposal_id:string; board_id:string; owner_user_id:string; client_request_id:string; approval_id:string; expected_revision_id:string; payload_sha256:string };
 export type EditTransaction = {
   transaction_id:string; proposal_id:string; approval_id:string; client_request_id:string; project_id:string; board_id:string;

@@ -53,7 +53,7 @@ def verify():
         receipt=previews.create(board_id,user,request)
         proposal=uuid.UUID(receipt["proposal_id"])
         artifact=json.loads(previews.artifact(previews.owned(proposal,user,body=True),previews.clock()))
-        approval_request=ApprovePreviewRequest(expected_revision_id=base_id,payload_sha256=receipt["payload_sha256"],checks_sha256=content_hash(artifact["checks"]),acknowledge_risks=True)
+        approval_request=ApprovePreviewRequest(client_request_id=uuid.uuid4(),expected_revision_id=base_id,payload_sha256=receipt["payload_sha256"],checks_sha256=content_hash(artifact["checks"]),acknowledge_risks=True)
         approvals=ApprovalStore(db)
         expect_http(409,lambda:approvals.approve(proposal,user,approval_request.model_copy(update={"checks_sha256":"0"*64})))
         db.rollback()
@@ -66,10 +66,21 @@ def verify():
         else:raise AssertionError("Database accepted approval without issuance audit")
         first=approvals.approve(proposal,user,approval_request)
         second=approvals.approve(proposal,user,approval_request)
-        first_id,approval_id=uuid.UUID(first["approval_id"]),uuid.UUID(second["approval_id"])
+        first_id=uuid.UUID(first["approval_id"])
+        assert first_id==uuid.UUID(second["approval_id"]) and first["approval_token"]==second["approval_token"]
+        def recover_approval():
+            with SessionLocal() as other_db:return ApprovalStore(other_db).approve(proposal,user,approval_request)
+        with ThreadPoolExecutor(max_workers=4) as pool:recovered_grants=list(pool.map(lambda _:recover_approval(),range(4)))
+        assert all(value["approval_id"]==first["approval_id"] and value["approval_token"]==first["approval_token"] for value in recovered_grants)
+        assert db.scalar(select(func.count()).select_from(AssistantEditApproval).where(AssistantEditApproval.proposal_id==proposal))==1
+        expect_http(409,lambda:approvals.approve(proposal,user,approval_request.model_copy(update={"checks_sha256":"0"*64})))
+        db.rollback()
+        rotated=approvals.approve(proposal,user,approval_request.model_copy(update={"client_request_id":uuid.uuid4()}))
+        approval_id=uuid.UUID(rotated["approval_id"])
+        assert approval_id!=first_id and rotated["approval_token"]!=first["approval_token"]
         old=db.get(AssistantEditApproval,first_id)
         assert old.closed_reason=="replaced" and old.token_digest is None
-        body=CommitPreviewRequest(client_request_id=client_id,approval_id=approval_id,expected_revision_id=base_id,payload_sha256=receipt["payload_sha256"],approval_token=second["approval_token"])
+        body=CommitPreviewRequest(client_request_id=client_id,approval_id=approval_id,expected_revision_id=base_id,payload_sha256=receipt["payload_sha256"],approval_token=rotated["approval_token"])
         expect_http(403,lambda:approvals.stage_commit(proposal,user,body.model_copy(update={"approval_token":None})))
         db.rollback()
         wrong=CommitPreviewRequest(**{**body.model_dump(mode="python"),"approval_token":"X"*43})
@@ -83,7 +94,7 @@ def verify():
         assert db.get(AssistantEditPostCheck,staged_tx).status=="pending"
         with SessionLocal() as observer:
             untouched=observer.scalar(select(AssistantEditApproval).options(undefer(AssistantEditApproval.token_digest)).where(AssistantEditApproval.approval_id==approval_id))
-            assert untouched.closed_at is None and untouched.token_digest==hashlib.sha256(second["approval_token"].encode()).hexdigest()
+            assert untouched.closed_at is None and untouched.token_digest==hashlib.sha256(rotated["approval_token"].encode()).hexdigest()
             assert observer.get(AssistantEditTransaction,staged_tx) is None
             assert observer.get(PcbBoardRevision,staged_revision) is None
             assert observer.get(PcbBoard,board_id).current_revision==1
@@ -150,6 +161,7 @@ def verify():
         else:raise AssertionError("Database accepted standalone committed history erasure")
         recovered=approvals.commit(proposal,user,body.model_copy(update={"approval_token":None}))
         assert recovered["transaction_id"]==str(transaction_id)
+        expect_http(409,lambda:approvals.approve(proposal,user,approval_request.model_copy(update={"client_request_id":uuid.UUID(rotated["client_request_id"])})))
         expect_http(409,lambda:approvals.stage_commit(proposal,user,body.model_copy(update={"payload_sha256":"0"*64})))
         db.rollback()
         # Publish a separate QA edit and claim its post-check in the caller's
@@ -162,7 +174,7 @@ def verify():
             operations=[{"type":"set_rule","payload":{"rule":"min_trace_width_nm","value_nm":200_003}}]))
         fresh_id=uuid.UUID(fresh["proposal_id"])
         source=json.loads(previews.artifact(previews.owned(fresh_id,user,body=True),previews.clock()))
-        grant=approvals.approve(fresh_id,user,ApprovePreviewRequest(expected_revision_id=base.revision_id,payload_sha256=fresh["payload_sha256"],checks_sha256=source["checks_sha256"],acknowledge_risks=True))
+        grant=approvals.approve(fresh_id,user,ApprovePreviewRequest(client_request_id=uuid.uuid4(),expected_revision_id=base.revision_id,payload_sha256=fresh["payload_sha256"],checks_sha256=source["checks_sha256"],acknowledge_risks=True))
         fresh_body=CommitPreviewRequest(client_request_id=uuid.uuid4(),approval_id=uuid.UUID(grant["approval_id"]),expected_revision_id=base.revision_id,payload_sha256=fresh["payload_sha256"],approval_token=grant["approval_token"])
         staged=approvals.stage_commit(fresh_id,user,fresh_body)
         checked_id=staged.transaction_id

@@ -37,7 +37,7 @@ def expect_http(status,call):
 def authorize(store,receipt,user):
     identifier=uuid.UUID(receipt["proposal_id"])
     artifact=json.loads(store.previews.artifact(store.previews.owned(identifier,user,body=True),store.previews.clock()))
-    grant=store.approve(identifier,user,ApprovePreviewRequest(expected_revision_id=receipt["base_revision_id"],payload_sha256=receipt["payload_sha256"],
+    grant=store.approve(identifier,user,ApprovePreviewRequest(client_request_id=uuid.uuid4(),expected_revision_id=receipt["base_revision_id"],payload_sha256=receipt["payload_sha256"],
         checks_sha256=artifact["checks_sha256"],acknowledge_risks=True))
     body=CommitPreviewRequest(client_request_id=uuid.uuid4(),approval_id=grant["approval_id"],expected_revision_id=receipt["base_revision_id"],
         payload_sha256=receipt["payload_sha256"],approval_token=grant["approval_token"])

@@ -29,7 +29,7 @@ def verify():
         receipt=api.request(f"/assistant/boards/{target}/proposals",{"client_request_id":str(uuid.uuid4()),"expected_revision_id":base,
             "rationale":"Inspect this exact rule edit","expected_benefit":"Explicit QA assumption only","risks":["No SPICE or thermal scenario was run"],"operations":[{"type":"set_rule","payload":{"rule":rule,"value_nm":value}}]},owner,201)
         artifact=api.request(f"/assistant/proposals/{receipt['proposal_id']}/artifact",token=owner)
-        grant=api.request(f"/assistant/proposals/{receipt['proposal_id']}/approve",{"expected_revision_id":base,"payload_sha256":receipt["payload_sha256"],"checks_sha256":artifact["checks_sha256"],"acknowledge_risks":True},owner,201)
+        grant=api.request(f"/assistant/proposals/{receipt['proposal_id']}/approve",{"client_request_id":str(uuid.uuid4()),"expected_revision_id":base,"payload_sha256":receipt["payload_sha256"],"checks_sha256":artifact["checks_sha256"],"acknowledge_risks":True},owner,201)
         tx=api.request(f"/assistant/proposals/{receipt['proposal_id']}/commit",{"client_request_id":str(uuid.uuid4()),"approval_id":grant["approval_id"],"approval_token":grant["approval_token"],"expected_revision_id":base,"payload_sha256":receipt["payload_sha256"]},owner,201)
         return receipt,tx
     for rule,value in [("min_clearance_nm",0),("min_trace_width_nm",200_003)]:

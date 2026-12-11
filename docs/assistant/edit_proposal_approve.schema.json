@@ -3,6 +3,11 @@
   "$id": "https://daedalus.local/schemas/edit_proposal_approve/1",
   "additionalProperties": false,
   "properties": {
+    "client_request_id": {
+      "format": "uuid",
+      "title": "Client Request Id",
+      "type": "string"
+    },
     "expected_revision_id": {
       "format": "uuid",
       "title": "Expected Revision Id",
@@ -45,6 +50,7 @@
     }
   },
   "required": [
+    "client_request_id",
     "expected_revision_id",
     "payload_sha256",
     "checks_sha256",

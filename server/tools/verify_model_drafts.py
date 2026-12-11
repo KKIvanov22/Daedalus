@@ -116,15 +116,15 @@ def main():
             assert artifact["source"]==source_from_row(row).model_dump(mode="json")
             assert db.scalar(select(func.count()).select_from(AssistantToolRun).where(AssistantToolRun.message_id==scope.message_id))==1
             assert db.scalar(select(func.count()).select_from(AssistantEvent).where(AssistantEvent.message_id==scope.message_id,AssistantEvent.event_type=="tool_completed"))==1
-            rejected({409},lambda:ApprovalStore(db).approve(identifier,user,ApprovePreviewRequest(expected_revision_id=scope.revision_id,payload_sha256=receipt["payload_sha256"],checks_sha256=artifact["checks_sha256"],acknowledge_risks=True)))
+            rejected({409},lambda:ApprovalStore(db).approve(identifier,user,ApprovePreviewRequest(client_request_id=uuid.uuid4(),expected_revision_id=scope.revision_id,payload_sha256=receipt["payload_sha256"],checks_sha256=artifact["checks_sha256"],acknowledge_risks=True)))
             db.rollback()
             # Bypassing the application guard still cannot issue a pending
             # source grant. The other metadata satisfies the existing guard.
             try:
                 with db.begin_nested():
                     row=ProposalStore(db).owned(identifier,user);now=ProposalStore(db).clock()
-                    db.add(AssistantEditApproval(approval_id=uuid.uuid4(),owner_user_id=user,project_id=row.project_id,board_id=row.board_id,proposal_id=identifier,
-                        base_revision_id=row.base_revision_id,payload_sha256=row.payload_sha256,checks_sha256=artifact["checks_sha256"],inverse_sha256=artifact["checks_sha256"],
+                    db.add(AssistantEditApproval(approval_id=uuid.uuid4(),client_request_id=uuid.uuid4(),owner_user_id=user,project_id=row.project_id,board_id=row.board_id,proposal_id=identifier,
+                        base_revision_id=row.base_revision_id,payload_sha256=row.payload_sha256,checks_sha256=artifact["checks_sha256"],inverse_sha256=artifact["checks_sha256"],request_sha256="0"*64,
                         token_digest=secrets.token_hex(32),created_at=now,expires_at=now+timedelta(minutes=1),receipt_expires_at=row.receipt_expires_at))
                     db.flush()
             except DBAPIError as error:assert error.orig.diag.constraint_name=="ck_model_source_ready"
@@ -139,7 +139,7 @@ def main():
         with SessionLocal() as db:
             store=ProposalStore(db);row=store.owned(identifier,user,body=True)
             assert store.summary(row,store.clock())["status"]=="draft"
-            grant=ApprovalStore(db).approve(identifier,user,ApprovePreviewRequest(expected_revision_id=scope.revision_id,payload_sha256=receipt["payload_sha256"],checks_sha256=artifact["checks_sha256"],acknowledge_risks=True))
+            grant=ApprovalStore(db).approve(identifier,user,ApprovePreviewRequest(client_request_id=uuid.uuid4(),expected_revision_id=scope.revision_id,payload_sha256=receipt["payload_sha256"],checks_sha256=artifact["checks_sha256"],acknowledge_risks=True))
             body=CommitPreviewRequest(client_request_id=uuid.uuid4(),approval_id=uuid.UUID(grant["approval_id"]),expected_revision_id=scope.revision_id,payload_sha256=receipt["payload_sha256"],approval_token=grant["approval_token"])
             tx=ApprovalStore(db).commit(identifier,user,body)
             audit=json.loads(ApprovalStore(db).audit(uuid.UUID(tx["transaction_id"]),user)[1]);assert audit["source"]==receipt["source"]
@@ -157,7 +157,7 @@ def main():
         complete(revoked,revoked_receipt)
         with SessionLocal() as db:
             store=ProposalStore(db);a=json.loads(store.artifact(store.owned(revoked_id,user,body=True),store.clock()))
-            revoked_grant=ApprovalStore(db).approve(revoked_id,user,ApprovePreviewRequest(expected_revision_id=revoked.revision_id,payload_sha256=revoked_receipt["payload_sha256"],checks_sha256=a["checks_sha256"],acknowledge_risks=True))
+            revoked_grant=ApprovalStore(db).approve(revoked_id,user,ApprovePreviewRequest(client_request_id=uuid.uuid4(),expected_revision_id=revoked.revision_id,payload_sha256=revoked_receipt["payload_sha256"],checks_sha256=a["checks_sha256"],acknowledge_risks=True))
             SessionStore(db).consent(revoked_session,user,False,None)
             SessionStore(db).consent(revoked_session,user,True,revoked.provider_binding)
             assert store.summary(store.owned(revoked_id,user),store.clock())["status"]=="source_unavailable"

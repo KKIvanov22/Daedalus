@@ -14,6 +14,11 @@
       "title": "Approval Id",
       "type": "string"
     },
+    "client_request_id": {
+      "format": "uuid",
+      "title": "Client Request Id",
+      "type": "string"
+    },
     "proposal_id": {
       "format": "uuid",
       "title": "Proposal Id",
@@ -82,6 +87,7 @@
   },
   "required": [
     "approval_id",
+    "client_request_id",
     "proposal_id",
     "board_id",
     "project_id",

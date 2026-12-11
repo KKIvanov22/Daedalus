@@ -88,14 +88,14 @@ def main():
         assert bound[2].proposed.results[0].trace.voltage_drop_v<0
         assert api.request(f"/boards/{f['board_id']}",token=owner)["revision_id"]==base["revision_id"]
         api.request(detail+"/artifact",token=foreign,expected=404)
-        approve={"expected_revision_id":base["revision_id"],"payload_sha256":receipt["payload_sha256"],"checks_sha256":artifact["checks_sha256"],"acknowledge_risks":True}
+        approve={"client_request_id":str(uuid.uuid4()),"expected_revision_id":base["revision_id"],"payload_sha256":receipt["payload_sha256"],"checks_sha256":artifact["checks_sha256"],"acknowledge_risks":True}
         api.request(detail+"/approve",approve,owner,409)
         api.request(detail+"/approve",{**approve,"analysis_acknowledgements":["0"*64]*3},owner,409)
         with SessionLocal() as db:
             row=db.get(AssistantEditProposal,uuid.UUID(pid));now=db.scalar(select(func.clock_timestamp()))
             try:
                 with db.begin_nested():
-                    db.add(AssistantEditApproval(approval_id=uuid.uuid4(),owner_user_id=user,project_id=row.project_id,board_id=row.board_id,proposal_id=row.proposal_id,base_revision_id=row.base_revision_id,payload_sha256=row.payload_sha256,checks_sha256=artifact["checks_sha256"],inverse_sha256="0"*64,token_digest=secrets.token_hex(32),analysis_acknowledgements=[],created_at=now,expires_at=now+timedelta(minutes=1),receipt_expires_at=row.receipt_expires_at));db.flush()
+                    db.add(AssistantEditApproval(approval_id=uuid.uuid4(),client_request_id=uuid.uuid4(),owner_user_id=user,project_id=row.project_id,board_id=row.board_id,proposal_id=row.proposal_id,base_revision_id=row.base_revision_id,payload_sha256=row.payload_sha256,checks_sha256=artifact["checks_sha256"],inverse_sha256="0"*64,request_sha256="0"*64,token_digest=secrets.token_hex(32),analysis_acknowledgements=[],created_at=now,expires_at=now+timedelta(minutes=1),receipt_expires_at=row.receipt_expires_at));db.flush()
             except DBAPIError as error:assert error.orig.diag.constraint_name=="ck_edit_analysis_acknowledgements"
             else:raise AssertionError("Database issued a grant with missing calculation acknowledgements")
         # Retain a coherent immutable QA artifact with a different calculation
