@@ -12,6 +12,8 @@ GEMINI_MODEL_STANDARD=your-accessible-tool-capable-model
 
 Model access and service availability must be checked with the actual account. On 2026-10-22 the replacement key could list Gemini 2.5 Flash, but inference returned HTTP 404 stating that it was unavailable to new users. The configured Gemini 3.8 Flash then passed the real tool-calling capability check after an initial HTTP 503. Listing a model is not proof that the account can generate with it. Model identifiers remain configuration, with no automatic substitution.
 
+On 2026-12-11 the local `server/.env` model was changed from `gemini-4-hydrogen` to the previously verified `gemini-3.8-flash`. Google's live model list still included `gemini-4-hydrogen` with `generateContent` support, so this was not a confirmed rename. The new setting passed one real function-call capability check after API and assistant-worker recreation. Two full assistant-turn verifier runs then failed with `provider_http_503`; worker logs confirmed HTTP 503 from Gemini. A test call to the listed `gemini-4-neon` returned HTTP 429 quota exceeded. Keep the 3.8 setting for now; the full-turn provider gate remains open until an actual turn completes.
+
 ## OpenAI
 
 ```dotenv
