@@ -128,12 +128,21 @@ test("a lost real commit response recovers after reload with the original reques
 
 test("a real cross-tab logout removes cached approval controls and preview geometry",async({page,context})=>{
   test.setTimeout(120_000);
-  const {board}=await setup(page);await preview(page,board);const dialog=await openEdits(page);
+  const {board}=await setup(page),draft=await preview(page,board),dialog=await openEdits(page);
+  let grantToken="",requestFinished=false;
+  await page.route(`**/api/assistant/proposals/${draft.receipt.proposal_id}/approve`,async route=>{
+    const actual=await route.fetch();expect(actual.status()).toBe(201);grantToken=(await actual.json()).approval_token;requestFinished=true;await route.abort("failed");
+  },{times:1});
   await dialog.getByRole("checkbox",{name:acknowledgement,exact:true}).check();await dialog.getByRole("button",{name:"Approve this preview",exact:true}).click();
-  await expect(dialog.getByRole("button",{name:"Commit approved edit",exact:true})).toBeVisible();
+  await expect.poll(()=>requestFinished).toBe(true);
+  const pending=dialog.getByRole("region",{name:"Unconfirmed approval request",exact:true});await expect(pending).toBeVisible();
+  await expect(pending.getByRole("button",{name:"Retry saved approval request",exact:true})).toBeVisible();
+  const recovery=await page.evaluate(()=>Object.entries(sessionStorage).find(([key])=>key.startsWith("pcb-assistant-command-recovery-v1:"))?.[1]??"");
+  expect(recovery).toContain(draft.receipt.proposal_id);expect(recovery).not.toContain(grantToken);
   const other=await context.newPage();await other.goto("/");await other.getByRole("button",{name:"Sign out",exact:true}).click();
   await expect(page.getByRole("dialog",{name:"Assistant edits",exact:true})).toHaveCount(0);await expect(page.locator("canvas")).toHaveCount(0);
   await expect(page).toHaveURL(/\/auth/);
+  await expect.poll(()=>page.evaluate(()=>Object.keys(sessionStorage).filter(key=>key.startsWith("pcb-assistant-command-recovery-v1:")))).toEqual([]);
 });
 
 test("a real unsaved local draft pauses authorization without changing the immutable preview",async({page})=>{
