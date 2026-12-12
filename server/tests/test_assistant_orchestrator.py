@@ -5,9 +5,9 @@ import uuid
 
 from server.assistant.context import BoardProjection
 from server.assistant.dcp import DcpModel, packet
-from server.assistant.orchestrator import Orchestrator, TurnBudget, TurnError, TOOL_MODELS, declarations, strict_schema
+from server.assistant.orchestrator import CATALOG_INSTRUCTIONS, ROUTER_INSTRUCTIONS, INSTRUCTIONS, Orchestrator, TurnBudget, TurnError, TOOL_MODELS, declarations, strict_schema
 from server.assistant.toolsets import COMMON_TOOLS, TOOLSETS, tool_names
-from server.assistant.providers import ModelTurn, ToolCall
+from server.assistant.providers import ModelTurn, ProviderError, ToolCall
 from server.assistant.reads import CursorCodec
 from test_assistant_context import fixture
 
@@ -26,6 +26,10 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
     def test_every_tool_is_discoverable_without_sending_the_full_catalog(self):
         registered = set(COMMON_TOOLS).union(*(set(names) for names in TOOLSETS.values()))
         self.assertEqual(registered, set(TOOL_MODELS))
+        self.assertIn("compare_component_specs", TOOLSETS["catalog"])
+        self.assertIn("optimize_component_alternatives", TOOLSETS["catalog_compare"])
+        self.assertLess(len(ROUTER_INSTRUCTIONS), len(INSTRUCTIONS))
+        self.assertLess(len(CATALOG_INSTRUCTIONS), len(INSTRUCTIONS))
         complete = len(json.dumps(declarations(), separators=(",", ":")).encode())
         for group in TOOLSETS:
             active = declarations(tool_names(group))
@@ -152,6 +156,26 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(TurnError) as error:
             await self.run_calls([[ToolCall("c1", "get_board_overview", {})]], replace(TurnBudget(), max_total_tokens=1))
         self.assertEqual(error.exception.code, "token_budget_exceeded")
+
+    async def test_measured_usage_from_incomplete_provider_turn_is_published(self):
+        class IncompleteAdapter:
+            async def complete(self, **kwargs):
+                raise ProviderError("provider_incomplete", usage={"input_tokens": 30, "output_tokens": 12, "reasoning_tokens": 8, "cached_input_tokens": 2, "total_tokens": 42})
+
+        events = []
+        async def check():return None
+        async def record(*args):raise AssertionError("An incomplete response cannot execute tools")
+        async def progress(event_type, payload):events.append((event_type, payload))
+
+        with self.assertRaises(ProviderError):
+            await Orchestrator(self.projection, IncompleteAdapter(), CursorCodec("secret"), TurnBudget()).run(
+                request_id="r", session_id="s", text="inspect", selected=[], viewport_um=None, history=[], check=check, record=record, progress=progress)
+
+        usage = next(payload for event_type, payload in reversed(events) if event_type == "usage")
+        self.assertEqual(usage["total_tokens"], 42)
+        self.assertEqual(usage["input_tokens"], 30)
+        self.assertEqual(usage["model_steps"], 1)
+        self.assertGreater(usage["tool_schema_bytes"], 0)
 
     async def test_large_tool_result_is_explicitly_partial(self):
         await self.run_calls([[ToolCall("c1", "get_component", {"target": "U1"})], [ToolCall("finish", "finish_answer", self.final(certainty="insufficient_evidence", limitations=["Need narrower scope"]))]], replace(TurnBudget(), max_tool_bytes=50))

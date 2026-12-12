@@ -139,6 +139,12 @@ class CatalogToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(usage["active_toolset"],"catalog")
         self.assertEqual(recorded[1][1]["data"]["result"]["record"]["revision_id"],str(saved.revision_id))
         self.assertEqual(recorded[1][1]["data"]["catalog_records"][0]["part_id"],str(saved.part_id))
+        model_lookup=next(item["result"] for item in adapter.inputs[2]["conversation"] if item.get("role")=="tool" and item.get("name")=="get_component_specs")
+        self.assertEqual(model_lookup["data"]["model_view"],"catalog_tool_model_view/1")
+        self.assertNotIn("record_bytes",model_lookup["data"]["result"]["record"])
+        self.assertIn("record_bytes",recorded[1][1]["data"]["result"]["record"])
+        self.assertTrue(model_lookup["data"]["result"]["attributes"][0]["attribute"]["citations"])
+        self.assertTrue(model_lookup["data"]["result"]["provenance"]["sources"][0]["receipt"]["sha256"])
         self.assertNotIn("get_component_specs",{row["name"] for row in adapter.inputs[0]["tools"]})
         self.assertIn("get_component_specs",{row["name"] for row in adapter.inputs[1]["tools"]})
 

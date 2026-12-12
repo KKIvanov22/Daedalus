@@ -19,9 +19,10 @@ import httpx
 
 
 class ProviderError(RuntimeError):
-    def __init__(self, code: str):
+    def __init__(self, code: str, *, usage: dict | None = None):
         super().__init__(code)
         self.code = code
+        self.usage = usage
 
 
 @dataclass(frozen=True)
@@ -72,6 +73,43 @@ def _details(value, key) -> dict:
     return details
 
 
+def _gemini_usage(value) -> dict:
+    usage = _usage(value)
+    reasoning = _count(usage, "thoughtsTokenCount")
+    normalized = {
+        "input_tokens": _count(usage, "promptTokenCount"),
+        "output_tokens": _count(usage, "candidatesTokenCount") + reasoning,
+        "reasoning_tokens": reasoning,
+        "cached_input_tokens": _count(usage, "cachedContentTokenCount"),
+        "total_tokens": _count(usage, "totalTokenCount"),
+    }
+    if normalized["total_tokens"] <= 0:
+        raise ProviderError("provider_invalid_usage")
+    return normalized
+
+
+def _openai_usage(value) -> dict:
+    usage = _usage(value)
+    return {
+        "input_tokens": _count(usage, "input_tokens"),
+        "output_tokens": _count(usage, "output_tokens"),
+        "total_tokens": _count(usage, "total_tokens"),
+        "reasoning_tokens": _count(_details(usage, "output_tokens_details"), "reasoning_tokens"),
+        "cached_input_tokens": _count(_details(usage, "input_tokens_details"), "cached_tokens"),
+    }
+
+
+def _compatible_usage(value) -> dict:
+    usage = _usage(value)
+    return {
+        "input_tokens": _count(usage, "prompt_tokens"),
+        "output_tokens": _count(usage, "completion_tokens"),
+        "reasoning_tokens": _count(_details(usage, "completion_tokens_details"), "reasoning_tokens"),
+        "cached_input_tokens": _count(_details(usage, "prompt_tokens_details"), "cached_tokens"),
+        "total_tokens": _count(usage, "total_tokens"),
+    }
+
+
 class HttpAdapter:
     def __init__(self, config: ProviderConfig, *, transport=None):
         self.config = config
@@ -115,14 +153,15 @@ class OpenAIAdapter(HttpAdapter):
                 inputs.append({"role": message["role"], "content": message["content"]})
         data = await self.post("/responses", {"model": self.config.model, "instructions": instructions, "input": inputs, "tools": [{"type": "function", "strict": True, **tool} for tool in tools], "tool_choice": "required", "max_output_tokens": max_output_tokens, "store": False, "include": ["reasoning.encrypted_content"]}, {"Authorization": f"Bearer {self.config.api_key}"})
         if data.get("status") not in (None, "completed"):
-            raise ProviderError("provider_incomplete")
+            try:usage = _openai_usage(data.get("usage"))
+            except ProviderError:usage = None
+            raise ProviderError("provider_incomplete", usage=usage)
         try:
             native = data["output"]
             calls = tuple(ToolCall(item["call_id"], item["name"], json.loads(item["arguments"])) for item in native if item["type"] == "function_call")
         except (KeyError, TypeError, json.JSONDecodeError) as error:
             raise ProviderError("provider_invalid_tool_call") from error
-        usage = _usage(data.get("usage"))
-        return ModelTurn(calls, {"role": "assistant", "native": native}, {"input_tokens": _count(usage, "input_tokens"), "output_tokens": _count(usage, "output_tokens"), "total_tokens": _count(usage, "total_tokens"), "reasoning_tokens": _count(_details(usage, "output_tokens_details"), "reasoning_tokens"), "cached_input_tokens": _count(_details(usage, "input_tokens_details"), "cached_tokens")})
+        return ModelTurn(calls, {"role": "assistant", "native": native}, _openai_usage(data.get("usage")))
 
 
 def gemini_schema(schema):
@@ -182,10 +221,12 @@ class GeminiAdapter(HttpAdapter):
             else:
                 contents.append({"role": "user", "parts": [{"text": message["content"]}]})
         data = await self.post(f"/models/{quote(self.config.model, safe='')}:generateContent", {"systemInstruction": {"parts": [{"text": instructions}]}, "contents": contents, "tools": [{"functionDeclarations": [{"name": tool["name"], "description": tool["description"], "parametersJsonSchema": gemini_schema(tool["parameters"])} for tool in tools]}], "toolConfig": {"functionCallingConfig": {"mode": "ANY"}}, "generationConfig": {"maxOutputTokens": max_output_tokens}}, {"x-goog-api-key": self.config.api_key})
+        try:usage = _gemini_usage(data.get("usageMetadata"))
+        except ProviderError:usage = None
         try:
             candidate = data["candidates"][0]
             if candidate.get("finishReason") not in (None, "STOP"):
-                raise ProviderError("provider_incomplete")
+                raise ProviderError("provider_incomplete", usage=usage)
             native = candidate["content"]
             calls = []
             for part in native["parts"]:
@@ -194,9 +235,9 @@ class GeminiAdapter(HttpAdapter):
                     calls.append(ToolCall(call.get("id") or "local_" + uuid.uuid4().hex, call["name"], call.get("args", {}), call.get("id")))
         except (KeyError, IndexError, TypeError) as error:
             raise ProviderError("provider_invalid_tool_call") from error
-        usage = _usage(data.get("usageMetadata"))
-        reasoning = _count(usage, "thoughtsTokenCount")
-        return ModelTurn(tuple(calls), {"role": "assistant", "native": native}, {"input_tokens": _count(usage, "promptTokenCount"), "output_tokens": _count(usage, "candidatesTokenCount") + reasoning, "reasoning_tokens": reasoning, "cached_input_tokens": _count(usage, "cachedContentTokenCount"), "total_tokens": _count(usage, "totalTokenCount")})
+        if usage is None:
+            usage = _gemini_usage(data.get("usageMetadata"))
+        return ModelTurn(tuple(calls), {"role": "assistant", "native": native}, usage)
 
 
 class CompatibleAdapter(HttpAdapter):
@@ -211,16 +252,19 @@ class CompatibleAdapter(HttpAdapter):
             else:
                 messages.append({"role": message["role"], "content": message["content"]})
         data = await self.post("/chat/completions", {"model": self.config.model, "messages": messages, "tools": [{"type": "function", "function": {**tool, "strict": True}} for tool in tools], "tool_choice": "required", "max_tokens": max_output_tokens}, {"Authorization": f"Bearer {self.config.api_key}"})
+        try:usage = _compatible_usage(data.get("usage"))
+        except ProviderError:usage = None
         try:
             choice = data["choices"][0]
             if choice.get("finish_reason") not in (None, "tool_calls", "stop"):
-                raise ProviderError("provider_incomplete")
+                raise ProviderError("provider_incomplete", usage=usage)
             native = choice["message"]
             calls = tuple(ToolCall(item["id"], item["function"]["name"], json.loads(item["function"]["arguments"])) for item in native.get("tool_calls", []))
         except (KeyError, IndexError, TypeError, json.JSONDecodeError) as error:
             raise ProviderError("provider_invalid_tool_call") from error
-        usage = _usage(data.get("usage"))
-        return ModelTurn(calls, {"role": "assistant", "native": native}, {"input_tokens": _count(usage, "prompt_tokens"), "output_tokens": _count(usage, "completion_tokens"), "reasoning_tokens": _count(_details(usage, "completion_tokens_details"), "reasoning_tokens"), "cached_input_tokens": _count(_details(usage, "prompt_tokens_details"), "cached_tokens"), "total_tokens": _count(usage, "total_tokens")})
+        if usage is None:
+            usage = _compatible_usage(data.get("usage"))
+        return ModelTurn(calls, {"role": "assistant", "native": native}, usage)
 
 
 @dataclass(frozen=True)

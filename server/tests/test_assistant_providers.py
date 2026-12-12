@@ -109,6 +109,27 @@ class ProviderTransportTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(turn.usage["output_tokens"], 12)
         self.assertEqual(turn.usage["reasoning_tokens"], 7)
 
+    async def test_gemini_incomplete_response_preserves_validated_usage(self):
+        usage = {"promptTokenCount": 90, "candidatesTokenCount": 12, "thoughtsTokenCount": 7, "cachedContentTokenCount": 8, "totalTokenCount": 109}
+        adapter = GeminiAdapter(ProviderConfig("gemini", "test-key", "configured-model", "https://example.com/v1beta"), transport=httpx.MockTransport(lambda request: httpx.Response(200, json={"candidates": [{"content": {"role": "model", "parts": []}, "finishReason": "MAX_TOKENS"}], "usageMetadata": usage})))
+        with self.assertRaises(ProviderError) as error:
+            await adapter.complete(instructions="policy", conversation=[], tools=[], max_output_tokens=100)
+        self.assertEqual(error.exception.code, "provider_incomplete")
+        self.assertEqual(error.exception.usage, {"input_tokens": 90, "output_tokens": 19, "reasoning_tokens": 7, "cached_input_tokens": 8, "total_tokens": 109})
+
+    async def test_openai_and_compatible_incomplete_responses_preserve_usage(self):
+        openai_usage = {"input_tokens": 4, "output_tokens": 3, "total_tokens": 7}
+        openai = OpenAIAdapter(ProviderConfig("openai", "test-key", "model", "https://example.com/v1"), transport=httpx.MockTransport(lambda request: httpx.Response(200, json={"status": "incomplete", "usage": openai_usage, "output": []})))
+        with self.assertRaises(ProviderError) as error:
+            await openai.complete(instructions="policy", conversation=[], tools=[], max_output_tokens=10)
+        self.assertEqual(error.exception.usage["total_tokens"], 7)
+
+        compatible_usage = {"prompt_tokens": 4, "completion_tokens": 3, "total_tokens": 7}
+        compatible = CompatibleAdapter(ProviderConfig("compatible", "test-key", "model", "https://example.com/v1"), transport=httpx.MockTransport(lambda request: httpx.Response(200, json={"choices": [{"finish_reason": "length", "message": {"role": "assistant"}}], "usage": compatible_usage})))
+        with self.assertRaises(ProviderError) as error:
+            await compatible.complete(instructions="policy", conversation=[], tools=[], max_output_tokens=10)
+        self.assertEqual(error.exception.usage["total_tokens"], 7)
+
     async def test_openai_responses_keeps_reasoning_and_disables_storage(self):
         requests = []
         native = [{"type": "reasoning", "id": "r", "summary": [], "encrypted_content": "opaque"}, {"type": "function_call", "call_id": "c", "name": "get_board_overview", "arguments": "{}"}]

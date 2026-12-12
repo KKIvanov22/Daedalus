@@ -86,7 +86,7 @@ class CatalogDetailResult(DcpModel):
 
 CATALOG_TOOLS = {
     "optimize_component_alternatives": (OptimizationRequest,"Evaluate two to four exact current catalog revision pins (one baseline) against source-qualified constraints and numeric objectives in two to four distinct complete condition cases. Every case is evaluated independently; the robust source frontier contains only alternatives that pass every declared source constraint and remain nondominated in every case. Compare against the explicit baseline, follow all evidence, and inspect exact citations before recommending. This is human-reviewed source comparison only: it does not bind parts to board components, prove package/pinout/electrical/thermal equivalence or applicability, simulate candidates, or modify the board. No weighted winner is invented; explicit Pareto tradeoffs and unknown evidence remain visible."),
-    "compare_component_specs": (CatalogComparisonRequest,"Compare two to four explicit owned catalog revision pins across fully qualified quantity/text fields. Specify numeric lower/higher preferences explicitly; none means no preference. Deltas use canonical units (absolute-temperature subtraction yields delta_K). Missing/withdrawn/changed/incompatible scopes block preference dominance. Source-only Pareto frontier is computed only when all preferred comparisons are known; it never certifies replacement, package/pinout equivalence or board applicability. Historical pins remain historical; inspect provenance via pinned sections."),
+    "compare_component_specs": (CatalogComparisonRequest,"Compare two to four explicit owned catalog revision pins across fully qualified quantity/text fields. This reads the exact supplied pins and scopes; do not repeat those same lookups first. It returns field observations and immutable record references, not source citations; use get_component_specs for source citations and provenance. Specify numeric lower/higher preferences explicitly; none means no preference. Deltas use canonical units (absolute-temperature subtraction yields delta_K). Missing/withdrawn/changed/incompatible scopes block preference dominance. Source-only Pareto frontier is computed only when all preferred comparisons are known; it never certifies replacement, package/pinout equivalence or board applicability. Historical pins remain historical."),
     "get_component_specs": (CatalogLookupArgs,"Read exact owned project catalog identities and human-reviewed source claims. No alias/family matching. Resolve ambiguous candidates explicitly. Field filters preserve rating/bound/full condition scopes; unspecified/partial conditions never become guaranteed applicability. Values retain sources, original receipt status and immutable revision/hash. Missing/withdrawn scopes have no fallback. Use identity view to discover pins without claims; use get_component_spec_detail for oversized records. Maximum four filters/five candidate identities."),
     "search_component_catalog": (CatalogSearchArgs,"Select owned current catalog candidates with exact source predicates, using the claim index before canonical rechecks. Default outcome met; unknown claims never qualify. Each constraint must supply rating/bound/whole condition scope. Counts cover all outcomes in the identity scope; pages follow creation time, not preference. Maximum four predicates/five results. Source predicates do not certify replacement, pinout, package equivalence or board applicability. Follow next_cursor; inspect returned review pins and qualifications before conclusions."),
     "get_component_spec_detail": (CatalogDetailArgs,"Read a lossless section of an exact owned immutable review pin. Original attribute/source indexes are zero based. For large results follow signed next_cursor until complete, concatenate content_fragment in offset order and parse section_json/1 JSON; fragment_is_full_section is true only for a whole section in one response. A trailing page alone is not full evidence. Inspect conditions/citations/sources before engineering conclusions. Overview contains counts and original keys/indexes, without source values. Historical pins remain historical; receipt unparsed never means automated spec verification."),
@@ -106,6 +106,84 @@ def record_references(data):
         if record is not None:
             unique.setdefault((record["revision_id"],record["sha256"]),record)
     return [{"part_id":record["part_id"],"revision_id":record["revision_id"],"sha256":record["sha256"],"manufacturer":record["identity"]["manufacturer"],"mpn":record["identity"]["mpn"],"package":record["identity"]["package"],"version":record["version"],"state":record["state"]} for record in unique.values()]
+
+
+_MODEL_RECORD_FIELDS = ("part_id", "revision_id", "sha256", "version", "state", "identity")
+_MODEL_RECEIPT_FIELDS = ("schema", "status", "sha256", "source_id", "requested_url", "final_url", "fetched_at", "size_bytes", "content_type")
+
+
+def _record_model_view(value):
+    if not isinstance(value, dict):
+        return value
+    return {key: value[key] for key in _MODEL_RECORD_FIELDS if key in value}
+
+
+def _provenance_model_view(value):
+    if not isinstance(value, dict):
+        return value
+    result = {key: item for key, item in value.items() if key not in {"source_references", "reviewed_by_user_id"}}
+    sources = []
+    for source in value.get("sources", []):
+        if not isinstance(source, dict):
+            continue
+        projected = {key: source[key] for key in ("document_id", "parse_id", "pdf_sha256", "document_revision", "revision_evidence") if key in source}
+        receipt = source.get("receipt")
+        if isinstance(receipt, dict):
+            projected["receipt"] = {key: receipt[key] for key in _MODEL_RECEIPT_FIELDS if key in receipt}
+        sources.append(projected)
+    if "sources" in value:
+        result["sources"] = sources
+    return result
+
+
+def catalog_model_view(output):
+    """Keep exact source claims/citations while omitting repeated archive metadata from provider context."""
+    if not isinstance(output, dict) or output.get("tool") not in CATALOG_TOOLS:
+        return output
+    data = output.get("data")
+    if not isinstance(data, dict) or data.get("schema") != "catalog_tool/1":
+        return output
+    result = data.get("result")
+    if not isinstance(result, dict):
+        return output
+    projected = dict(result)
+    if result.get("schema") == "component_spec_lookup/1":
+        for key in ("record", "current_head"):
+            if key in result:
+                projected[key] = _record_model_view(result[key])
+        if "provenance" in result:
+            projected["provenance"] = _provenance_model_view(result["provenance"])
+    elif result.get("schema") == "component_catalog_search/1":
+        projected["candidates"] = [{
+            **candidate,
+            **({"head": _record_model_view(candidate["head"])} if isinstance(candidate.get("head"), dict) else {}),
+            **({"record": _record_model_view(candidate["record"])} if isinstance(candidate.get("record"), dict) else {}),
+        } for candidate in result.get("candidates", [])]
+    elif result.get("schema") == "component_spec_comparison/1":
+        projected["candidates"] = [{
+            **candidate,
+            **({"record": _record_model_view(candidate["record"])} if isinstance(candidate.get("record"), dict) else {}),
+            **({"current_head": _record_model_view(candidate["current_head"])} if isinstance(candidate.get("current_head"), dict) else {}),
+        } for candidate in result.get("candidates", [])]
+    elif result.get("schema") == "component_spec_optimization/1":
+        def compact_records(value):
+            if isinstance(value, list):
+                return [compact_records(item) for item in value]
+            if isinstance(value, dict):
+                return {key: _record_model_view(item) if key in {"record", "head", "current_head"} and isinstance(item, dict) else compact_records(item) for key, item in value.items()}
+            return value
+        projected = compact_records(projected)
+    records = data.get("catalog_records", [])
+    projected_records = [{key: item[key] for key in ("part_id", "revision_id", "sha256", "manufacturer", "mpn", "package", "version", "state") if key in item} for item in records if isinstance(item, dict)]
+    model_data = {
+        "schema": "catalog_tool/1",
+        "model_view": "catalog_tool_model_view/1",
+        "omitted_fields": ["record byte sizes and previous-revision metadata", "duplicated source references", "reviewer user IDs", "publisher transport validators and peer addresses", "fetcher, source-policy and parser implementation digests"],
+        "project_id": data.get("project_id"),
+        "result": projected,
+        "catalog_records": projected_records,
+    }
+    return {**output, "data": model_data}
 
 
 def section_value(record,args):

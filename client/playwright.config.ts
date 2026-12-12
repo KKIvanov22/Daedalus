@@ -5,6 +5,10 @@ const target = new URL(baseURL);
 if (!["127.0.0.1", "localhost", "[::1]"].includes(target.hostname)) {
   throw new Error("Browser regression tests may only run against a local stack.");
 }
+const browserChannel = process.env.PCB_E2E_BROWSER_CHANNEL ?? "chrome";
+if (!["chrome", "bundled"].includes(browserChannel)) {
+  throw new Error("Browser regression tests support only Chrome or Playwright's bundled Chromium.");
+}
 
 export default defineConfig({
   testDir: "./e2e",
@@ -15,7 +19,7 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   use: {
     ...devices["Desktop Chrome"],
-    channel: "chrome",
+    ...(browserChannel === "chrome" ? { channel: "chrome" } : {}),
     baseURL,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",

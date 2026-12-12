@@ -99,12 +99,13 @@ def model_turn(api,owner,fixture,browser):
     session=api.request("/assistant/sessions",{"board_id":fixture["board_id"],"expected_rev":board["revision"],"provider_consent":True},owner,201)["session_id"]
     identity=fixture["content"]["identity"];quantity=fixture["quantity"]
     prompt=(f"Use the owned reviewed catalog for exact manufacturer {identity['manufacturer']}, MPN {identity['mpn']}, package {identity['package']}. "
-        f"Look up {quantity['key']} with source provenance and separately test whether its guaranteed maximum scope is reviewed. "
-        f"Also search this project's catalog for the informational exact {quantity['key']} source value ge {quantity['expected_value']} {quantity['target_unit']} with unspecified conditions; explain which candidates qualify and which remain unknown. "
-        f"Then compare these explicit current source revision pins: {json.dumps(fixture['comparison_candidates'])}. "
+        f"Make one get_component_specs call with both filters for {quantity['key']}: informational/exact and guaranteed/maximum, each with unspecified conditions and display unit {quantity['target_unit']}; include source provenance and citations. "
+        f"Search this project's catalog for the informational exact {quantity['key']} source value ge {quantity['expected_value']} {quantity['target_unit']} with unspecified conditions and outcome all; explain the actual met and unknown candidates. "
+        f"Compare these explicit current source revision pins: {json.dumps(fixture['comparison_candidates'])}. "
         f"The second exact identity is {json.dumps(fixture['comparison_identity'])}. These are two labels reviewed from the SAME publisher PDF, not independent corroboration or proven distinct replacement products. "
         f"Compare two quantity fields for {quantity['key']}: informational/exact and guaranteed/maximum, both with unspecified conditions and display unit {quantity['target_unit']}. "
         "For this source-only comparison explicitly prefer lower for both fields; report missing-scope abstention rather than choosing a preferred frontier from an unreviewed guaranteed limit. "
+        "Call the single multi-field lookup and the independent search together in one response. After their results return, compare the supplied exact pins in a later response. Do not repeat an identity lookup, inspect unrelated candidate details, or request get_component_spec_detail; the lookup result includes source citations and provenance. "
         "Use actual lookup, search AND comparison evidence, cite each tool result, preserve authority and condition status, and state whether any board applicability or guaranteed operating limit has been established. Do not inherit values between identities.")
     message=api.request(f"/assistant/sessions/{session}/messages",{"client_request_id":str(uuid.uuid4()),"expected_rev":board["revision"],"text":prompt},owner,202)["message_id"]
     deadline=time.monotonic()+210
@@ -124,10 +125,23 @@ def model_turn(api,owner,fixture,browser):
     proof={"session_id":session,"message_id":message,"status":row["status"],"model":model,"usage":usage,"tools":[item["tool"] for item in evidence],"inference_used":True}
     if row["status"] != "completed":
         return {"verification":"not_completed",**proof,"error_code":row.get("error_code"),"fabricated_answer":False}
-    names={item["tool"] for item in evidence}
+    tool_names=[item["tool"] for item in evidence]
+    names=set(tool_names)
     assert {"get_component_specs","search_component_catalog","compare_component_specs"}.issubset(names),proof
+    assert tool_names.count("get_component_specs")==1 and tool_names.count("search_component_catalog")==1 and "get_component_spec_detail" not in names,proof
     for name in ["get_component_specs","search_component_catalog","compare_component_specs"]:
         assert any(item["tool"]==name and item["call_id"] in row["response"]["evidence_ids"] and item["result"]["status"] in {"ok","partial"} for item in evidence),row["response"]
+    lookups=[item["result"]["data"]["result"] for item in evidence if item["tool"]=="get_component_specs" and item["call_id"] in row["response"]["evidence_ids"] and item["result"]["status"]=="ok"]
+    requested_scopes={(quantity["key"],"informational","exact",quantity["target_unit"],"matched"),(quantity["key"],"guaranteed","maximum",quantity["target_unit"],"scope_not_reviewed")}
+    assert any({(field["request"]["key"],field["request"]["rating_kind"],field["request"]["bound"],field["request"]["target_unit"],field["status"]) for field in result.get("fields",[])}>=requested_scopes
+        and result.get("record",{}).get("part_id")==fixture["part_id"]
+        and any(source.get("receipt",{}).get("status")=="unparsed" for source in result.get("provenance",{}).get("sources",[]))
+        and any(attribute.get("attribute",{}).get("citations") for attribute in result.get("attributes",[])) for result in lookups),proof
+    searches=[item["result"]["data"]["result"] for item in evidence if item["tool"]=="search_component_catalog" and item["call_id"] in row["response"]["evidence_ids"] and item["result"]["status"]=="ok"]
+    assert any(result.get("query",{}).get("outcome")=="all"
+        and result.get("classification_counts")=={"total":3,"met":2,"not_met":0,"unknown":1}
+        and any(candidate.get("status")=="unknown" and candidate.get("checks",[{}])[0].get("reason")=="declared_missing" for candidate in result.get("candidates",[]))
+        for result in searches),proof
     assert usage["total_tokens"] <= settings.assistant_max_total_tokens
     comparisons=[item["result"]["data"]["result"] for item in evidence if item["tool"]=="compare_component_specs" and item["call_id"] in row["response"]["evidence_ids"] and item["result"]["status"] in {"ok","partial"}]
     expected={(item["part_id"],item["revision_id"]) for item in fixture["comparison_candidates"]}

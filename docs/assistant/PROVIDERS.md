@@ -51,7 +51,7 @@ Recreate API and worker after editing environment values. `GET /assistant/capabi
 
 Workers claim pending turns transactionally from PostgreSQL; Redis provides wake notifications. Lost wake notifications cannot lose jobs. Session/message locks and a partial unique index prevent simultaneous turns within one conversation. A lost worker lease produces an explicit failure; it does not blindly replay an inference request. Cancellation stops generation and rejects results from an outdated board revision.
 
-Configure per-turn call, step, token, byte and wall-time limits in `.env.example`. Daily token reservations apply independently to users and projects. Unused reservations are released after known usage is settled. If a provider request may have consumed tokens but no usage could be recovered, the reservation is conservatively charged and marked `billing_uncertain`; this is a quota accounting estimate, not a provider invoice or dollar-cost claim.
+Configure per-turn call, step, token, byte and wall-time limits in `.env.example`. Daily token reservations apply independently to users and projects. Unused reservations are released after known usage is settled. Adapters preserve validated usage returned with an incomplete response so the worker can settle the measured amount; if a provider request may have consumed tokens but no usage could be recovered, the reservation is conservatively charged and marked `billing_uncertain`. Quota accounting is not a provider invoice or dollar-cost claim.
 
 ## Adding a native provider
 
