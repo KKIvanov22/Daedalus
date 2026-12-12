@@ -74,6 +74,15 @@ class ProposalToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("finish_answer",{row["name"] for row in adapter.inputs[3]["tools"]})
         self.assertNotIn("propose_edit",{row["name"] for row in adapter.inputs[3]["tools"]})
         self.assertEqual({row["name"] for row in adapter.inputs[3]["tools"]},{"select_toolset","finish_answer","list_edit_targets","get_edit_target","select_edit_operations","get_proposal_analysis","get_proposal_spice"})
+        finish=next(row for row in adapter.inputs[3]["tools"] if row["name"]=="finish_answer")["parameters"]
+        self.assertEqual(finish["properties"]["highlights"]["maxItems"],0)
+        actions=finish["properties"]["actions"]
+        self.assertEqual((actions["minItems"],actions["maxItems"],actions["uniqueItems"]),(1,1,True))
+        action=actions["items"]["properties"]
+        self.assertEqual(action["type"]["enum"],["show_proposal"])
+        self.assertEqual(action["proposal_id"],{"type":"string","enum":[self.identifier]})
+        self.assertEqual(action["id"],{"type":"null"})
+        self.assertIn({"type":"string","enum":[self.identifier]},finish["properties"]["proposal_id"]["anyOf"])
         self.assertEqual(adapter.inputs[1]["instructions"],EDIT_INSTRUCTIONS)
         variants=selected["parameters"]["properties"]["operations"]["items"]["anyOf"]
         self.assertEqual({row["properties"]["type"]["enum"][0] for row in variants},{"set_rule","update_component_properties"})

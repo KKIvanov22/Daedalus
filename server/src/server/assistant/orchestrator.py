@@ -24,7 +24,7 @@ from .scenario_details import ScenarioSection
 from .toolsets import SelectToolsetArgs, SELECTOR_DESCRIPTION, tool_names
 
 
-PROMPT_VERSION = "dcp-engineering-v19"
+PROMPT_VERSION = "dcp-engineering-v20"
 INSTRUCTIONS = """You are Daedalus, an engineering assistant in a PCB editor.
 Use only the pinned board and revision. Begin with the supplied scoped DCP context;
 fetch exact facts with tools. Never infer connectivity from proximity or labels.
@@ -286,7 +286,29 @@ def strict_schema(model):
     return expand(schema)
 
 
-def declarations(names=None,models=None,allowed_evidence_ids=None):
+def _proposal_response_schema(schema, proposal_ids):
+    """Prevent a draft-only response from targeting preview IDs as saved entities."""
+    identifiers=sorted(set(proposal_ids))
+    if not identifiers:
+        return schema
+    properties=schema["properties"]
+    properties["highlights"]["maxItems"]=0
+    actions=properties["actions"]
+    actions["minItems"]=1
+    actions["maxItems"]=len(identifiers)
+    actions["uniqueItems"]=True
+    action=actions["items"]["properties"]
+    action["type"]={"type":"string","enum":["show_proposal"]}
+    for field in ("entity_type","id","analysis","target_id"):
+        action[field]={"type":"null"}
+    action["proposal_id"]={"type":"string","enum":identifiers}
+    for variant in properties["proposal_id"]["anyOf"]:
+        if variant.get("type")=="string":
+            variant["enum"]=identifiers
+    return schema
+
+
+def declarations(names=None,models=None,allowed_evidence_ids=None,proposal_ids=None):
     result=[]
     evidence_ids=sorted(set(allowed_evidence_ids or ()))
     for name,(model,description) in (TOOL_MODELS if models is None else models).items():
@@ -295,6 +317,8 @@ def declarations(names=None,models=None,allowed_evidence_ids=None):
         schema=strict_schema(model)
         if name=="finish_answer" and evidence_ids:
             schema["properties"]["evidence_ids"]["items"]["enum"]=evidence_ids
+        if name=="finish_answer" and proposal_ids:
+            schema=_proposal_response_schema(schema,proposal_ids)
         result.append({"name":name,"description":description,"parameters":schema})
     return result
 
@@ -355,7 +379,7 @@ class Orchestrator:
                     elif active_toolset=="edits" and admitted_proposals:
                         active_names=frozenset({"select_toolset","finish_answer","list_edit_targets","get_edit_target","select_edit_operations","get_proposal_analysis","get_proposal_spice"})
                     available_evidence_ids=[call_id for call_id,result in evidence.items() if result.get("status") in {"ok","partial","queued"}]
-                    tool_declarations = declarations(active_names,models,available_evidence_ids)
+                    tool_declarations = declarations(active_names,models,available_evidence_ids,admitted_proposals)
                     schema_bytes = len(json.dumps(tool_declarations, separators=(",", ":")).encode())
                     instructions = instructions_for_toolset(active_toolset)
                     fixed_bytes = len(instructions.encode()) + schema_bytes
