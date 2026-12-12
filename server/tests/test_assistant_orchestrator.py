@@ -30,6 +30,11 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("optimize_component_alternatives", TOOLSETS["catalog_compare"])
         self.assertLess(len(ROUTER_INSTRUCTIONS), len(INSTRUCTIONS))
         self.assertLess(len(CATALOG_INSTRUCTIONS), len(INSTRUCTIONS))
+        for name in ("get_component_specs", "search_component_catalog", "compare_component_specs"):
+            self.assertIn(name, CATALOG_INSTRUCTIONS)
+        self.assertIn("when each call's arguments are already known", CATALOG_INSTRUCTIONS)
+        self.assertIn("Wait only when a later call's arguments depend", CATALOG_INSTRUCTIONS)
+        self.assertIn("copy only call_id strings verbatim", CATALOG_INSTRUCTIONS)
         complete = len(json.dumps(declarations(), separators=(",", ":")).encode())
         for group in TOOLSETS:
             active = declarations(tool_names(group))

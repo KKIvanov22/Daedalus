@@ -15,7 +15,7 @@ from server.assistant.catalog_tools import CatalogDetailArgs, CatalogDetailResul
 from server.assistant.catalog_lookup import LookupRecord, SpecLookupResult, project_fields
 from server.assistant.catalog_review_check import ReviewHead
 from server.assistant.context import BoardProjection
-from server.assistant.dcp import packet
+from server.assistant.dcp import ToolResult, packet
 from server.assistant.orchestrator import Orchestrator, TurnBudget, TurnError
 from server.assistant.providers import ToolCall
 from test_assistant_context import fixture
@@ -147,6 +147,32 @@ class CatalogToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(model_lookup["data"]["result"]["provenance"]["sources"][0]["receipt"]["sha256"])
         self.assertNotIn("get_component_specs",{row["name"] for row in adapter.inputs[0]["tools"]})
         self.assertIn("get_component_specs",{row["name"] for row in adapter.inputs[1]["tools"]})
+
+    async def test_independent_catalog_reads_execute_from_one_model_response(self):
+        part_ids=[uuid.uuid4(),uuid.uuid4()]
+        revision_ids=[uuid.uuid4(),uuid.uuid4()]
+        scope={"status":"unspecified","conditions":[]}
+        batch=[
+            ToolCall("lookup","get_component_specs",{"selector":{"kind":"mpn","mpn":"QA"},"field_filter":[{"key":"voltage","rating_kind":"informational","bound":"exact","condition_scope":scope,"target_unit":"V"}],"expected_head_revision_id":None,"before":None,"limit":5,"view":"fields"}),
+            ToolCall("search","search_component_catalog",{"manufacturer":None,"package":None,"mpn_contains":None,"constraints":[{"kind":"quantity","key":"voltage","rating_kind":"informational","bound":"exact","condition_scope":scope,"relation":"ge","value":"1","unit":"V"}],"outcome":"all","limit":5,"cursor":None}),
+            ToolCall("compare","compare_component_specs",{"candidates":[{"part_id":str(part_id),"revision_id":str(revision_id),"expected_head_revision_id":str(revision_id)} for part_id,revision_id in zip(part_ids,revision_ids)],"fields":[{"kind":"quantity","key":"voltage","rating_kind":"informational","bound":"exact","condition_scope":scope,"target_unit":"V","preference":"lower"}]})]
+        final={"schema":"dcp/1.0","kind":"assistant_response","board_id":self.projection.board_id,"rev":self.projection.rev,"answer_markdown":"The three requested source reads completed.","certainty":"insufficient_evidence","evidence_ids":["lookup","search","compare"],"highlights":[],"actions":[],"limitations":["Synthetic orchestration fixture"],"proposal_id":None}
+        adapter=ScriptedAdapter([[ToolCall("select","select_toolset",{"toolset":"catalog"})],batch,[ToolCall("final","finish_answer",final)]])
+        recorded=[];executed=[]
+        async def execute(name,args,*,call_id,check):
+            executed.append((name,call_id))
+            return ToolResult(call_id=call_id,tool=name,board_id=self.projection.board_id,rev=self.projection.rev,status="ok",data={"schema":"catalog_tool/1","project_id":str(uuid.uuid4()),"result":{"schema":"catalog_test/1"},"catalog_records":[]},evidence=[f"catalog:{call_id}"],warnings=[])
+        self.bridge.execute=execute
+        async def check():pass
+        async def progress(_kind,_data):pass
+        async def record_call(call,result,_elapsed):recorded.append((call,result))
+        response,usage=await Orchestrator(self.projection,adapter,self.bridge.cursors,TurnBudget(),catalog=self.bridge).run(request_id="r",session_id="s",text="Inspect independent catalog sources",selected=[],viewport_um=None,history=[],check=check,record=record_call,progress=progress)
+        self.assertEqual([name for name,_call_id in executed],["get_component_specs","search_component_catalog","compare_component_specs"])
+        self.assertEqual(response.evidence_ids,["lookup","search","compare"])
+        self.assertEqual(usage["model_steps"],3)
+        self.assertEqual(usage["tool_calls"],4)
+        self.assertEqual(len(adapter.inputs),3)
+        self.assertEqual(len(recorded),4)
 
     def test_detail_public_schemas_match_runtime(self):
         root=Path(__file__).resolve().parents[2]/"docs/assistant"
