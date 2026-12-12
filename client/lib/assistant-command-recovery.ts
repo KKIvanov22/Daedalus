@@ -82,7 +82,7 @@ export function readAssistantRecovery(storage: Storage, ownerId: string, boardId
 
 export function saveAssistantRecovery(storage: Storage, ownerId: string, boardId: string, record: Omit<AssistantRecoveryRecord, "updated_at" | "expires_at">, options: { now?: number; ttlMs?: number } = {}): AssistantRecoveryRecord[] {
   const now = options.now ?? Date.now();
-  const ttl = options.ttlMs ?? (record.kind === "scenario" || record.kind === "spice_scenario" ? ASSISTANT_RECOVERY_DRAFT_TTL_MS : ASSISTANT_RECOVERY_REQUEST_TTL_MS);
+  const ttl = options.ttlMs ?? (record.request_id === null ? ASSISTANT_RECOVERY_DRAFT_TTL_MS : ASSISTANT_RECOVERY_REQUEST_TTL_MS);
   if (!validId(ownerId) || !validId(boardId) || !validKind(record.kind) || !validId(record.key) || !(record.request_id === null || validId(record.request_id)) || !(record.revision === null || Number.isSafeInteger(record.revision) && record.revision > 0) || !safeInput(record.input) || !Number.isSafeInteger(ttl) || ttl <= 0 || ttl > ASSISTANT_RECOVERY_DRAFT_TTL_MS) {
     throw new Error("Assistant recovery record is incomplete or contains unsupported data.");
   }

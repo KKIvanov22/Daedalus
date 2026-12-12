@@ -3,6 +3,7 @@ import test from "node:test";
 import { randomUUID } from "node:crypto";
 import {
   ASSISTANT_RECOVERY_PREFIX,
+  ASSISTANT_RECOVERY_DRAFT_TTL_MS,
   ASSISTANT_RECOVERY_REQUEST_TTL_MS,
   LEGACY_ASSISTANT_UNDO_PREFIX,
   clearAllAssistantRecovery,
@@ -44,6 +45,15 @@ test("recovery replaces only the matching command, preserves other unresolved wo
   assert.deepEqual(readAssistantRecovery(storage, owner, board, 200 + ASSISTANT_RECOVERY_REQUEST_TTL_MS + 1).map(row => row.kind), ["parse"]);
   assert.deepEqual(readAssistantRecovery(storage, owner, board, 300 + ASSISTANT_RECOVERY_REQUEST_TTL_MS + 1), []);
   assert.deepEqual(removeAssistantRecovery(storage, owner, board, "analysis", "run"), []);
+});
+
+test("draft retention follows an absent request identity while submitted requests expire sooner", () => {
+  const storage = new MemoryStorage() as unknown as Storage, owner = randomUUID(), board = randomUUID(), now = 1000;
+  const draft = saveAssistantRecovery(storage, owner, board, { kind: "proposal_command", key: "undo-draft", request_id: null, revision: 3, input: { rationale: "Restore the reviewed preimage" } }, { now })[0];
+  const request = saveAssistantRecovery(storage, owner, board, { kind: "proposal_command", key: "undo-request", request_id: randomUUID(), revision: 3, input: { rationale: "Restore the reviewed preimage" } }, { now })[1];
+  assert.equal(draft.expires_at, now + ASSISTANT_RECOVERY_DRAFT_TTL_MS);
+  assert.equal(request.expires_at, now + ASSISTANT_RECOVERY_REQUEST_TTL_MS);
+  assert.deepEqual(readAssistantRecovery(storage, owner, board, now + ASSISTANT_RECOVERY_REQUEST_TTL_MS + 1).map(row => row.key), ["undo-draft"]);
 });
 
 test("recovery refuses credentials, malformed envelopes, oversized data and invalid identities", () => {
