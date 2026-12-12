@@ -3,11 +3,11 @@ import { expect, test } from "@playwright/test";
 import { EDIT_PROPOSAL_RISK_ACKNOWLEDGEMENT as risk } from "../lib/assistant-proposal-contracts";
 
 const configured=process.env.PCB_E2E_PROPOSAL_ANALYSES;
-const fixture=configured?JSON.parse(configured) as {email:string;password:string;project_id:string;board_id:string;session_id:string;message_id:string;proposal_id:string;scenario_id:string;base_revision:number;r_id:string;trace_id:string}:null;
+const fixture=configured?JSON.parse(configured) as {email:string;password:string;project_id:string;board_id:string;session_id:string;message_id:string;proposal_id:string;scenario_id:string;base_revision:number;r_id:string;analysis_count?:number}:null;
 
 test("actual requested estimates require per-case review and survive explicit commit, scenario reuse and approved undo",async({page})=>{
   test.skip(!fixture,"Use server/tools/verify_proposal_analyses.py --browser; no inference is substituted.");test.setTimeout(420_000);
-  const f=fixture!,origin=new URL(test.info().project.use.baseURL as string).origin;
+  const f=fixture!,analysisCount=f.analysis_count??3,origin=new URL(test.info().project.use.baseURL as string).origin;
   expect((await page.request.post("/api/auth/login",{headers:{Origin:origin},data:{email:f.email,password:f.password,cookie_consent:true}})).status()).toBe(200);
   const base=(await (await page.request.get(`/api/boards/${f.board_id}`)).json()).board;
   const artifact=await (await page.request.get(`/api/assistant/proposals/${f.proposal_id}/artifact`)).json();
@@ -21,19 +21,25 @@ test("actual requested estimates require per-case review and survive explicit co
   await dialog.getByRole("checkbox",{name:risk,exact:true}).check();
   await expect(dialog.getByRole("button",{name:"Approve this preview",exact:true})).toBeDisabled();
   await analyses.getByRole("checkbox",{name:"Acknowledge requested calculation 1",exact:true}).check();
-  await analyses.getByLabel("Requested calculation",{exact:true}).selectOption("1");
-  await expect(analyses.getByRole("region",{name:"Proposed requested calculation table",exact:true})).toContainText("insufficient inputs");
-  await analyses.getByRole("checkbox",{name:"Acknowledge requested calculation 2",exact:true}).check();
-  await analyses.getByLabel("Requested calculation",{exact:true}).selectOption("2");
-  await expect(analyses.getByRole("region",{name:"Proposed requested calculation table",exact:true})).toContainText("estimated");
+  if(analysisCount>=2){
+    await analyses.getByLabel("Requested calculation",{exact:true}).selectOption("1");
+    await expect(analyses.getByRole("region",{name:"Proposed requested calculation table",exact:true})).toContainText("insufficient inputs");
+    await analyses.getByRole("checkbox",{name:"Acknowledge requested calculation 2",exact:true}).check();
+  }
+  if(analysisCount>=3){
+    await analyses.getByLabel("Requested calculation",{exact:true}).selectOption("2");
+    await expect(analyses.getByRole("region",{name:"Proposed requested calculation table",exact:true})).toContainText("estimated");
+  }
   await analyses.getByRole("region",{name:"Baseline requested calculation table",exact:true}).scrollIntoViewIfNeeded();
   await page.screenshot({path:test.info().outputPath("requested-calculations-desktop.png")});
   await page.setViewportSize({width:390,height:844});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  await analyses.getByRole("region",{name:"Baseline requested calculation table",exact:true}).scrollIntoViewIfNeeded();
+  await expect(analyses.getByRole("region",{name:"Baseline requested calculation table",exact:true})).toBeVisible();
   expect((await new AxeBuilder({page}).include(".pcb-edit-library").analyze()).violations).toEqual([]);
   await page.screenshot({path:test.info().outputPath("requested-calculations-mobile.png")});
   await page.setViewportSize({width:1440,height:1000});
-  await analyses.getByRole("checkbox",{name:"Acknowledge requested calculation 3",exact:true}).check();
+  for(let index=3;index<=analysisCount;index++)await analyses.getByRole("checkbox",{name:`Acknowledge requested calculation ${index}`,exact:true}).check();
   await expect(dialog.getByRole("button",{name:"Approve this preview",exact:true})).toBeEnabled();
   await dialog.getByRole("button",{name:"Approve this preview",exact:true}).click();await dialog.getByRole("button",{name:"Commit approved edit",exact:true}).click();
   let transaction=dialog.getByRole("region",{name:"Committed assistant transaction",exact:true});
