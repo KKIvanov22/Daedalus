@@ -45,7 +45,7 @@ class GetProposalSpiceArgs(DcpModel):
 
 SELECT_OPERATIONS_DESCRIPTION=(
     "Select canonical operation kinds for the next step's propose_edit contract; call this alone. "
-    "Choose only the kinds needed, including multiple kinds for one atomic mixed edit. "
+    "Choose only the kinds needed, including multiple kinds for one atomic mixed edit. The next step must create the draft with propose_edit before an answer can be finalized. "
     "Selection creates no draft and supplies no engineering evidence. Read exact saved target fields before preparing changes."
 )
 PROPOSE_EDIT_DESCRIPTION=(
@@ -54,7 +54,7 @@ PROPOSE_EDIT_DESCRIPTION=(
     "Optional fields use {present:false} to omit or {present:true,value:...} to supply; null is distinct from omission. "
     "Typed maps are arrays of unique key/value entries. New entity UUIDs are proposed identities, never authority. "
     "Supply rationale, claimed benefit and explicit risks; do not invent analyses, ratings, source pins or defaults. "
-    "Canonical validation may refuse the draft. Cite this actual successful call and reference its returned proposal ID in finish_answer. "
+    "Canonical validation may refuse the draft. Cite this actual successful call and reference its returned proposal ID in finish_answer. New preview-only entities are not saved-board highlight or focus targets; use show_proposal to navigate to the draft. "
     "The source turn must complete before approval is possible. Only explicit owner review can approve, commit or undo; this tool never saves board changes."
 )
 

@@ -13,7 +13,7 @@ from pydantic import ValidationError
 from server.assistant.context import BoardProjection
 from server.assistant.dcp import ToolResult
 from server.assistant.model_drafts import ModelDraftScope
-from server.assistant.orchestrator import Orchestrator, TurnBudget, TurnError
+from server.assistant.orchestrator import EDIT_INSTRUCTIONS, Orchestrator, TurnBudget, TurnError
 from server.assistant.proposal_tools import GetProposalSpiceArgs, ModelDraftTools, SelectEditOperationsArgs
 from server.assistant.proposal_wire import proposal_wire_contract
 from server.assistant.providers import ToolCall
@@ -70,6 +70,11 @@ class ProposalToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.proposal_id,self.identifier);self.assertEqual(usage["tool_calls"],3)
         self.assertNotIn("propose_edit",{row["name"] for row in adapter.inputs[1]["tools"]})
         selected=next(row for row in adapter.inputs[2]["tools"] if row["name"]=="propose_edit")
+        self.assertNotIn("finish_answer",{row["name"] for row in adapter.inputs[2]["tools"]})
+        self.assertIn("finish_answer",{row["name"] for row in adapter.inputs[3]["tools"]})
+        self.assertNotIn("propose_edit",{row["name"] for row in adapter.inputs[3]["tools"]})
+        self.assertEqual({row["name"] for row in adapter.inputs[3]["tools"]},{"select_toolset","finish_answer","list_edit_targets","get_edit_target","select_edit_operations","get_proposal_analysis","get_proposal_spice"})
+        self.assertEqual(adapter.inputs[1]["instructions"],EDIT_INSTRUCTIONS)
         variants=selected["parameters"]["properties"]["operations"]["items"]["anyOf"]
         self.assertEqual({row["properties"]["type"]["enum"][0] for row in variants},{"set_rule","update_component_properties"})
         self.assertFalse(any("commit" in row["name"] or "approve" in row["name"] or "undo" in row["name"] for row in adapter.inputs[2]["tools"]))
@@ -77,6 +82,34 @@ class ProposalToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(proposal_wire_contract(names).decode(call.arguments).model_dump(mode="json",exclude_unset=True),self.intent)
         self.assertNotIn("properties",self.intent["operations"][1]["payload"])
         self.assertEqual(self.records[1]["evidence"],[])
+
+    async def test_selected_operations_cannot_finish_without_a_created_draft(self):
+        calls=[[ToolCall("edits","select_toolset",{"toolset":"edits"})],
+            [ToolCall("operations","select_edit_operations",{"operations":["set_rule"]})],
+            [ToolCall("premature","finish_answer",self.finish())]]
+        adapter=ScriptedAdapter(calls)
+        async def record(call,value,elapsed):self.records.append(value)
+        agent=Orchestrator(self.projection,adapter,CursorCodec("secret"),TurnBudget(),drafts=self.bridge,owner_user_id=self.scope.user_id)
+        with self.assertRaises(TurnError) as error:
+            await agent.run(request_id=str(self.scope.message_id),session_id=self.session_id,text="Prepare a draft",selected=[],viewport_um=None,
+                history=[],check=noop,record=record,progress=noop)
+        self.assertEqual(error.exception.code,"tool_not_active")
+        available={row["name"] for row in adapter.inputs[2]["tools"]}
+        self.assertEqual(available,{"get_edit_target","select_edit_operations","propose_edit"})
+
+    async def test_second_draft_requires_a_fresh_selection_and_proposal(self):
+        calls=[*self.calls()[:3],[ToolCall("operations-again","select_edit_operations",{"operations":["set_rule"]})],
+            [ToolCall("premature-again","finish_answer",self.finish())]]
+        adapter=ScriptedAdapter(calls)
+        async def record(call,value,elapsed):self.records.append(value)
+        agent=Orchestrator(self.projection,adapter,CursorCodec("secret"),TurnBudget(),drafts=self.bridge,owner_user_id=self.scope.user_id)
+        with self.assertRaises(TurnError) as error:
+            await agent.run(request_id=str(self.scope.message_id),session_id=self.session_id,text="Prepare a draft",selected=[],viewport_um=None,
+                history=[],check=noop,record=record,progress=noop)
+        self.assertEqual(error.exception.code,"tool_not_active")
+        available={row["name"] for row in adapter.inputs[4]["tools"]}
+        self.assertEqual(available,{"get_edit_target","select_edit_operations","propose_edit"})
+        self.bridge.execute.assert_awaited_once()
 
     async def test_selection_is_not_citable_and_proposals_need_their_actual_cited_call(self):
         for changes in [{"evidence_ids":["operations"]},{"proposal_id":str(uuid.uuid4())},
@@ -123,15 +156,15 @@ class ProposalToolTests(unittest.IsolatedAsyncioTestCase):
         self.result.status="invalid_request";self.result.data={"error":"No draft"}
         with self.assertRaises(TurnError):await self.run_calls(self.calls())
 
-    async def test_selected_contract_is_hidden_in_other_groups_and_restored_with_actual_evidence(self):
+    async def test_prior_proposal_remains_citable_after_switching_away_and_back(self):
         calls=self.calls()
         (response,_),adapter=await self.run_calls([*calls[:3],
             [ToolCall("navigate","select_toolset",{"toolset":"navigation"})],
             [ToolCall("return","select_toolset",{"toolset":"edits"})],calls[-1]])
         self.assertEqual(response.proposal_id,self.identifier)
         self.assertNotIn("propose_edit",{row["name"] for row in adapter.inputs[4]["tools"]})
-        self.assertIn("propose_edit",{row["name"] for row in adapter.inputs[5]["tools"]})
-        self.assertIn("propose_edit",self.records[-1]["data"]["tools"])
+        self.assertNotIn("propose_edit",{row["name"] for row in adapter.inputs[5]["tools"]})
+        self.assertNotIn("propose_edit",self.records[-1]["data"]["tools"])
 
     def test_generated_selection_schema_is_closed_and_matches_the_runtime_registry(self):
         saved=json.loads((Path(__file__).resolve().parents[2]/"docs/assistant/edit_operation_selection.schema.json").read_text())
