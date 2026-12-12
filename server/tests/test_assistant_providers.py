@@ -58,6 +58,17 @@ class ProviderConfigurationTests(unittest.TestCase):
             with self.assertRaises(ProviderError):
                 resolve_config(env={**env, "ASSISTANT_BASE_URL": endpoint})
 
+    def test_provider_retry_policy_is_bounded_and_configurable(self):
+        env = {"GEMINI_API_KEY": "key", "GEMINI_MODEL_STANDARD": "model"}
+        config = resolve_config(env=env)
+        self.assertEqual((config.max_retries, config.retry_base_seconds, config.retry_max_seconds), (2, 0.5, 5.0))
+        configured = resolve_config(env={**env, "ASSISTANT_PROVIDER_MAX_RETRIES": "1", "ASSISTANT_PROVIDER_RETRY_BASE_SECONDS": "0.25", "ASSISTANT_PROVIDER_RETRY_MAX_SECONDS": "2"})
+        self.assertEqual((configured.max_retries, configured.retry_base_seconds, configured.retry_max_seconds), (1, 0.25, 2.0))
+        for invalid in ({"ASSISTANT_PROVIDER_MAX_RETRIES": "6"}, {"ASSISTANT_PROVIDER_RETRY_BASE_SECONDS": "nan"}, {"ASSISTANT_PROVIDER_RETRY_BASE_SECONDS": "2", "ASSISTANT_PROVIDER_RETRY_MAX_SECONDS": "1"}):
+            with self.subTest(invalid=invalid), self.assertRaises(ProviderError) as error:
+                resolve_config(env={**env, **invalid})
+            self.assertEqual(error.exception.code, "provider_retry_config_invalid")
+
 
 class ProviderTransportTests(unittest.IsolatedAsyncioTestCase):
     async def test_token_counter_uses_configured_model_and_exact_unicode_content_without_inference(self):
@@ -72,7 +83,7 @@ class ProviderTransportTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await adapter.count_text_tokens("Ω · 0 · exact 30000001 nm"),17)
 
     async def test_unavailable_and_malformed_counts_never_fall_back_to_byte_estimates(self):
-        config=ProviderConfig("gemini","test-key","configured-model","https://example.com/v1beta")
+        config=ProviderConfig("gemini","test-key","configured-model","https://example.com/v1beta",max_retries=0)
         for body in [{},{"totalTokens":True},{"totalTokens":-1},{"totalTokens":1.5},{"totalTokens":0}]:
             with self.subTest(body=body):
                 adapter=GeminiAdapter(config,transport=httpx.MockTransport(lambda request:httpx.Response(200,json=body)))
@@ -108,6 +119,49 @@ class ProviderTransportTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(turn.usage["total_tokens"], 22)
         self.assertEqual(turn.usage["output_tokens"], 12)
         self.assertEqual(turn.usage["reasoning_tokens"], 7)
+
+    async def test_gemini_retries_transient_overload_and_marks_billing_uncertain(self):
+        attempts, delays = [], []
+        native = {"role": "model", "parts": [{"functionCall": {"id": "fc1", "name": "get_board_overview", "args": {}}}]}
+
+        def handler(request):
+            attempts.append(request)
+            if len(attempts) == 1:
+                return httpx.Response(503, headers={"Retry-After": "2"}, json={"error": "overloaded"})
+            return httpx.Response(200, json={"candidates": [{"content": native, "finishReason": "STOP"}], "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 5, "thoughtsTokenCount": 0, "totalTokenCount": 15}})
+
+        async def sleep(delay):
+            delays.append(delay)
+
+        config = ProviderConfig("gemini", "test-key", "configured-model", "https://example.com/v1beta", max_retries=2, retry_base_seconds=0.5, retry_max_seconds=5)
+        adapter = GeminiAdapter(config, transport=httpx.MockTransport(handler), sleep=sleep, jitter=lambda low, high: high)
+        turn = await adapter.complete(instructions="policy", conversation=[{"role": "user", "content": "question"}], tools=[], max_output_tokens=100)
+        self.assertEqual(len(attempts), 2)
+        self.assertEqual(delays, [2.0])
+        self.assertEqual(turn.provider_attempts, 2)
+        self.assertTrue(turn.billing_uncertain)
+        self.assertEqual(turn.calls[0].name, "get_board_overview")
+
+    async def test_retry_after_above_configured_bound_does_not_retry_early(self):
+        attempts, delays = [], []
+
+        def handler(request):
+            attempts.append(request)
+            return httpx.Response(503, headers={"Retry-After": "20"}, text="private provider body")
+
+        async def sleep(delay):
+            delays.append(delay)
+
+        config = ProviderConfig("gemini", "secret", "model", "https://example.com", max_retries=2, retry_base_seconds=0.5, retry_max_seconds=5)
+        adapter = GeminiAdapter(config, transport=httpx.MockTransport(handler), sleep=sleep)
+        with self.assertRaises(ProviderError) as error:
+            await adapter.complete(instructions="policy", conversation=[], tools=[], max_output_tokens=100)
+        self.assertEqual(error.exception.code, "provider_http_503")
+        self.assertEqual(error.exception.attempts, 1)
+        self.assertTrue(error.exception.billing_uncertain)
+        self.assertEqual(len(attempts), 1)
+        self.assertEqual(delays, [])
+        self.assertNotIn("private", str(error.exception))
 
     async def test_gemini_incomplete_response_preserves_validated_usage(self):
         usage = {"promptTokenCount": 90, "candidatesTokenCount": 12, "thoughtsTokenCount": 7, "cachedContentTokenCount": 8, "totalTokenCount": 109}
@@ -160,3 +214,5 @@ class ProviderTransportTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ProviderError) as error:
             await adapter.complete(instructions="policy", conversation=[], tools=[], max_output_tokens=100)
         self.assertEqual(str(error.exception), "provider_http_401")
+        self.assertEqual(error.exception.attempts, 1)
+        self.assertFalse(error.exception.billing_uncertain)

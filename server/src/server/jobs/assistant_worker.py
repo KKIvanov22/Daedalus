@@ -156,7 +156,7 @@ def finish(message_id, response=None, usage=None, error=None):
             message.usage = usage
         message.finished_at = now()
         message.lease_expires_at = None
-        settle(db, message, session.owner_user_id, uncertain=bool(message.usage.get("provider_inflight")) or error in {"worker_stopped", "turn_timeout", "worker_lease_expired", "provider_unavailable", "internal_error"})
+        settle(db, message, session.owner_user_id, uncertain=bool(message.usage.get("provider_inflight")) or bool(message.usage.get("provider_billing_uncertain")) or error in {"worker_stopped", "turn_timeout", "worker_lease_expired", "provider_unavailable", "internal_error"})
         SessionStore(db).publish(session, message.status, payload, message_id)
         db.commit()
 

@@ -53,6 +53,12 @@ Workers claim pending turns transactionally from PostgreSQL; Redis provides wake
 
 Configure per-turn call, step, token, byte and wall-time limits in `.env.example`. Daily token reservations apply independently to users and projects. Unused reservations are released after known usage is settled. Adapters preserve validated usage returned with an incomplete response so the worker can settle the measured amount; if a provider request may have consumed tokens but no usage could be recovered, the reservation is conservatively charged and marked `billing_uncertain`. Quota accounting is not a provider invoice or dollar-cost claim.
 
+## Transient inference-service failures
+
+The adapters make a bounded number of retries for explicit transient HTTP 5xx responses, using exponential backoff with jitter and honoring `Retry-After` only when it fits the configured maximum delay. Authentication, model-not-found and rate-limit responses are not retried. Defaults are two retries, a 0.5-second base delay and a 5-second maximum; set `ASSISTANT_PROVIDER_MAX_RETRIES=0` to disable retries. These settings apply consistently to Gemini, OpenAI and compatible providers.
+
+A provider may account for a request even when it returns an error. When a retry succeeds, the turn records `provider_attempts`, `provider_retries` and `provider_billing_uncertain`; the worker conservatively charges the full existing turn reservation. If retries are exhausted, the failed request is also settled conservatively. This does not raise the turn token budget or assert the provider's final invoice. Requests remain side-effect free until a validated tool call is returned, and the orchestrator's existing tool/evidence authorization still applies.
+
 ## Adding a native provider
 
 Implement `ModelAdapter.complete` in `server/assistant/providers.py` (or a dedicated adapter module) and call `register_provider` with its factory, key environment variable and endpoint. Return normalized `ModelTurn`/`ToolCall` values and actual usage. Preserve provider-native context required for multi-step function calling. The adapter translates messages; it has no database or CAD authority. Add transport-contract tests and run the capability/turn scripts with the target account.

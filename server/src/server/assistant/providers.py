@@ -7,9 +7,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from copy import deepcopy
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+import asyncio
 import json
 import hashlib
+import math
 import os
+import random
 import re
 from typing import Callable, Protocol
 from urllib.parse import quote, urlparse
@@ -19,10 +24,12 @@ import httpx
 
 
 class ProviderError(RuntimeError):
-    def __init__(self, code: str, *, usage: dict | None = None):
+    def __init__(self, code: str, *, usage: dict | None = None, attempts: int = 1, billing_uncertain: bool | None = None):
         super().__init__(code)
         self.code = code
         self.usage = usage
+        self.attempts = attempts
+        self.billing_uncertain = usage is None if billing_uncertain is None else billing_uncertain
 
 
 @dataclass(frozen=True)
@@ -38,6 +45,15 @@ class ModelTurn:
     calls: tuple[ToolCall, ...]
     message: dict
     usage: dict
+    provider_attempts: int = 1
+    billing_uncertain: bool = False
+
+
+@dataclass(frozen=True)
+class HttpResult:
+    data: dict
+    attempts: int
+    billing_uncertain: bool
 
 
 @dataclass(frozen=True)
@@ -47,6 +63,9 @@ class ProviderConfig:
     model: str
     base_url: str
     timeout_seconds: float = 60
+    max_retries: int = 2
+    retry_base_seconds: float = 0.5
+    retry_max_seconds: float = 5.0
 
 
 class ModelAdapter(Protocol):
@@ -110,35 +129,78 @@ def _compatible_usage(value) -> dict:
     }
 
 
+def _response_error(error: ProviderError, result: HttpResult) -> ProviderError:
+    """Keep retry and billing uncertainty attached to errors after an HTTP 2xx."""
+    return ProviderError(error.code, usage=error.usage, attempts=result.attempts,
+                         billing_uncertain=error.billing_uncertain or result.billing_uncertain or error.usage is None)
+
+
 class HttpAdapter:
-    def __init__(self, config: ProviderConfig, *, transport=None):
+    RETRYABLE_STATUSES = frozenset({500, 502, 503, 504})
+
+    def __init__(self, config: ProviderConfig, *, transport=None, sleep=None, jitter=None):
         self.config = config
         self.transport = transport
+        self.sleep = sleep or asyncio.sleep
+        self.jitter = jitter or random.uniform
 
     async def count_text_tokens(self,text: str) -> int:
         """Optional evaluation capability; never estimates another tokenizer."""
         raise ProviderError("provider_token_count_unsupported")
 
+    @staticmethod
+    def _retry_after_seconds(value):
+        if not value:
+            return None
+        try:
+            seconds = float(value)
+            return seconds if math.isfinite(seconds) and seconds >= 0 else None
+        except ValueError:
+            try:
+                when = parsedate_to_datetime(value)
+                if when.tzinfo is None:
+                    when = when.replace(tzinfo=timezone.utc)
+                return max(0.0, (when - datetime.now(timezone.utc)).total_seconds())
+            except (TypeError, ValueError, OverflowError):
+                return None
+
     async def post(self, path, body, headers):
+        retries = 0
+        retry_delay = None
+        attempts = 0
         try:
             async with httpx.AsyncClient(timeout=self.config.timeout_seconds, transport=self.transport, follow_redirects=False) as client:
-                async with client.stream("POST", self.config.base_url.rstrip("/") + path, json=body, headers=headers) as response:
-                    if response.status_code >= 300:
-                        raise ProviderError(f"provider_http_{response.status_code}")
-                    chunks, size = [], 0
-                    async for chunk in response.aiter_bytes():
-                        size += len(chunk)
-                        if size > 8 * 1024 * 1024:
-                            raise ProviderError("provider_response_too_large")
-                        chunks.append(chunk)
-                    data = json.loads(b"".join(chunks))
-                    if not isinstance(data, dict):
-                        raise ProviderError("provider_invalid_response")
-                    return data
+                while True:
+                    attempts += 1
+                    async with client.stream("POST", self.config.base_url.rstrip("/") + path, json=body, headers=headers) as response:
+                        if response.status_code >= 300:
+                            status = response.status_code
+                            retry_after = self._retry_after_seconds(response.headers.get("Retry-After"))
+                            if status in self.RETRYABLE_STATUSES and retries < self.config.max_retries:
+                                backoff_limit = min(self.config.retry_max_seconds, self.config.retry_base_seconds * (2 ** retries))
+                                if retry_after is not None and retry_after > self.config.retry_max_seconds:
+                                    raise ProviderError(f"provider_http_{status}", attempts=attempts, billing_uncertain=status >= 500)
+                                retry_delay = retry_after if retry_after is not None else self.jitter(0.0, backoff_limit)
+                                retries += 1
+                            else:
+                                raise ProviderError(f"provider_http_{status}", attempts=attempts, billing_uncertain=status >= 500)
+                        else:
+                            chunks, size = [], 0
+                            async for chunk in response.aiter_bytes():
+                                size += len(chunk)
+                                if size > 8 * 1024 * 1024:
+                                    raise ProviderError("provider_response_too_large", attempts=attempts, billing_uncertain=True)
+                                chunks.append(chunk)
+                            try:
+                                data = json.loads(b"".join(chunks))
+                            except (json.JSONDecodeError, UnicodeDecodeError) as error:
+                                raise ProviderError("provider_invalid_json", attempts=attempts, billing_uncertain=True) from error
+                            if not isinstance(data, dict):
+                                raise ProviderError("provider_invalid_response", attempts=attempts, billing_uncertain=True)
+                            return HttpResult(data, attempts, retries > 0)
+                    await self.sleep(retry_delay)
         except httpx.RequestError as error:
-            raise ProviderError("provider_unavailable") from error
-        except (json.JSONDecodeError, UnicodeDecodeError) as error:
-            raise ProviderError("provider_invalid_json") from error
+            raise ProviderError("provider_unavailable", attempts=attempts, billing_uncertain=True) from error
 
 
 class OpenAIAdapter(HttpAdapter):
@@ -151,17 +213,22 @@ class OpenAIAdapter(HttpAdapter):
                 inputs.append({"type": "function_call_output", "call_id": message["call_id"], "output": json.dumps(message["result"], separators=(",", ":"))})
             else:
                 inputs.append({"role": message["role"], "content": message["content"]})
-        data = await self.post("/responses", {"model": self.config.model, "instructions": instructions, "input": inputs, "tools": [{"type": "function", "strict": True, **tool} for tool in tools], "tool_choice": "required", "max_output_tokens": max_output_tokens, "store": False, "include": ["reasoning.encrypted_content"]}, {"Authorization": f"Bearer {self.config.api_key}"})
+        result = await self.post("/responses", {"model": self.config.model, "instructions": instructions, "input": inputs, "tools": [{"type": "function", "strict": True, **tool} for tool in tools], "tool_choice": "required", "max_output_tokens": max_output_tokens, "store": False, "include": ["reasoning.encrypted_content"]}, {"Authorization": f"Bearer {self.config.api_key}"})
+        data = result.data
+        try:
+            usage = _openai_usage(data.get("usage"))
+        except ProviderError as error:
+            if data.get("status") in (None, "completed"):
+                raise _response_error(error, result) from error
+            usage = None
         if data.get("status") not in (None, "completed"):
-            try:usage = _openai_usage(data.get("usage"))
-            except ProviderError:usage = None
-            raise ProviderError("provider_incomplete", usage=usage)
+            raise ProviderError("provider_incomplete", usage=usage, attempts=result.attempts, billing_uncertain=result.billing_uncertain or usage is None)
         try:
             native = data["output"]
             calls = tuple(ToolCall(item["call_id"], item["name"], json.loads(item["arguments"])) for item in native if item["type"] == "function_call")
         except (KeyError, TypeError, json.JSONDecodeError) as error:
-            raise ProviderError("provider_invalid_tool_call") from error
-        return ModelTurn(calls, {"role": "assistant", "native": native}, _openai_usage(data.get("usage")))
+            raise ProviderError("provider_invalid_tool_call", usage=usage, attempts=result.attempts, billing_uncertain=result.billing_uncertain) from error
+        return ModelTurn(calls, {"role": "assistant", "native": native}, usage, result.attempts, result.billing_uncertain)
 
 
 def gemini_schema(schema):
@@ -197,8 +264,9 @@ class GeminiAdapter(HttpAdapter):
     async def count_text_tokens(self,text: str) -> int:
         if not isinstance(text,str) or len(text.encode("utf-8"))>64*1024*1024:
             raise ProviderError("provider_token_count_input_limit")
-        data=await self.post(f"/models/{quote(self.config.model,safe='')}:countTokens",
+        result=await self.post(f"/models/{quote(self.config.model,safe='')}:countTokens",
             {"contents":[{"role":"user","parts":[{"text":text}]}]}, {"x-goog-api-key":self.config.api_key,"Api-Revision":"2026-05-20"})
+        data=result.data
         value=data.get("totalTokens")
         if type(value) is not int or value<0 or text and value==0:raise ProviderError("provider_invalid_token_count")
         return value
@@ -220,13 +288,14 @@ class GeminiAdapter(HttpAdapter):
                     contents.append({"role": "user", "parts": [part]})
             else:
                 contents.append({"role": "user", "parts": [{"text": message["content"]}]})
-        data = await self.post(f"/models/{quote(self.config.model, safe='')}:generateContent", {"systemInstruction": {"parts": [{"text": instructions}]}, "contents": contents, "tools": [{"functionDeclarations": [{"name": tool["name"], "description": tool["description"], "parametersJsonSchema": gemini_schema(tool["parameters"])} for tool in tools]}], "toolConfig": {"functionCallingConfig": {"mode": "ANY"}}, "generationConfig": {"maxOutputTokens": max_output_tokens}}, {"x-goog-api-key": self.config.api_key})
+        result = await self.post(f"/models/{quote(self.config.model, safe='')}:generateContent", {"systemInstruction": {"parts": [{"text": instructions}]}, "contents": contents, "tools": [{"functionDeclarations": [{"name": tool["name"], "description": tool["description"], "parametersJsonSchema": gemini_schema(tool["parameters"])} for tool in tools]}], "toolConfig": {"functionCallingConfig": {"mode": "ANY"}}, "generationConfig": {"maxOutputTokens": max_output_tokens}}, {"x-goog-api-key": self.config.api_key})
+        data = result.data
         try:usage = _gemini_usage(data.get("usageMetadata"))
         except ProviderError:usage = None
         try:
             candidate = data["candidates"][0]
             if candidate.get("finishReason") not in (None, "STOP"):
-                raise ProviderError("provider_incomplete", usage=usage)
+                raise ProviderError("provider_incomplete", usage=usage, attempts=result.attempts, billing_uncertain=result.billing_uncertain or usage is None)
             native = candidate["content"]
             calls = []
             for part in native["parts"]:
@@ -234,10 +303,11 @@ class GeminiAdapter(HttpAdapter):
                     call = part["functionCall"]
                     calls.append(ToolCall(call.get("id") or "local_" + uuid.uuid4().hex, call["name"], call.get("args", {}), call.get("id")))
         except (KeyError, IndexError, TypeError) as error:
-            raise ProviderError("provider_invalid_tool_call") from error
+            raise ProviderError("provider_invalid_tool_call", usage=usage, attempts=result.attempts, billing_uncertain=result.billing_uncertain or usage is None) from error
         if usage is None:
-            usage = _gemini_usage(data.get("usageMetadata"))
-        return ModelTurn(tuple(calls), {"role": "assistant", "native": native}, usage)
+            try:usage = _gemini_usage(data.get("usageMetadata"))
+            except ProviderError as error:raise _response_error(error, result) from error
+        return ModelTurn(tuple(calls), {"role": "assistant", "native": native}, usage, result.attempts, result.billing_uncertain)
 
 
 class CompatibleAdapter(HttpAdapter):
@@ -251,20 +321,29 @@ class CompatibleAdapter(HttpAdapter):
                 messages.append({"role": "tool", "tool_call_id": message["call_id"], "content": json.dumps(message["result"], separators=(",", ":"))})
             else:
                 messages.append({"role": message["role"], "content": message["content"]})
-        data = await self.post("/chat/completions", {"model": self.config.model, "messages": messages, "tools": [{"type": "function", "function": {**tool, "strict": True}} for tool in tools], "tool_choice": "required", "max_tokens": max_output_tokens}, {"Authorization": f"Bearer {self.config.api_key}"})
-        try:usage = _compatible_usage(data.get("usage"))
-        except ProviderError:usage = None
+        result = await self.post("/chat/completions", {"model": self.config.model, "messages": messages, "tools": [{"type": "function", "function": {**tool, "strict": True}} for tool in tools], "tool_choice": "required", "max_tokens": max_output_tokens}, {"Authorization": f"Bearer {self.config.api_key}"})
+        data = result.data
+        try:
+            usage = _compatible_usage(data.get("usage"))
+        except ProviderError as error:
+            choices = data.get("choices")
+            complete_choice = (isinstance(choices, list) and bool(choices) and isinstance(choices[0], dict)
+                               and choices[0].get("finish_reason") in ("tool_calls", "stop"))
+            if complete_choice:
+                raise _response_error(error, result) from error
+            usage = None
         try:
             choice = data["choices"][0]
             if choice.get("finish_reason") not in (None, "tool_calls", "stop"):
-                raise ProviderError("provider_incomplete", usage=usage)
+                raise ProviderError("provider_incomplete", usage=usage, attempts=result.attempts, billing_uncertain=result.billing_uncertain or usage is None)
             native = choice["message"]
             calls = tuple(ToolCall(item["id"], item["function"]["name"], json.loads(item["function"]["arguments"])) for item in native.get("tool_calls", []))
         except (KeyError, IndexError, TypeError, json.JSONDecodeError) as error:
-            raise ProviderError("provider_invalid_tool_call") from error
+            raise ProviderError("provider_invalid_tool_call", usage=usage, attempts=result.attempts, billing_uncertain=result.billing_uncertain or usage is None) from error
         if usage is None:
-            usage = _compatible_usage(data.get("usage"))
-        return ModelTurn(calls, {"role": "assistant", "native": native}, usage)
+            try:usage = _compatible_usage(data.get("usage"))
+            except ProviderError as error:raise _response_error(error, result) from error
+        return ModelTurn(calls, {"role": "assistant", "native": native}, usage, result.attempts, result.billing_uncertain)
 
 
 @dataclass(frozen=True)
@@ -312,7 +391,17 @@ def resolve_config(tier="standard", env=None) -> ProviderConfig:
     parsed = urlparse(base_url or "")
     if not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment or (parsed.scheme != "https" and not (parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "localhost", "::1"})):
         raise ProviderError("provider_endpoint_invalid")
-    return ProviderConfig(name, key, model, base_url)
+    try:
+        max_retries = int(env.get("ASSISTANT_PROVIDER_MAX_RETRIES", "2"))
+        retry_base_seconds = float(env.get("ASSISTANT_PROVIDER_RETRY_BASE_SECONDS", "0.5"))
+        retry_max_seconds = float(env.get("ASSISTANT_PROVIDER_RETRY_MAX_SECONDS", "5"))
+    except ValueError as error:
+        raise ProviderError("provider_retry_config_invalid") from error
+    if (not 0 <= max_retries <= 5 or not math.isfinite(retry_base_seconds) or not math.isfinite(retry_max_seconds)
+        or not 0 < retry_base_seconds <= retry_max_seconds <= 60):
+        raise ProviderError("provider_retry_config_invalid")
+    return ProviderConfig(name, key, model, base_url, max_retries=max_retries,
+                          retry_base_seconds=retry_base_seconds, retry_max_seconds=retry_max_seconds)
 
 
 def adapter_for(config: ProviderConfig) -> ModelAdapter:

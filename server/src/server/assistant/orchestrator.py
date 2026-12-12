@@ -355,7 +355,7 @@ class Orchestrator:
     async def run(self, *, request_id, session_id, text, selected, viewport_um, history, check, record, progress):
         context = self.projection.context(request_id=request_id, session_id=session_id, text=text, selected=selected, viewport_um=viewport_um)
         conversation = [{"role": "user", "content": json.dumps({"historical_conversation": history, "context": packet(context), "overview": self.projection.overview(), "turn_limits": {"analysis_submissions": self.budget.max_analysis_jobs}}, separators=(",", ":"))}]
-        usage = {"input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0, "cached_input_tokens": 0, "total_tokens": 0, "model_steps": 0, "tool_calls": 0, "prompt_version": PROMPT_VERSION, "toolset_switches": 0, "tool_schema_bytes": 0, "active_toolset": "navigation"}
+        usage = {"input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0, "cached_input_tokens": 0, "total_tokens": 0, "model_steps": 0, "provider_attempts": 0, "provider_retries": 0, "provider_billing_uncertain": False, "tool_calls": 0, "prompt_version": PROMPT_VERSION, "toolset_switches": 0, "tool_schema_bytes": 0, "active_toolset": "navigation"}
         evidence = {}
         seen_calls = set()
         analysis_submissions = 0
@@ -390,6 +390,9 @@ class Orchestrator:
                     try:
                         turn = await self.adapter.complete(instructions=instructions, conversation=conversation, tools=tool_declarations, max_output_tokens=self.budget.max_output_tokens)
                     except ProviderError as error:
+                        usage["provider_attempts"] += error.attempts
+                        usage["provider_retries"] += max(0, error.attempts - 1)
+                        usage["provider_billing_uncertain"] = usage["provider_billing_uncertain"] or error.billing_uncertain
                         measured = error.usage
                         if isinstance(measured, dict) and type(measured.get("total_tokens")) is int and measured["total_tokens"] > 0:
                             usage["model_steps"] += 1
@@ -400,9 +403,14 @@ class Orchestrator:
                                     raise TurnError("invalid_provider_usage") from error
                                 usage[key] += amount
                             await progress("usage", dict(usage))
+                        else:
+                            await progress("usage", dict(usage))
                         raise
                     if not isinstance(turn.usage, dict) or type(turn.usage.get("total_tokens")) is not int or turn.usage["total_tokens"] <= 0:
                         raise TurnError("provider_missing_usage")
+                    usage["provider_attempts"] += turn.provider_attempts
+                    usage["provider_retries"] += max(0, turn.provider_attempts - 1)
+                    usage["provider_billing_uncertain"] = usage["provider_billing_uncertain"] or turn.billing_uncertain
                     usage["model_steps"] += 1
                     usage["tool_schema_bytes"] += schema_bytes
                     for key in ("input_tokens", "output_tokens", "reasoning_tokens", "cached_input_tokens", "total_tokens"):

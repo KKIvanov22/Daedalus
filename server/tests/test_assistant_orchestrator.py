@@ -13,13 +13,15 @@ from test_assistant_context import fixture
 
 
 class ScriptedAdapter:
-    def __init__(self, calls):
+    def __init__(self, calls, *, provider_attempts=1, billing_uncertain=False):
         self.calls = iter(calls)
         self.inputs = []
+        self.provider_attempts = provider_attempts
+        self.billing_uncertain = billing_uncertain
 
     async def complete(self, **kwargs):
         self.inputs.append(kwargs)
-        return ModelTurn(tuple(next(self.calls)), {"role": "assistant", "native": []}, {"input_tokens": 100, "output_tokens": 30, "total_tokens": 130})
+        return ModelTurn(tuple(next(self.calls)), {"role": "assistant", "native": []}, {"input_tokens": 100, "output_tokens": 30, "total_tokens": 130}, self.provider_attempts, self.billing_uncertain)
 
 
 class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
@@ -122,8 +124,8 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
     def final(self, **kwargs):
         return {"schema": "dcp/1.0", "kind": "assistant_response", "board_id": self.projection.board_id, "rev": 1, "answer_markdown": "The saved board contains three components.", "certainty": "confirmed", "evidence_ids": ["c1"], "highlights": [], "actions": [], "limitations": [], "proposal_id": None, **kwargs}
 
-    async def run_calls(self, calls, budget=TurnBudget(), owner_user_id=None):
-        adapter = ScriptedAdapter(calls)
+    async def run_calls(self, calls, budget=TurnBudget(), owner_user_id=None, provider_attempts=1, billing_uncertain=False):
+        adapter = ScriptedAdapter(calls, provider_attempts=provider_attempts, billing_uncertain=billing_uncertain)
 
         async def check():
             return None
@@ -143,6 +145,12 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(usage["tool_calls"], 1)
         self.assertEqual(self.records[0][1]["data"]["components"], 3)
         self.assertNotIn('"pins":', adapter.inputs[0]["conversation"][0]["content"])
+
+    async def test_successful_provider_retry_is_reported_as_billing_uncertain(self):
+        (_, usage), _ = await self.run_calls([[ToolCall("c1", "get_board_overview", {})], [ToolCall("finish", "finish_answer", self.final())]], provider_attempts=2, billing_uncertain=True)
+        self.assertEqual(usage["provider_attempts"], 4)
+        self.assertEqual(usage["provider_retries"], 2)
+        self.assertTrue(usage["provider_billing_uncertain"])
 
     async def test_invented_evidence_and_foreign_entities_rejected(self):
         for response in (self.final(evidence_ids=["invented"]), self.final(highlights=[{"entity_type": "component", "id": "foreign", "style": "warning"}]), self.final(rev=2)):
@@ -165,7 +173,7 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
     async def test_measured_usage_from_incomplete_provider_turn_is_published(self):
         class IncompleteAdapter:
             async def complete(self, **kwargs):
-                raise ProviderError("provider_incomplete", usage={"input_tokens": 30, "output_tokens": 12, "reasoning_tokens": 8, "cached_input_tokens": 2, "total_tokens": 42})
+                raise ProviderError("provider_incomplete", usage={"input_tokens": 30, "output_tokens": 12, "reasoning_tokens": 8, "cached_input_tokens": 2, "total_tokens": 42}, attempts=3, billing_uncertain=True)
 
         events = []
         async def check():return None
@@ -180,6 +188,9 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(usage["total_tokens"], 42)
         self.assertEqual(usage["input_tokens"], 30)
         self.assertEqual(usage["model_steps"], 1)
+        self.assertEqual(usage["provider_attempts"], 3)
+        self.assertEqual(usage["provider_retries"], 2)
+        self.assertTrue(usage["provider_billing_uncertain"])
         self.assertGreater(usage["tool_schema_bytes"], 0)
 
     async def test_large_tool_result_is_explicitly_partial(self):
