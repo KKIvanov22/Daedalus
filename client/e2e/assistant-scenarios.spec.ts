@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
 import type { BoardEnvelope } from "../lib/contracts";
 
 test("operating scenario recovers an exact save across reload and exposes real thermal evidence", async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   page.setDefaultTimeout(15_000);
   const origin = new URL(test.info().project.use.baseURL as string).origin;
   const headers = { Origin: origin };
@@ -45,6 +45,18 @@ test("operating scenario recovers an exact save across reload and exposes real t
   await dialog.getByRole("button", { name: "Add operating point", exact: true }).click();
   await dialog.getByText("Review input values", { exact: true }).click();
   await expect(dialog.locator("pre")).toContainText('"current_a": 0.2');
+  const readRecovery = () => page.evaluate(() => Object.entries(sessionStorage).find(([key]) => key.startsWith("pcb-assistant-command-recovery-v1:"))?.[1] ?? "");
+  await expect.poll(readRecovery).toContain("Specified load test");
+  await page.reload();
+  await page.getByRole("tab", { name: "Assistant", exact: true }).click();
+  await page.getByRole("button", { name: "Operating scenarios", exact: true }).click();
+  await expect(dialog.getByLabel("Scenario name", { exact: true })).toHaveValue("Specified load test");
+  await expect(dialog.getByRole("combobox", { name: "Calculation model", exact: true })).toHaveValue("resistor");
+  const recoveredPoint = dialog.getByRole("listitem").first();
+  await expect(recoveredPoint).toContainText("R1");
+  await recoveredPoint.getByText("Review input values", { exact: true }).click();
+  await expect(recoveredPoint.locator("pre")).toContainText('"current_a": 0.2');
+  await expect(recoveredPoint.locator("pre")).toContainText(uid);
   let admittedScenarioId = "";
   await page.route(`**/api/assistant/boards/${board.board_id}/scenarios`, async route => {
     const response = await route.fetch();
@@ -60,13 +72,15 @@ test("operating scenario recovers an exact save across reload and exposes real t
   await page.getByRole("button", { name: "Operating scenarios", exact: true }).click();
   await expect(dialog.getByRole("button", { name: "Retry saved scenario", exact: true })).toBeVisible();
   await dialog.getByText("Review exact saved request inputs", { exact: true }).click();
-  await expect(dialog.locator("pre")).toContainText('"current_a": 0.2');
+  const exactSavedRequest = dialog.locator("details").filter({ hasText: "Review exact saved request inputs" }).locator("pre");
+  await expect(exactSavedRequest).toContainText('"current_a": 0.2');
   const posted = page.waitForResponse(response => response.url().endsWith("/scenarios") && response.request().method() === "POST");
   await dialog.getByRole("button", { name: "Retry saved scenario", exact: true }).click();
   const response = await posted;
   expect(response.status()).toBe(201);
   const scenario = await response.json();
   expect(scenario.scenario_id).toBe(admittedScenarioId);
+  await expect.poll(() => page.evaluate(() => Object.keys(sessionStorage).filter(key => key.startsWith("pcb-assistant-command-recovery-v1:")))).toEqual([]);
   await expect(dialog.getByRole("status").filter({ hasText: "Recovered “Specified load test”" })).toBeVisible();
   const calculation = await page.request.post(`/api/assistant/boards/${board.board_id}/tools`, { headers, data: { expected_rev: savedBoard.revision, tool: "analyze_thermal", scenario_id: scenario.scenario_id, anchors: [uid] } });
   expect(calculation.status()).toBe(200);
@@ -88,4 +102,20 @@ test("operating scenario recovers an exact save across reload and exposes real t
   await dialog.getByText(`Saved scenarios for revision ${savedBoard.revision}`, { exact: true }).click();
   await dialog.getByRole("button", { name: "Inspect Specified load test", exact: true }).click();
   await expect(dialog.locator("pre")).toContainText('"ambient_c": 40');
+  await expect(dialog.getByLabel("Scenario name", { exact: true })).toHaveValue("");
+  await expect(dialog.getByText("No operating points added.", { exact: true })).toBeVisible();
+  await dialog.getByLabel("Scenario name", { exact: true }).fill("Discard this unpublished scenario");
+  await expect.poll(readRecovery).toContain("Discard this unpublished scenario");
+  page.once("dialog", confirmation => { expect(confirmation.message()).toContain("Discard this unpublished operating scenario draft"); void confirmation.accept(); });
+  await dialog.getByRole("button", { name: "Discard unpublished draft", exact: true }).click();
+  await expect(dialog.getByLabel("Scenario name", { exact: true })).toHaveValue("");
+  await expect.poll(readRecovery).toBe("");
+  await dialog.getByLabel("Scenario name", { exact: true }).fill("Delete with its board");
+  await expect.poll(readRecovery).toContain("Delete with its board");
+  await page.goto(`/projects/${projectId}`);
+  await expect(page.getByRole("heading", { name: "Engineering scenario browser QA", exact: true })).toBeVisible();
+  page.once("dialog", confirmation => { expect(confirmation.message()).toContain("Delete this board"); void confirmation.accept(); });
+  await page.locator(".board-list article").filter({ hasText: "Scenario circuit" }).getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page.getByText("No boards yet", { exact: true })).toBeVisible();
+  await expect.poll(readRecovery).toBe("");
 });
