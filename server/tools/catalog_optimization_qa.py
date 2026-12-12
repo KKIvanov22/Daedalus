@@ -139,6 +139,6 @@ def model_turn(api,owner,fixture):
     response=row["response"]
     assert call["call_id"] in response["evidence_ids"]
     assert usage and usage["total_tokens"]<=settings.assistant_max_total_tokens
-    answer=response["text"].casefold()
+    answer=response["answer_markdown"].casefold()
     assert "insufficient" in answer and "frontier" in answer
     return {"verification":"passed",**proof,"tools":[item["tool"] for item in runs],"optimizer_status":result["status"],"robust_source_frontier":result["robust_source_frontier"],"evidence_cited":True}
