@@ -24,7 +24,7 @@ from .scenario_details import ScenarioSection
 from .toolsets import SelectToolsetArgs, SELECTOR_DESCRIPTION, tool_names
 
 
-PROMPT_VERSION = "dcp-engineering-v16"
+PROMPT_VERSION = "dcp-engineering-v17"
 INSTRUCTIONS = """You are Daedalus, an engineering assistant in a PCB editor.
 Use only the pinned board and revision. Begin with the supplied scoped DCP context;
 fetch exact facts with tools. Never infer connectivity from proximity or labels.
@@ -276,8 +276,17 @@ def strict_schema(model):
     return expand(schema)
 
 
-def declarations(names=None,models=None):
-    return [{"name": name, "description": description, "parameters": strict_schema(model)} for name, (model, description) in (TOOL_MODELS if models is None else models).items() if names is None or name in names]
+def declarations(names=None,models=None,allowed_evidence_ids=None):
+    result=[]
+    evidence_ids=sorted(set(allowed_evidence_ids or ()))
+    for name,(model,description) in (TOOL_MODELS if models is None else models).items():
+        if names is not None and name not in names:
+            continue
+        schema=strict_schema(model)
+        if name=="finish_answer" and evidence_ids:
+            schema["properties"]["evidence_ids"]["items"]["enum"]=evidence_ids
+        result.append({"name":name,"description":description,"parameters":schema})
+    return result
 
 
 class TurnError(RuntimeError):
@@ -330,7 +339,8 @@ class Orchestrator:
                     if active_toolset=="edits" and selected_operations is not None:
                         active_names=active_names|{"propose_edit"}
                         models={**TOOL_MODELS,"propose_edit":(proposal_wire_contract(selected_operations).model,PROPOSE_EDIT_DESCRIPTION)}
-                    tool_declarations = declarations(active_names,models)
+                    available_evidence_ids=[call_id for call_id,result in evidence.items() if result.get("status") in {"ok","partial","queued"}]
+                    tool_declarations = declarations(active_names,models,available_evidence_ids)
                     schema_bytes = len(json.dumps(tool_declarations, separators=(",", ":")).encode())
                     instructions = instructions_for_toolset(active_toolset)
                     fixed_bytes = len(instructions.encode()) + schema_bytes

@@ -173,6 +173,8 @@ class CatalogToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(usage["tool_calls"],4)
         self.assertEqual(len(adapter.inputs),3)
         self.assertEqual(len(recorded),4)
+        finish_schema=next(row["parameters"] for row in adapter.inputs[2]["tools"] if row["name"]=="finish_answer")
+        self.assertEqual(finish_schema["properties"]["evidence_ids"]["items"]["enum"],["compare","lookup","search"])
 
     def test_detail_public_schemas_match_runtime(self):
         root=Path(__file__).resolve().parents[2]/"docs/assistant"

@@ -202,3 +202,7 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
                     inspect(item)
         for tool in declarations():
             inspect(tool["parameters"])
+
+    def test_final_response_schema_only_offers_executed_evidence_ids(self):
+        finish=next(row for row in declarations(allowed_evidence_ids=["z-call","a-call","z-call"]) if row["name"]=="finish_answer")
+        self.assertEqual(finish["parameters"]["properties"]["evidence_ids"]["items"]["enum"],["a-call","z-call"])

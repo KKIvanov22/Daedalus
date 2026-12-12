@@ -190,6 +190,7 @@ export function AssistantPanel({ boardId, revisionId, revision, dirty, saving, s
   }, [sessionId, storageKey, capabilities?.provider_binding, capabilities?.retention_policy.default_days, setSessionId]);
 
   function chooseSession(id: string) {
+    if (id && id === currentSession.current) return;
     setMessages([]); setOlder(null); setError(""); setPrivacyNotice(""); setProgress(""); setConsent(false); setGrantedBinding(null); setSessionId(id); setPrivacyOpen(false); setEvidence(null); retry.current = null;
     if (!id && capabilities) setDraftRetention(String(capabilities.retention_policy.default_days));
     if (!id) { try { sessionStorage.removeItem(storageKey); } catch { /* Optional tab preference only. */ } }
