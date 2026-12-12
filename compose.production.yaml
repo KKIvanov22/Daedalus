@@ -1,0 +1,14 @@
+services:
+  redis:
+    profiles:
+      - local
+
+  api:
+    depends_on: !reset []
+    environment:
+      REDIS_URL: ${REDIS_URL:?Set REDIS_URL to an authenticated TLS Redis URL}
+
+  client:
+    environment:
+      APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN to the public HTTPS origin}
+      SESSION_COOKIE_SECURE: "true"

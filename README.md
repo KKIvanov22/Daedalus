@@ -23,3 +23,16 @@ For a reverse proxy, custom hostname, or HTTPS deployment, set `APP_ORIGIN` to
 the public URL before starting Compose, for example
 `APP_ORIGIN=https://pcb.example.com`. Multiple trusted origins can be supplied
 as a comma-separated list when needed.
+
+For an HTTPS self-hosted deployment, use the production overlay and its separate
+Compose environment file. It requires a public HTTPS origin and authenticated
+TLS Redis, and enables secure browser cookies:
+
+```powershell
+Copy-Item .env.production.example .env.production
+# Set the public APP_ORIGIN and private REDIS_URL in .env.production.
+docker compose --env-file .env.production -f compose.yaml -f compose.production.yaml up -d --build
+```
+
+Follow the full [assistant deployment and operations runbook](docs/assistant/OPERATIONS.md)
+for migration, database backup, health, provider, and recovery procedures.
