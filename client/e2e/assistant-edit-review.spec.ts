@@ -60,11 +60,19 @@ test("editor review recovers a lost undo preview and explicitly commits the exac
   await transaction.getByLabel("Undo rationale",{exact:true}).fill("Reverse this exact inspected placement");
   await transaction.getByLabel("Expected benefit of undo",{exact:true}).fill("Restore the original saved geometry");
   await transaction.getByLabel("Undo risks, one per line",{exact:true}).fill("SPICE and thermal analyses have not run");
+  const recoveryTtl=async(key:string)=>page.evaluate(expectedKey=>{
+    const stored=Object.entries(sessionStorage).find(([storageKey])=>storageKey.startsWith("pcb-assistant-command-recovery-v1:"))?.[1];
+    if(!stored)return null;
+    const row=JSON.parse(stored).records.find((item:{kind:string;key:string;updated_at:number;expires_at:number})=>item.kind==="proposal_command"&&item.key===expectedKey);
+    return row?row.expires_at-row.updated_at:null;
+  },key);
+  await expect.poll(()=>recoveryTtl(`undo-draft:${transactionId}`)).toBe(7*24*60*60*1000);
   let undoReceiptId="",undoRequestId="";
   await page.route(`**/api/assistant/transactions/${transactionId}/undo-proposals`,async route=>{const response=await route.fetch();expect(response.status()).toBe(201);undoReceiptId=(await response.json()).proposal_id;undoRequestId=route.request().postDataJSON().client_request_id;await route.abort("failed");},{times:1});
   await transaction.getByRole("button",{name:"Create undo preview",exact:true}).click();
   await expect(transaction.getByRole("alert")).toBeVisible();expect(undoReceiptId).toBeTruthy();expect(undoRequestId).toBeTruthy();
   await expect(transaction.getByRole("region",{name:"Unconfirmed undo request",exact:true})).toBeVisible();
+  await expect.poll(()=>recoveryTtl(`undo:${transactionId}`)).toBe(24*60*60*1000);
   await page.reload();await expect(page.getByRole("application",{name:"PCB editor canvas"})).toBeVisible();
   const recoveredDialog=await openEdits(page);
   await recoveredDialog.getByRole("region",{name:"Committed edit history",exact:true}).getByRole("button",{name:/^Inspect edit revision 2/}).click();
